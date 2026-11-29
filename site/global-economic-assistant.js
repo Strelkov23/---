@@ -612,23 +612,63 @@ function chatPerformanceNote(m){
   const cited=[...new Set(Array.from(String(answer||"").matchAll(/\[(knowledge-[0-9]+)\]/gi),m=>m[1].toLowerCase()))];
   return {cited:cited.filter(id=>known.has(id)),unknown:cited.filter(id=>!known.has(id)),missing:known.size>0&&!cited.some(id=>known.has(id))};
  }
- async function requestServerChat(endpoint,question,{fetcher=globalThis.fetch,signal,maxTokens=420,knowledge=[],transcript=[]}={}){
+ async function readServerChatStream(response,{signal,onText=()=>{}}={}){
+  if(!response.body?.getReader)return {answer:"",interrupted:true};
+  const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});
+  let pending="",answer="",bytes=0,done=false,finishReason="stop",failed=false;
+  function line(raw){
+   if(!raw.trim())return;
+   if(done||raw.length>32768)throw Error("Invalid stream");
+   const event=JSON.parse(raw);
+   if(!event||typeof event!=="object"||Array.isArray(event))throw Error("Invalid event");
+   if(Object.hasOwn(event,"error"))throw Error("Server stream failed");
+   if(typeof event.delta==="string"&&Object.keys(event).length===1){
+    if(answer.length+event.delta.length>16000)throw Error("Oversized answer");
+    answer+=event.delta;onText(answer.slice(0,6000));return;
+   }
+   if(event.done===true&&["stop","length"].includes(event.finish_reason)&&Object.keys(event).length===2){done=true;finishReason=event.finish_reason;return;}
+   throw Error("Invalid stream event");
+  }
+  const abort=()=>{reader.cancel().catch(()=>{});};
+  signal?.addEventListener("abort",abort,{once:true});
+  try{
+   if(signal?.aborted)return {answer:"",cancelled:true};
+   for(;;){
+    const chunk=await reader.read();
+    if(signal?.aborted)return {answer,cancelled:true};
+    if(chunk.done){pending+=decoder.decode();break;}
+    bytes+=chunk.value.byteLength;if(bytes>131072)throw Error("Oversized stream");
+    pending+=decoder.decode(chunk.value,{stream:true});
+    let index;while((index=pending.indexOf("\n"))>=0){const raw=pending.slice(0,index);pending=pending.slice(index+1);line(raw);}
+    if(pending.length>32768)throw Error("Oversized event");
+   }
+   if(pending.trim()||!done||!answer.trim())throw Error("Incomplete stream");
+  }catch{failed=true;}
+  finally{signal?.removeEventListener("abort",abort);try{await reader.cancel();}catch{}reader.releaseLock();}
+  return {answer,finishReason,interrupted:failed,...(signal?.aborted?{cancelled:true}:{})};
+ }
+ async function requestServerChat(endpoint,question,{fetcher=globalThis.fetch,signal,maxTokens=420,knowledge=[],transcript=[],onText}={}){
   const url=serverChatEndpoint(endpoint),q=typeof question==="string"?question.trim():"";
   if(!q||utf8Size(q)>4000||!Number.isInteger(maxTokens)||maxTokens<1||maxTokens>768)throw Error("Invalid question");
   if(signal?.aborted)return {state:"cancelled"};
-  const plan=serverKnowledgePlan(q,knowledge,transcript);
+  const plan=serverKnowledgePlan(q,knowledge,transcript),stream=typeof onText==="function";
   try{
-   const response=await fetcher(url,{method:"POST",credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json"},signal,body:JSON.stringify({messages:plan.messages,max_tokens:maxTokens,temperature:0.1})});
+   const response=await fetcher(url,{method:"POST",credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json"},signal,body:JSON.stringify({messages:plan.messages,max_tokens:maxTokens,temperature:0.1,...(stream?{stream:true}:{})})});
    if(signal?.aborted)return {state:"cancelled"};
    if(!response.ok)return {state:"error",code:[429,503].includes(response.status)?"busy":"unavailable"};
-   if(!/^application\/json(?:\s*;|$)/i.test(response.headers?.get?.("content-type")||""))return {state:"error",code:"invalid"};
-   const raw=JSON.parse(await boundedWebText(response,131072));
+   const mime=response.headers?.get?.("content-type")||"";
+   let answer,finishReason,interrupted=false;
+   if(stream&&/^application\/x-ndjson(?:\s*;|$)/i.test(mime)){
+    const r=await readServerChatStream(response,{signal,onText});answer=r.answer;finishReason=r.finishReason;interrupted=!!r.interrupted;
+    if(r.cancelled||signal?.aborted)return {state:"cancelled",answer:answer.trim().slice(0,6000)};
+   }else if(/^application\/json(?:\s*;|$)/i.test(mime)){
+    const raw=JSON.parse(await boundedWebText(response,131072));answer=raw?.choices?.[0]?.message?.content;finishReason=raw?.choices?.[0]?.finish_reason;
+   }else return {state:"error",code:"invalid"};
    if(signal?.aborted)return {state:"cancelled"};
-   const answer=raw?.choices?.[0]?.message?.content;
-   if(typeof answer!=="string"||!answer.trim())return {state:"error",code:"invalid"};
-   const truncated=answer.trim().length>6000||raw.choices[0].finish_reason==="length",formatMismatch=!chatFormatAudit(q,answer).passed;
+   if(typeof answer!=="string"||!answer.trim())return {state:"error",code:interrupted?"unavailable":"invalid"};
+   const truncated=interrupted||answer.trim().length>6000||finishReason==="length",formatMismatch=!chatFormatAudit(q,answer).passed;
    const visible=answer.trim().slice(0,6000),citationAudit=serverKnowledgeAudit(visible,plan.sources);
-   return {state:truncated||formatMismatch||citationAudit.unknown.length||citationAudit.missing?"notice":"complete",answer:visible,truncated,formatMismatch,sources:plan.sources,citationAudit,historyCount:plan.historyQuestions.length};
+   return {state:truncated||formatMismatch||citationAudit.unknown.length||citationAudit.missing?"notice":"complete",answer:visible,truncated,formatMismatch,sources:plan.sources,citationAudit,historyCount:plan.historyQuestions.length,interrupted};
   }catch{return signal?.aborted?{state:"cancelled"}:{state:"error",code:"unavailable"};}
  }
  async function runGeneralChat(question,transcript,generate,active=()=>true,budget=9500,memory=null,knowledge=[]){
@@ -3424,7 +3464,7 @@ function economicIntent(q){
  for(const [i,x] of [...verified,...rows.filter(x=>!x.known)].entries())found.push({id:"bottleneck"+(i+1),kind:"Условная мера",title:x.label,description:f(x.base)+" → "+f(x.value)+" "+x.unit+" · "+(x.known?"цель "+f(x.score)+" · изменение "+f(x.delta)+" млрд руб. · "+(x.delta>x.threshold?"эффект сверх погрешности":"эффект в пределах погрешности"):x.status==="unchanged"?"параметр не изменился":"оптимум не подтверждён")+(x.clamped?" · достигнута граница модели":""),href,limit:note});
  return {found,failed:rows.filter(x=>!x.known&&x.status!=="unchanged").length};
 }
- return {words,rank,internal,external,chatTranscript,chatWorkspace,persistedChatWorkspace,encodeSavedChatWorkspace,decodeSavedChatWorkspace,researchCitationCoverage,citationCoverageNote,checkedResearchGeneration,researchRepairNote,researchExcludedNote,researchFollowupDraft,researchArchiveReceipt,researchFollowupArchive,researchArchiveSteps,researchStepManifest,researchStepCoverage,researchStepNote,stepEvidenceGroups,researchConflictGroups,researchConflictReview,researchConflictNote,researchConflictPayload,alternativeReviewInput,alternativeReviewSummary,runAlternativeReview,researchChatTurn,newChatWorkspace,addChatThread,updateChatThread,selectChatThread,removeChatThread,chatModeRoute,chatActionPlan,chatMemory,setChatMemory,taskPlanningPrompt,taskPlan,runTaskPlanning,generalChatPrompt,runGeneralChat,serverChatEndpoint,serverKnowledgePlan,serverKnowledgeAudit,requestServerChat,consumeChatStream,chatGenerationProfile,localKnowledgeQuestion,localKnowledgeLookup,localKnowledgeCards,explicitChatFormat,chatFormatAudit,measureChatGeneration,generateLocalChat,localGenerationError,localGenerationMessage,chatPerformanceNote,modelAcceptanceCases,runModelAcceptance,chatScrollState,chatLayoutCss,dialogueHistory,dialogueAppend,dialogueQuery,dialogueToolRoute,dialogueFollowup,dialogueSnapshotNote,modelProfile,modelHint,runLocalModelStartup,modelStartupMessage,parseLocalTable,summarizeLocalColumn,localAnnualSeries,localArchiveComparison,localTableEvidence,localTablePrompt,xlsxDirectory,xlsxCrc,xlsxReadEntry,xlsxCellColumn,xlsxGrid,parseLocalXlsx,localDocumentText,parseLocalDocx,localDocumentSearch,localDocumentEvidence,localDocumentPrompt,parseLocalPdf,localPdfSearch,scanViewport,recognizePdfPage,localImageHeader,localOcrResult,recognizeLocalImage,chartCalibration,chartPoint,chartPointsCsv,chartTrace,chartResearchSummary,chartResearchEvidence,chartResearchPrompt,prompt,utf8Size,prepareEvidence,researchCardClass,sameSeriesDisagreements,researchScope,prepareResearchInput,audit,researchDedup,quantityTokens,answerEvidenceAudit,citationEvidenceAudit,answerEvidenceWarning,citedUnitAudit,researchAnswerCheck,repairResearchPrompt,reviewResearchAnswer,structuredResearchPrompt,structuredResearchInput,validateResearchFindings,formatResearchFindings,hypothesisJournal,addHypothesis,reviewHypothesis,hypothesisPlanPrompt,hypothesisPlan,hypothesisReceipt,appendHypothesisRun,compareHypothesisRuns,hypothesisArgumentInput,validateHypothesisArguments,wikiSearchUrl,wikiReferenceCards,fetchWikiReferences,wikiReferencePlan,fetchWikiComparison,wikiBudgetSelection,wikiExplanationPrompt,crossrefSearchUrl,crossrefReferenceCards,fetchCrossrefReferences,literatureExplanationPrompt,federatedReferencePlan,federatedReferenceRank,fetchFederatedReferences,federatedExplanationPrompt,epmcSearchUrl,epmcReferenceCards,fetchEpmcReferences,dataciteSearchUrl,dataciteReferenceCards,fetchDataciteReferences,fetchDatasetDiscovery,fetchWideResearch,referenceProvider,referenceMetadata,referenceMetadataDifferences,onlineSourceAudit,mergeResearchReferences,fetchExtendedResearch,extendedResearchPrompt,automaticOnlinePlan,publicChatSearchPlan,publicSearchRank,webGatewayPlan,gatewayResultLink,webGatewayCards,rankGatewayCards,runWebGatewaySearch,webInvestigationPlan,runWebInvestigation,webComparison,webComparisonNote,webReadingPlan,boundedWebText,webExtractText,webPageCards,webReadingContext,runWebReading,publicSearchReceipt,runPublicChatSearch,consolidateOnlineRuns,runAutomaticOnlineResearch,onlineDraftAudit,repairOnlineDraft,onlineMemoryUrl,onlineMemoryCard,onlineResearchLibrary,addOnlineResearch,findOnlineResearch,onlineResearchComparison,onlineAgentRole,onlineAgentPlan,onlineAgentPrompt,onlineTeamSynthesis,runOnlineAgentTeam,localResearchBasket,multimodalEvidence,multimodalPrompt,multimodalContext,runMultimodalResearch,unifiedResearchPlan,runUnifiedResearch,hybridEvidence,hybridResearchPrompt,hybridResearchContext,validateHybridFindings,runHybridResearch,onlineReferenceContext,explicitUnitTokens,unitEvidenceAudit,unitEvidenceWarning,seriesEvidence,tradeEvidence,naturalRoute,expandedNaturalRoute,implicitEconomicPlan,economicIntent,researchPlan,runResearchPlan,planningPrompt,modelResearchPlan,priceCommand,priceEvidence,partnerTradeCommand,partnerTradeEvidence,labourCommand,labourEvidence,outputCommand,outputEvidence,compositeCommand,compositeEvidence,energyCommand,energyEvidence,productivityCommand,productivityEvidence,technologyCommand,technologyEvidence,forecastAuditCommand,forecastAuditEvidence,agentCommand,agentEvidence,dossierEvidence,dossierLiterature,companyCommand,money,companyEvidence,comparison,profileEvidence,profileComparison,industryCommand,industryEvidence,balanceCommand,balanceEvidence,allocationCommand,allocationEvidence,horizonCommand,horizonHref,horizonEvidence,investmentComparisonCommand,investmentComparisonEvidence,laborPlanCommand,laborPlanEvidence,robustnessCommand,robustnessEvidence,bottleneckCommand,bottleneckEvidence}
+ return {words,rank,internal,external,chatTranscript,chatWorkspace,persistedChatWorkspace,encodeSavedChatWorkspace,decodeSavedChatWorkspace,researchCitationCoverage,citationCoverageNote,checkedResearchGeneration,researchRepairNote,researchExcludedNote,researchFollowupDraft,researchArchiveReceipt,researchFollowupArchive,researchArchiveSteps,researchStepManifest,researchStepCoverage,researchStepNote,stepEvidenceGroups,researchConflictGroups,researchConflictReview,researchConflictNote,researchConflictPayload,alternativeReviewInput,alternativeReviewSummary,runAlternativeReview,researchChatTurn,newChatWorkspace,addChatThread,updateChatThread,selectChatThread,removeChatThread,chatModeRoute,chatActionPlan,chatMemory,setChatMemory,taskPlanningPrompt,taskPlan,runTaskPlanning,generalChatPrompt,runGeneralChat,serverChatEndpoint,serverKnowledgePlan,serverKnowledgeAudit,readServerChatStream,requestServerChat,consumeChatStream,chatGenerationProfile,localKnowledgeQuestion,localKnowledgeLookup,localKnowledgeCards,explicitChatFormat,chatFormatAudit,measureChatGeneration,generateLocalChat,localGenerationError,localGenerationMessage,chatPerformanceNote,modelAcceptanceCases,runModelAcceptance,chatScrollState,chatLayoutCss,dialogueHistory,dialogueAppend,dialogueQuery,dialogueToolRoute,dialogueFollowup,dialogueSnapshotNote,modelProfile,modelHint,runLocalModelStartup,modelStartupMessage,parseLocalTable,summarizeLocalColumn,localAnnualSeries,localArchiveComparison,localTableEvidence,localTablePrompt,xlsxDirectory,xlsxCrc,xlsxReadEntry,xlsxCellColumn,xlsxGrid,parseLocalXlsx,localDocumentText,parseLocalDocx,localDocumentSearch,localDocumentEvidence,localDocumentPrompt,parseLocalPdf,localPdfSearch,scanViewport,recognizePdfPage,localImageHeader,localOcrResult,recognizeLocalImage,chartCalibration,chartPoint,chartPointsCsv,chartTrace,chartResearchSummary,chartResearchEvidence,chartResearchPrompt,prompt,utf8Size,prepareEvidence,researchCardClass,sameSeriesDisagreements,researchScope,prepareResearchInput,audit,researchDedup,quantityTokens,answerEvidenceAudit,citationEvidenceAudit,answerEvidenceWarning,citedUnitAudit,researchAnswerCheck,repairResearchPrompt,reviewResearchAnswer,structuredResearchPrompt,structuredResearchInput,validateResearchFindings,formatResearchFindings,hypothesisJournal,addHypothesis,reviewHypothesis,hypothesisPlanPrompt,hypothesisPlan,hypothesisReceipt,appendHypothesisRun,compareHypothesisRuns,hypothesisArgumentInput,validateHypothesisArguments,wikiSearchUrl,wikiReferenceCards,fetchWikiReferences,wikiReferencePlan,fetchWikiComparison,wikiBudgetSelection,wikiExplanationPrompt,crossrefSearchUrl,crossrefReferenceCards,fetchCrossrefReferences,literatureExplanationPrompt,federatedReferencePlan,federatedReferenceRank,fetchFederatedReferences,federatedExplanationPrompt,epmcSearchUrl,epmcReferenceCards,fetchEpmcReferences,dataciteSearchUrl,dataciteReferenceCards,fetchDataciteReferences,fetchDatasetDiscovery,fetchWideResearch,referenceProvider,referenceMetadata,referenceMetadataDifferences,onlineSourceAudit,mergeResearchReferences,fetchExtendedResearch,extendedResearchPrompt,automaticOnlinePlan,publicChatSearchPlan,publicSearchRank,webGatewayPlan,gatewayResultLink,webGatewayCards,rankGatewayCards,runWebGatewaySearch,webInvestigationPlan,runWebInvestigation,webComparison,webComparisonNote,webReadingPlan,boundedWebText,webExtractText,webPageCards,webReadingContext,runWebReading,publicSearchReceipt,runPublicChatSearch,consolidateOnlineRuns,runAutomaticOnlineResearch,onlineDraftAudit,repairOnlineDraft,onlineMemoryUrl,onlineMemoryCard,onlineResearchLibrary,addOnlineResearch,findOnlineResearch,onlineResearchComparison,onlineAgentRole,onlineAgentPlan,onlineAgentPrompt,onlineTeamSynthesis,runOnlineAgentTeam,localResearchBasket,multimodalEvidence,multimodalPrompt,multimodalContext,runMultimodalResearch,unifiedResearchPlan,runUnifiedResearch,hybridEvidence,hybridResearchPrompt,hybridResearchContext,validateHybridFindings,runHybridResearch,onlineReferenceContext,explicitUnitTokens,unitEvidenceAudit,unitEvidenceWarning,seriesEvidence,tradeEvidence,naturalRoute,expandedNaturalRoute,implicitEconomicPlan,economicIntent,researchPlan,runResearchPlan,planningPrompt,modelResearchPlan,priceCommand,priceEvidence,partnerTradeCommand,partnerTradeEvidence,labourCommand,labourEvidence,outputCommand,outputEvidence,compositeCommand,compositeEvidence,energyCommand,energyEvidence,productivityCommand,productivityEvidence,technologyCommand,technologyEvidence,forecastAuditCommand,forecastAuditEvidence,agentCommand,agentEvidence,dossierEvidence,dossierLiterature,companyCommand,money,companyEvidence,comparison,profileEvidence,profileComparison,industryCommand,industryEvidence,balanceCommand,balanceEvidence,allocationCommand,allocationEvidence,horizonCommand,horizonHref,horizonEvidence,investmentComparisonCommand,investmentComparisonEvidence,laborPlanCommand,laborPlanEvidence,robustnessCommand,robustnessEvidence,bottleneckCommand,bottleneckEvidence}
 })();
 if(typeof module!=="undefined")module.exports=GlobalEconomicAssistant;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -3632,12 +3672,14 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    if(!active())return;
    turn=startChat("general",question);reset();startupBox.hidden=true;status.textContent="ИИ отвечает…";
    timer=setTimeout(()=>{expired=true;ac.abort();},95000);
-   const r=await C.requestServerChat(endpoint,question,{signal:ac.signal,knowledge:plan.sources,transcript:prior,maxTokens:Math.min(768,C.chatGenerationProfile(question,"fast").maxTokens)});
-   if(!active()||r.state==="cancelled"){const message=expired?"Сервер не ответил вовремя. Повторите вопрос или переключитесь на локальный режим.":"Запрос остановлен.";finishChat(turn,{state:expired?"error":"cancelled",answer:message});status.textContent=message;}
+   let lastPaint=-Infinity;
+   const r=await C.requestServerChat(endpoint,question,{signal:ac.signal,knowledge:plan.sources,transcript:prior,maxTokens:Math.min(768,C.chatGenerationProfile(question,"fast").maxTokens),onText:text=>{if(!active())return;const now=performance.now();if(now-lastPaint>=70){lastPaint=now;updatePendingChat(turn,text);}}});
+   if(!active()||r.state==="cancelled"){const message=expired?"Сервер не ответил вовремя. Повторите вопрос или переключитесь на локальный режим.":"Запрос остановлен.";finishChat(turn,{state:expired?"error":"cancelled",answer:r.answer||message,note:r.answer?"Частичный ответ. "+message:""});status.textContent=message;}
    else if(r.state==="error"){const message=r.code==="busy"?"Сервер занят. Повторите вопрос позже.":"Серверный ИИ недоступен. Повторите вопрос или переключитесь на локальный режим.";finishChat(turn,{state:"error",answer:message});status.textContent=message;}
    else{
     const notes=["Серверный ответ. Передано предыдущих пар сообщений: "+r.historyCount+". Файлы и заметки не переданы.",r.sources.length?"Переданы публичные справочные материалы; ссылки показывают переданный контекст, а не доказанную точность ответа.":"Без материалов архива.","Без независимой проверки фактов."];
     if(r.truncated)notes.push("Ответ неполный.");
+    if(r.interrupted)notes.push("Передача прервалась; сохранён полученный текст.");
     if(r.formatMismatch)notes.push("Формат требует проверки.");
     if(r.citationAudit.unknown.length)notes.push("Модель указала неизвестные идентификаторы источников: "+r.citationAudit.unknown.join(", ")+".");
     if(r.citationAudit.missing)notes.push("В ответе нет ссылок на переданные материалы.");
