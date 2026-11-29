@@ -119,6 +119,29 @@ server {
     #     add_header Cache-Control "no-store" always;
     # }
 
+    # Optional: share only administrator-reviewed snapshots, not a forward proxy.
+    # Uncomment after reviewing rights, capture dates, and local acceptance.
+    # location = /v1/web/snapshot {
+    #     if ($http_origin != "https://strelkov23.github.io") { return 403; }
+    #     limit_req zone=econ_knowledge_rate burst=2 nodelay;
+    #     limit_req zone=econ_knowledge_global burst=2 nodelay;
+    #     limit_req_status 429;
+    #     limit_conn econ_knowledge_conn 2;
+    #     limit_conn_status 503;
+    #     client_max_body_size 4k;
+    #     proxy_pass http://127.0.0.1:8080;
+    #     proxy_set_header Host 127.0.0.1;
+    #     proxy_set_header Cookie "";
+    #     proxy_set_header Authorization "";
+    #     proxy_set_header X-Forwarded-For "";
+    #     proxy_connect_timeout 3s;
+    #     proxy_read_timeout 10s;
+    #     proxy_cache off;
+    #     proxy_hide_header Access-Control-Allow-Origin;
+    #     add_header Access-Control-Allow-Origin "https://strelkov23.github.io" always;
+    #     add_header Cache-Control "no-store" always;
+    # }
+
     location / {
         return 404;
     }
