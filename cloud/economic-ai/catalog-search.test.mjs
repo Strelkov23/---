@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {validateCatalog,catalogRequests,catalogRows,searchCatalogs,CATALOG_PATH} from "./catalog-search.mjs";
+import {validateCatalog,catalogRequests,catalogRows,searchCatalogs,CATALOG_PATH,rankCatalogRows} from "./catalog-search.mjs";
 import {handle,DailyAdmission,ORIGIN} from "./worker.mjs";
 const contact="operator@example.org",query="Инфляция & rows=99";
 const wiki={query:{search:[{pageid:123,title:"Инфляция",snippet:"<span>Рост цен</span>"}]}};
@@ -59,4 +59,11 @@ test("disabled route and rejection before external fetch or inference",async()=>
  assert.equal((await handle(req(ORIGIN,{query}),env)).status,400);
  assert.equal(admissions,0);
  assert.equal((await handle(req(),env)).status,429);assert.equal(admissions,1);
+});
+
+test("catalog ranking prefers title matches and preserves ties",()=>{
+ const a={title:"Обзор",description:"Инфляция"},b={title:"Инфляция России",description:""},c={title:"ИНФЛЯЦИЯ",description:""};
+ assert.deepEqual(rankCatalogRows("инфляция",[a,b,c]),[b,c,a]);
+ assert.deepEqual(rankCatalogRows("неизвестное",[a,b,c]),[a,b,c]);
+ assert.deepEqual(rankCatalogRows("расчёт",[{title:"Расчет",description:"" },a]).map(x=>x.title),["Расчет","Обзор"]);
 });

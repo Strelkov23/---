@@ -50,6 +50,16 @@ async function boundedJSON(response){
   return JSON.parse(text+decoder.decode());
  }catch(e){try{await reader.cancel();}catch{}throw e;}finally{reader.releaseLock();}
 }
+// Lexical ranking is a relevance heuristic, not a credibility score.
+const terms=value=>[...new Set(value.normalize("NFKC").toLowerCase().replace(/ё/g,"е").match(/[\p{L}\p{N}]+/gu)||[])].filter(x=>x.length>=3||/^\d+$/.test(x));
+export function rankCatalogRows(query,rows){
+ const q=terms(query);
+ return rows.map((row,index)=>{
+  const title=new Set(terms(row.title)),description=new Set(terms(row.description));
+  const score=q.reduce((n,term)=>n+(title.has(term)?4:0)+(description.has(term)?1:0),0);
+  return {row,index,score};
+ }).sort((a,b)=>b.score-a.score||a.index-b.index).map(x=>x.row);
+}
 export async function searchCatalogs(query,contact,{fetcher=globalThis.fetch,signal}={}){
  const run=async spec=>{
   const ac=new AbortController(),abort=()=>ac.abort(),timer=setTimeout(abort,8000);
@@ -69,6 +79,7 @@ export async function searchCatalogs(query,contact,{fetcher=globalThis.fetch,sig
  const parts=await Promise.all(catalogRequests(query,contact).map(run));
  if(signal?.aborted)throw Error("cancelled");
  const sources=[];
- for(let i=0;i<6;i++)for(const p of parts)if(p.rows[i])sources.push({...p.rows[i],id:"catalog-"+(sources.length+1)});
- return {scope:"public_catalog_metadata",sources,coverage:parts.map(p=>({provider:p.provider,state:p.state,count:p.rows.length}))};
+ for(let i=0;i<6;i++)for(const p of parts)if(p.rows[i])sources.push(p.rows[i]);
+ const ranked=rankCatalogRows(query,sources).map((row,i)=>({...row,id:"catalog-"+(i+1)}));
+ return {scope:"public_catalog_metadata",sources:ranked,coverage:parts.map(p=>({provider:p.provider,state:p.state,count:p.rows.length}))};
 }
