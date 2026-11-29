@@ -17,4 +17,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s server -p 'test_*.py' -v
-      - run: python -m py_compile server/chat_gateway.py server/acceptance_probe.py server/concurrency_probe.py server/ragflow_retrieval.py server/ragflow_corpus_sync.py server/ragflow_refresh.py server/ragflow_discovery.py server/ragflow_pdf_prepare.py server/ragflow_review_manifest.py
+      - run: python -m py_compile server/chat_gateway.py server/acceptance_probe.py server/concurrency_probe.py server/ragflow_retrieval.py server/ragflow_corpus_sync.py server/ragflow_refresh.py server/ragflow_discovery.py server/ragflow_pdf_prepare.py server/ragflow_review_manifest.py server/model_warmup.py
