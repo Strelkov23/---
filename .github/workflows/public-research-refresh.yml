@@ -1,0 +1,33 @@
+name: Public research knowledge refresh
+on:
+  schedule:
+    - cron: '25 3 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: public-research-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test cloud/economic-ai/knowledge-refresh.test.mjs
+      - name: Refresh public metadata
+        env:
+          CATALOG_CONTACT_EMAIL: ${{ vars.CATALOG_CONTACT_EMAIL }}
+        run: node cloud/economic-ai/refresh-cli.mjs
+      - name: Publish archive
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data/public-research-knowledge.json
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Refresh public research metadata"
+          git pull --rebase origin main
+          git push origin HEAD:main
