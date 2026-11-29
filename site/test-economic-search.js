@@ -132,3 +132,15 @@ console.log("14 abstract semantic comparison checks passed");}
  A.equal(S.researchEvidence(index([docs[60],docs[60],docs[61]]),papers,"инвестиции","2024-12").length,2,"duplicate indexed record");
  console.log("7 historical research retrieval checks passed");
 }
+
+
+{const A=require("node:assert/strict"),S=require("./economic-search.js");
+const index={schema:1,docs:[{kind:"discovered"},{kind:"discovered"}]};
+const counts=Object.fromEntries(Object.entries(S.coverage(index).counts).map(([k,n])=>[k,{total:n,added:0,removed:0}]));
+const w={candidates:4,populated:2,fresh:1,stale:1,cached_after_error:1,never_checked:1,metadata_missing:1,pending:1,refresh_days:30};
+const audit={schema:1,counts,abstracts:{indexed:0},wdi_freshness:w};
+A.deepEqual(S.coverage(index,audit).freshness,w);
+A.equal(S.coverage(index,{...audit,wdi_freshness:{...w,fresh:2}}).freshness,null);
+A.equal(S.coverage(index,{...audit,wdi_freshness:{...w,pending:5}}).freshness,null);
+A.equal(S.coverage(index,{...audit,wdi_freshness:undefined}).freshness,null);
+console.log("WDI freshness consistency checks passed");}

@@ -3,6 +3,7 @@ import json
 from datetime import datetime
 import provenance
 import economic_abstracts
+import economic_ai_discovery
 FILE="economic-search-audit.json"
 KINDS=("tool","series","news","paper","discovered","external","web")
 NOTE="Контроль охвата собственного поисковика. Новые записи индекса не равны новым публикациям или статистическим наблюдениям. Хеш подтверждает совпадение файлов, а не истинность сведений."
@@ -32,6 +33,11 @@ def validate(data):
         if r["status"] not in ("waiting","ok","error","blocked") or type(r["records"]) is not int or r["records"]<0:raise ValueError("Invalid source status")
         for k in ("checked","success"):
             if r[k] is not None and datetime.fromisoformat(r[k]).tzinfo is None:raise ValueError("Invalid source date")
+    metrics=data.get("wdi_freshness")
+    if metrics is not None:
+        fields={"candidates","populated","fresh","stale","cached_after_error","never_checked","metadata_missing","pending","refresh_days"}
+        if not isinstance(metrics,dict) or set(metrics)!=fields or any(type(v) is not int or v<0 for v in metrics.values()):raise ValueError("Invalid WDI freshness metrics")
+        if metrics["refresh_days"]!=economic_ai_discovery.REFRESH_DAYS or metrics["fresh"]+metrics["stale"]!=metrics["populated"] or metrics["populated"]!=data["counts"]["discovered"]["total"] or metrics["cached_after_error"]>metrics["populated"] or any(metrics[k]>metrics["candidates"] for k in ("populated","never_checked","metadata_missing","pending")):raise ValueError("Inconsistent WDI freshness metrics")
     v=data["abstracts"]
     if type(v["baseline_available"]) is not bool or any(type(v[k]) is not int or v[k]<0 for k in ("catalogue","eligible","indexed","added","removed")) or not v["added"]<=v["indexed"]<=v["eligible"]<=v["catalogue"]:raise ValueError("Invalid abstract coverage")
     return True
@@ -48,7 +54,7 @@ def build(out,previous,stamp):
         dict(id="wdi",title="World Bank WDI",status=wdi["catalog_status"],checked=wdi["catalog_checked"],success=wdi["catalog_success"],records=len(current["discovered"])),
         *[dict(id=k,title=title,status=d["status"],checked=d["checked"],success=d["success"],records=len(current[kind])) for k,title,d,kind in (("arxiv","arXiv",arxiv,"external"),("feds","Federal Reserve FEDS",feds,"web"))]
     ]
-    data=dict(schema=1,note=NOTE,built=stamp,baseline_available=baseline,counts=diff(current,prior),terms=len(index["postings"]),index_bytes=(out/"economic-search-index.json").stat().st_size,sources=sources,abstracts=abstract_coverage(index,read(out/"literature.json")["articles"],old_index,stamp))
+    data=dict(schema=1,note=NOTE,built=stamp,baseline_available=baseline,counts=diff(current,prior),terms=len(index["postings"]),index_bytes=(out/"economic-search-index.json").stat().st_size,sources=sources,wdi_freshness=economic_ai_discovery.freshness(wdi,stamp),abstracts=abstract_coverage(index,read(out/"literature.json")["articles"],old_index,stamp))
     validate(data);return data
 def publish(out,previous,stamp):
     d=build(out,previous,stamp)

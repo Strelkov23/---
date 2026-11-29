@@ -207,7 +207,10 @@ const EconomicSearch=(function core(){
   const consistent=!!audit&&audit.schema===1&&kinds.every(k=>audit.counts?.[k]?.total===counts[k])&&audit.abstracts?.indexed===abstracts;
   const sources=consistent&&Array.isArray(audit.sources)?audit.sources.filter(r=>["wdi","arxiv","feds"].includes(r.id)&&["waiting","ok","error","blocked"].includes(r.status)).map(r=>({id:r.id,status:r.status,checked:typeof r.checked==="string"?r.checked:null,success:typeof r.success==="string"?r.success:null})):null;
   const changes=consistent&&audit.baseline_available===true&&kinds.every(k=>["added","removed"].every(m=>Number.isSafeInteger(audit.counts[k][m])&&audit.counts[k][m]>=0)&&audit.counts[k].added<=counts[k])?Object.fromEntries(kinds.map(k=>[k,{added:audit.counts[k].added,removed:audit.counts[k].removed}])):null;
-  return {counts,total:index.docs.length,research,abstracts,dated,undated:research-dated,metadataOnly:research-abstracts,sources,changes,consistent};
+  const w=consistent?audit.wdi_freshness:null;
+  const fields=["candidates","populated","fresh","stale","cached_after_error","never_checked","metadata_missing","pending","refresh_days"];
+  const freshness=w&&fields.every(k=>Number.isSafeInteger(w[k])&&w[k]>=0)&&w.refresh_days===30&&w.populated===counts.discovered&&w.fresh+w.stale===w.populated&&w.cached_after_error<=w.populated&&["populated","never_checked","metadata_missing","pending"].every(k=>w[k]<=w.candidates)?Object.fromEntries(fields.map(k=>[k,w[k]])):null;
+  return {counts,total:index.docs.length,research,abstracts,dated,undated:research-dated,metadataOnly:research-abstracts,sources,changes,consistent,freshness};
  }
  function coverageQuestion(q){
   const s=String(q||"").toLowerCase().replaceAll("ё","е").trim();
@@ -379,6 +382,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const ul=add(coverageHost,"ul","");
    for(const [k,n] of Object.entries(c.counts)){const ch=c.changes?.[k];add(ul,"li",labels[k]+": "+n+(ch?" · добавлено "+ch.added+", удалено "+ch.removed:""));}
    if(c.sources)for(const r of c.sources)add(coverageHost,"p",r.id+" · "+({ok:"успешно",error:"ошибка",blocked:"заблокировано",waiting:"ожидает"}[r.status])+" · последняя проверка "+(r.checked||"нет данных")+" · успех "+(r.success||"нет данных"));
+   if(c.freshness){const w=c.freshness;add(coverageHost,"p","Дополнительные ряды WDI: проверены за последние 30 дней — "+w.fresh+"; более ранняя проверка — "+w.stale+"; сохранены после ошибки — "+w.cached_after_error+". В очереди — "+w.pending+". Дата проверки не равна дате наблюдения.");}
    else add(coverageHost,"p","Согласованный отчёт об обновлении источников недоступен.");
    add(coverageHost,"small","SHA-256 "+fingerprint.slice(0,12)+". Охват архива, а не всего интернета; число записей не доказывает полноту или истинность данных. Без проверенной базы сравнения прирост не показывается.");
   }catch{coverageHost.textContent="Охват не подтверждён: индекс недоступен или не прошёл контроль."}
