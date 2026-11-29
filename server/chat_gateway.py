@@ -41,7 +41,7 @@ RATE = RateGate()
 
 
 def validate(payload):
-    if not isinstance(payload, dict) or set(payload) - {"messages", "max_tokens", "temperature"}:
+    if not isinstance(payload, dict) or set(payload) - {"messages", "max_tokens", "temperature", "stream"}:
         raise ValueError("invalid request")
     messages = payload.get("messages")
     if not isinstance(messages, list) or not 1 <= len(messages) <= MAX_MESSAGES:
@@ -64,7 +64,10 @@ def validate(payload):
         raise ValueError("invalid token budget")
     if type(temperature) not in (int, float) or not 0 <= temperature <= 1:
         raise ValueError("invalid temperature")
-    return {"model": MODEL, "messages": clean, "stream": False,
+    stream = payload.get("stream", False)
+    if type(stream) is not bool:
+        raise ValueError("invalid stream flag")
+    return {"model": MODEL, "messages": clean, "stream": stream,
             "options": {"num_predict": tokens, "temperature": temperature, "num_ctx": 4096}}
 
 
@@ -85,6 +88,51 @@ def infer(payload):
             raise RuntimeError("invalid reply")
         return {"choices": [{"message": {"role": "assistant", "content": answer},
                              "finish_reason": "length" if result.get("done_reason") == "length" else "stop"}]}
+    finally:
+        connection.close()
+
+
+def infer_stream(payload):
+    """Yield only bounded, validated text events; never relay raw model metadata."""
+    connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=90)
+    try:
+        connection.request("POST", "/api/chat", body=json.dumps(payload).encode(),
+                           headers={"Content-Type": "application/json"})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise RuntimeError("model unavailable")
+        received = characters = 0
+        nonempty = False
+        deadline = time.monotonic() + 90
+        while True:
+            if time.monotonic() >= deadline:
+                raise RuntimeError("model deadline exceeded")
+            raw = response.readline(min(32768, MAX_REPLY - received + 1))
+            received += len(raw)
+            if not raw or len(raw) >= 32768 or received > MAX_REPLY or not raw.endswith(b"\n"):
+                raise RuntimeError("incomplete or oversized model stream")
+            event = json.loads(raw)
+            if not isinstance(event, dict) or "error" in event or type(event.get("done")) is not bool:
+                raise RuntimeError("invalid model stream")
+            message = event.get("message", {})
+            if not isinstance(message, dict):
+                raise RuntimeError("invalid message")
+            delta = message.get("content", "")
+            if not isinstance(delta, str):
+                raise RuntimeError("invalid delta")
+            characters += len(delta)
+            if characters > 16000:
+                raise RuntimeError("oversized model answer")
+            if delta:
+                # Reject malformed Unicode before the HTTP response is written.
+                delta.encode("utf-8")
+                nonempty = nonempty or bool(delta.strip())
+                yield {"delta": delta}
+            if event["done"]:
+                if not nonempty:
+                    raise RuntimeError("empty model answer")
+                yield {"done": True, "finish_reason": "length" if event.get("done_reason") == "length" else "stop"}
+                return
     finally:
         connection.close()
 
@@ -113,6 +161,44 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if raw:
             self.wfile.write(raw)
+
+    def send_stream(self, payload):
+        events = infer_stream(payload)
+        failures = (OSError, ValueError, KeyError, TypeError, RuntimeError,
+                    RecursionError, http.client.HTTPException)
+        try:
+            try:
+                first = next(events)
+            except (StopIteration,) + failures:
+                return self.send_json(502, {"error": "model_unavailable"})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+            self.send_header("Cache-Control", "no-store, no-transform")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Origin", ORIGIN)
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+
+            def write_event(event):
+                self.wfile.write(json.dumps(event, ensure_ascii=False).encode("utf-8") + b"\n")
+                self.wfile.flush()
+
+            try:
+                write_event(first)
+                for event in events:
+                    write_event(event)
+            except (BrokenPipeError, ConnectionResetError, TimeoutError):
+                return
+            except failures:
+                try:
+                    write_event({"error": "model_unavailable"})
+                except OSError:
+                    pass
+        finally:
+            events.close()
 
     def do_GET(self):
         if self.path == "/healthz":
@@ -159,6 +245,8 @@ class Handler(BaseHTTPRequestHandler):
                 payload = validate(json.loads(raw))
             except (ValueError, UnicodeError, RecursionError, OSError):
                 return self.send_json(400, {"error": "invalid_request"})
+            if payload["stream"]:
+                return self.send_stream(payload)
             try:
                 result = infer(payload)
             except (OSError, ValueError, KeyError, TypeError, RuntimeError, http.client.HTTPException):

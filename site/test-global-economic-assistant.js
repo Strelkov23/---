@@ -2686,3 +2686,38 @@ console.log("16 agent coordination checks passed");}
  }
  serverHistoryChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function serverStreamChecks(){
+  const url="https://ai.example.org/v1/chat",q="Расскажи";
+  const encoder=new TextEncoder(),mime={"Content-Type":"application/x-ndjson"};
+  const response=(lines,split=7)=>{
+   const bytes=encoder.encode(lines);
+   return new Response(new ReadableStream({start(controller){for(let i=0;i<bytes.length;i+=split)controller.enqueue(bytes.slice(i,i+split));controller.close();}}),{headers:mime});
+  };
+  let updates=[],payload;
+  const r=await C.requestServerChat(url,q,{onText:t=>updates.push(t),fetcher:async(_url,options)=>{
+   payload=JSON.parse(options.body);
+   return response('{"delta":"Первый "}\n{"delta":"ответ"}\n{"done":true,"finish_reason":"stop"}\n');
+  }});
+  A.equal(payload.stream,true);A.equal(r.state,"complete");A.equal(r.answer,"Первый ответ");
+  A.deepEqual(updates,["Первый ","Первый ответ"]);
+  const partial=await C.requestServerChat(url,q,{onText:()=>{},fetcher:async()=>response('{"delta":"Часть"}\n{"error":"model_unavailable"}\n')});
+  A.equal(partial.state,"notice");A.equal(partial.answer,"Часть");A.equal(partial.interrupted,true);A.equal(partial.truncated,true);
+  const incomplete=await C.requestServerChat(url,q,{onText:()=>{},fetcher:async()=>response('{"delta":"Часть"}\n')});
+  A.equal(incomplete.state,"notice");A.equal(incomplete.interrupted,true);
+  const limited=await C.requestServerChat(url,q,{onText:()=>{},fetcher:async()=>response('{"delta":"Часть"}\n{"done":true,"finish_reason":"length"}\n')});
+  A.equal(limited.truncated,true);A.equal(limited.interrupted,false);
+  const bad=await C.requestServerChat(url,q,{onText:()=>{},fetcher:async()=>response('{"done":true,"finish_reason":"stop"}\n')});
+  A.equal(bad.state,"error");
+  const ac=new AbortController();
+  const stopped=await C.requestServerChat(url,q,{signal:ac.signal,onText:()=>ac.abort(),fetcher:async()=>response('{"delta":"Часть"}\n{"delta":"ещё"}\n')});
+  A.equal(stopped.state,"cancelled");A.ok(stopped.answer.startsWith("Часть"));
+  const json=await C.requestServerChat(url,q,{onText:()=>{},fetcher:async()=>new Response(JSON.stringify({choices:[{message:{content:"Обычный ответ"}}]}),{headers:{"Content-Type":"application/json"}})});
+  A.equal(json.state,"complete");A.equal(json.answer,"Обычный ответ");
+  console.log("Server streaming UTF-8, recovery, cancellation and compatibility checks passed");
+ }
+ serverStreamChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
