@@ -1,0 +1,33 @@
+[Unit]
+Description=Economic Review AI loopback gateway
+After=network.target ollama.service
+Wants=ollama.service
+
+[Service]
+Type=simple
+User=economic-ai
+Group=economic-ai
+EnvironmentFile=/etc/economic-ai/gateway.env
+WorkingDirectory=/opt/economic-ai
+ExecStart=/usr/bin/python3 -I /opt/economic-ai/server/chat_gateway.py
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=15s
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+TasksMax=96
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target
