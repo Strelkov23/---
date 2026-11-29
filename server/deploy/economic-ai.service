@@ -10,6 +10,10 @@ Group=economic-ai
 EnvironmentFile=/etc/economic-ai/gateway.env
 WorkingDirectory=/opt/economic-ai
 # Ignore Python environment and user site; sibling modules are in the root-owned code directory.
+# Optional startup preload, bounded independently of socket timeout.
+# A failed preload must not prevent ordinary gateway startup.
+ExecStartPre=-/usr/bin/timeout --kill-after=5s 50s /usr/bin/python3 -E -s /opt/economic-ai/server/model_warmup.py
+TimeoutStartSec=75s
 ExecStart=/usr/bin/python3 -E -s /opt/economic-ai/server/chat_gateway.py
 Restart=on-failure
 RestartSec=3s
