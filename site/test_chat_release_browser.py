@@ -317,9 +317,12 @@ def main():
             requests.append(route.request.post_data_json)
             if len(requests)==2:
                 route.fulfill(status=503,content_type="application/json",headers=headers,body='{"error":"busy"}')
+            elif len(requests)==4:
+                route.fulfill(status=200,content_type="application/x-ndjson",headers=headers,
+                              body='{"delta":"Частичный текст"}\n{"error":"model_unavailable"}\n')
             else:
-                route.fulfill(status=200,content_type="application/json",headers=headers,
-                              body='{"choices":[{"message":{"content":"Ответ сервера"}}]}')
+                route.fulfill(status=200,content_type="application/x-ndjson",headers=headers,
+                              body='{"delta":"Ответ "}\n{"delta":"сервера"}\n{"done":true,"finish_reason":"stop"}\n')
         server_page.route("https://ai.example.org/v1/chat",serve_chat)
         server_page.goto("http://localhost:8765/index.html",wait_until="domcontentloaded")
         server_page.locator("#gea-toggle").click()
@@ -336,6 +339,7 @@ def main():
         server_page.on("dialog",lambda dialog: dialog.accept())
         send.click()
         server_page.wait_for_function("document.querySelector('.gea-chat-scroll').textContent.includes('Ответ сервера') && !document.querySelector('#gea-question').disabled")
+        assert requests[0]["stream"] is True
         assert requests[0]["messages"]==[{"role":"user","content":"Первый серверный вопрос"}]
         question.fill("Второй серверный вопрос")
         send.click()
@@ -355,6 +359,11 @@ def main():
             {"role":"user","content":"Третий серверный вопрос"}]
         server_page.get_by_role("button",name="Новый чат",exact=True).click()
         assert not history_opt.is_checked()
+        question.fill("Проверка прерывания потока")
+        send.click()
+        server_page.wait_for_function("document.querySelector('#gea-status').textContent==='Ответ требует проверки.' && !document.querySelector('#gea-question').disabled")
+        assert "Частичный текст" in server_page.locator(".gea-chat-scroll").text_content()
+        assert "Передача прервалась" in server_page.locator(".gea-chat-scroll").text_content()
         assert not imports and not server_errors,(imports,server_errors)
         server_page.close()
         print("Server chat browser regression passed",flush=True)
