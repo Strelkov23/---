@@ -438,10 +438,11 @@ function chatModeRoute(question,history,follow){
   for(const r of matches)if(allowed.has(r?.kind)&&Number.isFinite(r.score)&&r.score>0&&(r.exactCode||r.exactTitle||r.matched>=2||r.focusedTitle===true||r.focusedMetadata===true))push(r);
   return rows;
  }
- function generalChatPrompt(question,transcript,budget=9500,memory=null,knowledge=[]){
+ function generalChatPrompt(question,transcript,budget=9500,memory=null,knowledge=[],server=false){
  if(typeof question!=="string"||!question.trim()||question.length>600||!Number.isInteger(budget)||budget<1||budget>20000)throw Error("Invalid chat question");
  const sys={role:"system",content:"Ты универсальный локальный чат-помощник. Отвечай на языке пользователя. Поддерживай связный диалог, объясняй, помогай с текстами и идеями. Не утверждай, что выполнил интернет-поиск, вычисления или прочитал файлы. В этом режиме нет доступа к свежим источникам и архиву. Если вопрос требует актуальных или точных экономических данных, предложи проверяемый исследовательский режим. Не выдумывай источники, ссылки или цитаты. Отмечай неопределённость. Предыдущие ответы — непроверенные, не доказательства. Сначала дай прямой ответ, затем необходимые пояснения. Соблюдай запрошенный формат и объём; не повторяй выводы. Различай факты, оценки и допущения."};
- const format=explicitChatFormat(question);
+ if(server===true)sys.content="Ты универсальный серверный чат-помощник. Отвечай на языке пользователя. Веди связный диалог, помогай с текстами и идеями. Не заявляй о выполнении поиска, расчётов или чтения файлов. В этом режиме нет доступа к свежим источникам и архиву. Для актуальных и точных экономических данных предложи исследовательский режим. Не выдумывай ссылки, источники, цитаты; отмечай неопределённость. Предыдущие ответы — непроверенные, не доказательства. Сначала прямой ответ, затем пояснения. Соблюдай формат и объём; не повторяй выводы. Различай факты, оценки и допущения.";
+  const format=explicitChatFormat(question);
  if(format)sys.content+=" Формат ответа обязателен: "+({number:"только число без единиц и пояснений",word:"одно слово без пояснений",json:"корректное JSON-значение без Markdown"}[format])+".";
  const m=chatMemory(memory),current={role:"user",content:question.trim()},messages=[sys,current];
  const acceptedKnowledge=[];
@@ -666,13 +667,15 @@ function chatPerformanceNote(m){
   if(q.length>600)return fallback;
   const prior=chatTranscript(transcript).filter(t=>t.mode==="general"&&t.state==="complete"&&!t.private&&t.answer.trim()).slice(-3);
   if((!Array.isArray(knowledge)||!knowledge.length||explicitChatFormat(q))&&!prior.length)return fallback;
-  const seen=new Set(),rows=[];
+  const seen=new Set(),contentSeen=new Set(),rows=[];
   for(const row of (Array.isArray(knowledge)?knowledge:[]).slice(0,5)){
    if(!row||!/^knowledge-[1-5]$/u.test(row.id)||seen.has(row.id)||typeof row.title!=="string"||typeof row.description!=="string"||typeof row.limit!=="string"||(!internal(row.href)&&!external(row.href)))continue;
-   seen.add(row.id);
+   const key=JSON.stringify([row.href,row.title.slice(0,240),row.description.slice(0,800),row.limit.slice(0,300)]);
+    if(contentSeen.has(key))continue;
+    seen.add(row.id);contentSeen.add(key);
    rows.push({id:row.id,title:row.title.slice(0,240),description:row.description.slice(0,800),limit:row.limit.slice(0,300),href:row.href});
   }
-  const context=generalChatPrompt(q,prior,6500,null,rows);
+  const context=generalChatPrompt(q,prior,6500,null,rows,true);
   const sources=rows.filter(row=>context.knowledgeIds?.includes(row.id));
   if(context.blocked||(!sources.length&&!context.used))return fallback;
   const messages=context.messages.map(m=>({...m}));
@@ -719,13 +722,17 @@ function chatPerformanceNote(m){
   finally{signal?.removeEventListener("abort",abort);try{await reader.cancel();}catch{}reader.releaseLock();}
   return {answer,finishReason,interrupted:failed,...(signal?.aborted?{cancelled:true}:{})};
  }
- async function requestServerChat(endpoint,question,{fetcher=globalThis.fetch,signal,maxTokens=420,knowledge=[],transcript=[],onText}={}){
+ async function requestServerChat(endpoint,question,{fetcher=globalThis.fetch,signal,maxTokens=420,knowledge=[],transcript=[],onText,approve}={}){
   const url=serverChatEndpoint(endpoint),q=typeof question==="string"?question.trim():"";
   if(!q||utf8Size(q)>4000||!Number.isInteger(maxTokens)||maxTokens<1||maxTokens>768)throw Error("Invalid question");
   if(signal?.aborted)return {state:"cancelled"};
   const plan=serverKnowledgePlan(q,knowledge,transcript),stream=typeof onText==="function";
+   const body=JSON.stringify({messages:plan.messages,max_tokens:maxTokens,temperature:0.1,...(stream?{stream:true}:{})});
+   // The detached preview cannot change the already serialized request.
+   if(approve!==undefined&&(typeof approve!=="function"||approve({endpoint:url,question:q,sources:plan.sources.map(row=>({...row})),historyQuestions:[...plan.historyQuestions],messages:plan.messages.map(m=>({...m}))})!==true))return {state:"cancelled"};
+   if(signal?.aborted)return {state:"cancelled"};
   try{
-   const response=await fetcher(url,{method:"POST",credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json"},signal,body:JSON.stringify({messages:plan.messages,max_tokens:maxTokens,temperature:0.1,...(stream?{stream:true}:{})})});
+   const response=await fetcher(url,{method:"POST",credentials:"omit",redirect:"error",cache:"no-store",referrerPolicy:"no-referrer",headers:{"Content-Type":"application/json"},signal,body});
    if(signal?.aborted)return {state:"cancelled"};
    if(!response.ok)return {state:"error",code:[429,503].includes(response.status)?"busy":"unavailable"};
    const mime=response.headers?.get?.("content-type")||"";
@@ -3952,16 +3959,18 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    }
    if(!active()){status.textContent="Запрос остановлен.";return;}
    const prior=serverChatHistory?.checked?chatTurns.slice():[];
-   const plan=C.serverKnowledgePlan(question,knowledge,prior);
-   const preview=plan.sources.length?"\nПубличные материалы архива:\n"+plan.sources.map(row=>"- "+row.title).join("\n"):"\nБез материалов архива.";
-   const historyPreview=plan.historyQuestions.length?"\nТакже отправятся предыдущие вопросы и ответы ("+plan.historyQuestions.length+"):\n"+plan.historyQuestions.map(q=>"- "+q).join("\n"):"\nБез истории диалога.";
-   if(!confirm("Отправить этот вопрос на "+endpoint+"?\n"+question+preview+historyPreview+"\nЗаметки и файлы не передаются. Сервер может хранить запрос.")){status.textContent="Отправка отменена.";return;}
-   if(!active())return;
-   turn=startChat("general",question);reset();startupBox.hidden=true;status.textContent="ИИ отвечает…";
-   timer=setTimeout(()=>{expired=true;ac.abort();},95000);
    let lastPaint=-Infinity;
-   const r=await C.requestServerChat(endpoint,question,{signal:ac.signal,knowledge:plan.sources,transcript:prior,maxTokens:Math.min(768,C.chatGenerationProfile(question,"fast").maxTokens),onText:text=>{if(!active())return;const now=performance.now();if(now-lastPaint>=70){lastPaint=now;updatePendingChat(turn,text);}}});
-   if(!active()||r.state==="cancelled"){const message=expired?"Сервер не ответил вовремя. Повторите вопрос или переключитесь на локальный режим.":"Запрос остановлен.";finishChat(turn,{state:expired?"error":"cancelled",answer:r.answer||message,note:r.answer?"Частичный ответ. "+message:""});status.textContent=message;}
+    const r=await C.requestServerChat(endpoint,question,{signal:ac.signal,knowledge,transcript:prior,maxTokens:Math.min(768,C.chatGenerationProfile(question,"fast").maxTokens),approve:plan=>{
+     if(!active())return false;
+     const preview=plan.sources.length?"\nПубличные материалы архива:\n"+plan.sources.map(row=>"- "+row.title).join("\n"):"\nБез материалов архива.";
+     const historyPreview=plan.historyQuestions.length?"\nТакже отправятся предыдущие вопросы и ответы ("+plan.historyQuestions.length+"):\n"+plan.historyQuestions.map(q=>"- "+q).join("\n"):"\nБез истории диалога.";
+     if(!confirm("Отправить этот вопрос на "+plan.endpoint+"?\n"+plan.question+preview+historyPreview+"\nЗаметки и файлы не передаются. Сервер может хранить запрос.")||!active())return false;
+     turn=startChat("general",question);reset();startupBox.hidden=true;status.textContent="ИИ отвечает…";
+     timer=setTimeout(()=>{expired=true;ac.abort();},95000);
+     return true;
+    },onText:text=>{if(!active()||turn===null)return;const now=performance.now();if(now-lastPaint>=70){lastPaint=now;updatePendingChat(turn,text);}}});
+    if(turn===null){status.textContent=active()?"Отправка отменена.":"Запрос остановлен.";return;}
+    if(!active()||r.state==="cancelled"){const message=expired?"Сервер не ответил вовремя. Повторите вопрос или переключитесь на локальный режим.":"Запрос остановлен.";finishChat(turn,{state:expired?"error":"cancelled",answer:r.answer||message,note:r.answer?"Частичный ответ. "+message:""});status.textContent=message;}
    else if(r.state==="error"){const message=r.code==="busy"?"Сервер занят. Повторите вопрос позже.":"Серверный ИИ недоступен. Повторите вопрос или переключитесь на локальный режим.";finishChat(turn,{state:"error",answer:message});status.textContent=message;}
    else{
     const notes=["Серверный ответ. Передано предыдущих пар сообщений: "+r.historyCount+". Файлы и заметки не переданы.",r.sources.length?"Переданы публичные справочные материалы; ссылки показывают переданный контекст, а не доказанную точность ответа.":"Без материалов архива.","Без независимой проверки фактов."];
