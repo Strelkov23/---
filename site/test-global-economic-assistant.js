@@ -2924,3 +2924,14 @@ console.log("16 agent coordination checks passed");}
  A.equal(C.chatActionPlan(q,[],[],false,"general",url).kind,"general");
  A.equal(C.chatActionPlan("Найди в интернете",[],[],false,"auto",url).kind,"clarify");
  console.log("Default search gateway routing checks passed");}
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const d={schema:"economic-docling-v1",format:"pdf",sections:[{page:1,text:"ВВП и инфляция"},{page:2,text:""},{page:3,text:"Таблица\nГод | ВВП\n2025 | 105"}],table_count:1,ocr:false};
+ const result=C.importDoclingDocument(JSON.stringify(d));
+ A.equal(result.tableCount,1);A.equal(result.pages.length,3);A.equal(result.pages[1].start,result.pages[1].end);
+ const hits=C.localPdfSearch(result.text,result.pages,"ВВП 2025");A.equal(hits[0].page,3);
+ A.equal(C.localDocumentEvidence(result.text,hits,[hits[0].id],result.pages)[0].description,d.sections[2].text);
+ const word=C.importDoclingDocument(JSON.stringify({...d,format:"docx",sections:[{page:null,text:"Текст"}]}));A.equal(word.pages,null);
+ for(const invalid of [{...d,ocr:true},{...d,notes:"private"},{...d,sections:[{page:2,text:"x"}]},{...d,sections:[{page:1,text:""}]},{...d,sections:[{page:1,text:"x".repeat(262145)}]},{...d,sections:[{page:1,text:"\u0000x"}]}])A.throws(()=>C.importDoclingDocument(JSON.stringify(invalid)));
+ console.log("Docling private import and page provenance checks passed");}
