@@ -2894,3 +2894,20 @@ console.log("16 agent coordination checks passed");}
  }
  serverUnifiedChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const text="Динамика инвестиций в промышленность за 2025 год.\n"+"Фоновый материал. ".repeat(80)+"Инвестиции в промышленность: результаты исследований.";
+ const hits=C.localDocumentSearch(text,"Какие инвестиции в промышленность?");
+ A.ok(hits.length>=2);
+ A.ok(hits[0].phrase);
+ A.equal(hits[0].matched,2);
+ A.ok(hits.some(r=>r.excerpt.includes("инвестиций")&&r.matched===2&&r.exactMatched===1));
+ A.deepEqual(C.localDocumentSearch(text,"что и как"),[]);
+ A.deepEqual(C.localDocumentSearch(text,"2026"),[]);
+ const first="Инвестиций и промышленности",second="Инвестиции промышленность",pdf=first+"\n\n"+second;
+ const pages=[{page:1,start:0,end:first.length},{page:2,start:first.length+2,end:pdf.length}];
+ const ranked=C.localPdfSearch(pdf,pages,"инвестиции промышленность");
+ A.equal(ranked[0].page,2);A.equal(ranked[1].page,1);
+ A.equal(C.localDocumentEvidence(pdf,ranked,[ranked[1].id],pages)[0].description,first);
+ console.log("Inflected document retrieval and PDF phrase ranking checks passed");}
