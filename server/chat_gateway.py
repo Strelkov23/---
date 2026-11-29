@@ -17,6 +17,8 @@ MAX_BODY = 32768
 MAX_REPLY = 131072
 MAX_MESSAGES = 16
 MAX_CONTEXT = 16000
+
+
 def env_int(name, default, low, high):
     raw = os.getenv(name, str(default))
     if not raw.isascii() or not raw.isdigit() or len(raw) > 8:
@@ -30,6 +32,14 @@ def env_int(name, default, low, high):
 MAX_CONNECTIONS = env_int("ECONOMIC_AI_MAX_CONNECTIONS", 12, 4, 64)
 MAX_INFERENCE = env_int("ECONOMIC_AI_MAX_INFERENCE", 2, 1, 8)
 REQUESTS_PER_MINUTE = env_int("ECONOMIC_AI_RATE_LIMIT", 12, 1, 240)
+CONTEXT_TOKENS = env_int("ECONOMIC_AI_CONTEXT_TOKENS", 8192, 4096, 32768)
+KEEP_ALIVE_SECONDS = env_int("ECONOMIC_AI_KEEP_ALIVE_SECONDS", 300, 0, 3600)
+MAX_OUTPUT_TOKENS = env_int("ECONOMIC_AI_MAX_OUTPUT_TOKENS", 768, 128, 768)
+# Use the fixed, administrator-selected context capacity. Variable num_ctx can
+# trigger runner reallocation and interfere with keeping the model warm.
+# A byte-based admission limit is not a tokenizer and cannot prove a fit.
+# Reserve space for the output and chat template; retain the absolute byte cap.
+PROMPT_BYTE_BUDGET = min(MAX_CONTEXT, max(1024, (CONTEXT_TOKENS - MAX_OUTPUT_TOKENS - 256) * 2))
 if MAX_INFERENCE >= MAX_CONNECTIONS:
     raise ValueError("Inference concurrency must be below connection limit")
 SLOTS = threading.BoundedSemaphore(MAX_INFERENCE)
@@ -71,19 +81,21 @@ def validate(payload):
             raise ValueError("invalid message")
         total += len(content.encode("utf-8"))
         clean.append({"role": role, "content": content})
-    if total > MAX_CONTEXT or clean[-1]["role"] != "user":
+    if total > PROMPT_BYTE_BUDGET or clean[-1]["role"] != "user":
         raise ValueError("invalid context")
     tokens = payload.get("max_tokens", 420)
     temperature = payload.get("temperature", 0.1)
     if type(tokens) is not int or not 1 <= tokens <= 768:
         raise ValueError("invalid token budget")
+    tokens = min(tokens, MAX_OUTPUT_TOKENS)
     if type(temperature) not in (int, float) or not 0 <= temperature <= 1:
         raise ValueError("invalid temperature")
     stream = payload.get("stream", False)
     if type(stream) is not bool:
         raise ValueError("invalid stream flag")
     return {"model": MODEL, "messages": clean, "stream": stream,
-            "options": {"num_predict": tokens, "temperature": temperature, "num_ctx": 4096}}
+            "keep_alive": f"{KEEP_ALIVE_SECONDS}s",
+            "options": {"num_predict": tokens, "temperature": temperature, "num_ctx": CONTEXT_TOKENS}}
 
 
 def infer(payload):
