@@ -50,7 +50,12 @@ export function normalizeAnswer(result,maxTokens){
  const reason=finish==="stop"||finish==="length"?finish:finish==null&&Number.isInteger(n)&&n>=0&&n<maxTokens?"stop":"length";
  return {choices:[{message:{role:"assistant",content:answer},finish_reason:reason}]};
 }
-export function toNdjson(upstream,maxTokens){
+// Bound client-visible waiting; the provider may still finish an admitted job.
+export function withDeadline(operation,ms){
+ let timer;
+ return Promise.race([Promise.resolve().then(operation),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("timeout")),ms);})]).finally(()=>clearTimeout(timer));
+}
+export function toNdjson(upstream,maxTokens,idleMs=20000){
  if(!upstream||typeof upstream.getReader!=="function")throw Error("model");
  const reader=upstream.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});
  let pending="",size=0,chars=0,done=false,finish=null,tokens=null,emitted=false,closed=false;
@@ -75,7 +80,7 @@ export function toNdjson(upstream,maxTokens){
   async pull(controller){
    try{
     while(!done){
-     const chunk=await reader.read();
+     const chunk=await withDeadline(()=>reader.read(),idleMs);
      if(chunk.done){pending+=decoder.decode();if(pending.trim())lineEvent(pending,controller);pending="";break;}
      size+=chunk.value.byteLength;if(size>MAX_REPLY)throw Error("size");
      pending+=decoder.decode(chunk.value,{stream:true});
@@ -160,7 +165,7 @@ export async function handle(request,env){
   if(admission.status===429)return err(429,"busy");
   if(admission.status!==204)return err(503,"model_unavailable");
   if(request.signal.aborted)return err(503,"model_unavailable");
-  const result=await env.AI.run(MODEL,payload);
+  const result=await withDeadline(()=>env.AI.run(MODEL,payload),45000);
   return payload.stream?new Response(toNdjson(result,payload.max_tokens),{headers:headers({"Content-Type":"application/x-ndjson; charset=utf-8"})}):json(200,normalizeAnswer(result,payload.max_tokens));
  }catch{return err(502,"model_unavailable");}
 }
