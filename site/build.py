@@ -62,7 +62,7 @@ def write(name, data):
     (out / name).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
 public_pages = set()
-server_chat_meta = search_discovery.server_chat_meta(os.getenv("ECONOMIC_AI_SERVER_URL", ""))
+server_chat_meta = search_discovery.server_chat_meta(os.getenv("ECONOMIC_AI_SERVER_URL", "")) + search_discovery.server_search_meta(os.getenv("ECONOMIC_AI_SEARCH_URL", ""))
 
 def page(name, body):
     import re
