@@ -17,4 +17,4 @@ jobs:
         with:
           node-version: '22'
       - run: node --check cloud/economic-ai/worker.mjs
-      - run: node --test cloud/economic-ai/worker.test.mjs
+      - run: node --test cloud/economic-ai/worker.test.mjs cloud/economic-ai/catalog-search.test.mjs
