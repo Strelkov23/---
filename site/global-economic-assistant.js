@@ -403,7 +403,7 @@ function chatModeRoute(question,history,follow){
   const query=String(question).trim().replace(/^(?:(?:что\s+такое|что\s+означает|расскажи\s+(?:об?|про)|объясни|дай\s+определение|как\s+устроен[аоы]?|what\s+is|explain)\s+)+/iu,"").replace(/^(?:кратко|подробно|простыми\s+словами)\s+/iu,"").replace(/[?!.]+$/u,"").trim();
   if(!query)return {query:"",hits:[]};
   const groups=searcher.plan(query,true);
-  const hits=searcher.search(index,query,{expand:true}).slice(0,24).map(r=>{
+  const hits=searcher.search(index,query,{expand:true}).slice(0,64).map(r=>{
    const title=" "+searcher.words(r.title).join(" ")+" ";
    const focusedTitle=groups.length===1&&[groups[0].original,...groups[0].alternatives].some(terms=>terms.length&&title.includes(" "+terms.join(" ")+" "));
    const description=" "+searcher.words(r.description).join(" ")+" ";
@@ -412,7 +412,10 @@ function chatModeRoute(question,history,follow){
    const focusedMetadata=["external","paper","web"].includes(r.kind)&&groups.length===1&&[groups[0].original,...groups[0].alternatives].some(terms=>terms.length>=2&&description.includes(" "+terms.join(" ")+" "));
    return {...r,focusedTitle,focusedMetadata};
   }).filter(r=>r.exactCode||r.exactTitle||r.matched>=2||r.focusedTitle||r.focusedMetadata);
-  return {query,hits};
+  // Prefer complete matches; only then use partial multi-concept evidence.
+  const complete=hits.filter(r=>r.exactCode||r.exactTitle||r.matched===groups.length);
+  const selected=new Set(complete.map(r=>r.href));
+  return {query,hits:[...complete,...hits.filter(r=>!selected.has(r.href))].slice(0,24)};
  }
  function localKnowledgeCards(matches,abstracts=[],limit=4){
   if(!Array.isArray(matches)||!Array.isArray(abstracts)||!Number.isInteger(limit)||limit<1||limit>5)return [];
