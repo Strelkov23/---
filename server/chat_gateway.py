@@ -10,6 +10,8 @@ import http.client
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import ragflow_retrieval as rag
+
 ORIGIN = os.getenv("ECONOMIC_AI_ORIGIN", "https://strelkov23.github.io")
 MODEL = os.getenv("ECONOMIC_AI_MODEL", "qwen2.5:7b")
 PORT = int(os.getenv("ECONOMIC_AI_OLLAMA_PORT", "11434"))
@@ -63,6 +65,32 @@ class RateGate:
 
 
 RATE = RateGate(REQUESTS_PER_MINUTE)
+
+KNOWLEDGE_PATH = '/v1/knowledge/search'
+KNOWLEDGE_MAX_BODY = 8192
+KNOWLEDGE_RATE = RateGate(env_int('ECONOMIC_AI_KNOWLEDGE_RATE', 6, 1, 60))
+KNOWLEDGE_SLOTS = threading.BoundedSemaphore(1)
+
+
+def knowledge_config():
+    enabled = os.getenv('ECONOMIC_AI_KNOWLEDGE_ENABLED', '0')
+    if enabled == '0':
+        return None
+    if enabled != '1':
+        raise ValueError('Invalid knowledge switch')
+    return rag.config(env_int('ECONOMIC_AI_RAGFLOW_PORT', 9380, 1024, 65535),
+                      os.getenv('ECONOMIC_AI_RAGFLOW_DATASETS', '').split(','),
+                      os.getenv('ECONOMIC_AI_RAGFLOW_TOKEN', ''))
+
+
+KNOWLEDGE_CONFIG = knowledge_config()
+
+
+def validate_knowledge(payload):
+    if (not isinstance(payload, dict) or set(payload) != {'question', 'confirm_public_search'}
+            or payload['confirm_public_search'] is not True):
+        raise ValueError('Invalid knowledge request')
+    return rag.query_text(payload['question'])
 
 
 def validate(payload):
@@ -304,7 +332,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "not_found"})
 
     def do_OPTIONS(self):
-        if self.path != "/v1/chat" or self.headers.get_all("Origin", []) != [ORIGIN]:
+        if (self.path != "/v1/chat" and not (self.path == KNOWLEDGE_PATH and KNOWLEDGE_CONFIG is not None)) or self.headers.get_all("Origin", []) != [ORIGIN]:
             return self.send_json(403, {"error": "forbidden"})
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", ORIGIN)
@@ -315,6 +343,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        if self.path == KNOWLEDGE_PATH and KNOWLEDGE_CONFIG is not None:
+            return self.do_knowledge()
         if self.path != "/v1/chat":
             return self.send_json(404, {"error": "not_found"})
         if self.headers.get_all("Origin", []) != [ORIGIN]:
@@ -350,6 +380,41 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, result)
         finally:
             SLOTS.release()
+
+
+    def do_knowledge(self):
+        if self.headers.get_all("Origin", []) != [ORIGIN]:
+            return self.send_json(403, {"error": "forbidden"})
+        if self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != "application/json":
+            return self.send_json(415, {"error": "unsupported_request"})
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit():
+            return self.send_json(400, {"error": "invalid_length"})
+        if len(lengths[0]) > 8:
+            return self.send_json(413, {"error": "request_too_large"})
+        size = int(lengths[0])
+        if not 1 <= size <= KNOWLEDGE_MAX_BODY:
+            return self.send_json(413, {"error": "request_too_large"})
+        if not KNOWLEDGE_RATE.allow():
+            return self.send_json(429, {"error": "rate_limited"})
+        if not KNOWLEDGE_SLOTS.acquire(blocking=False):
+            return self.send_json(503, {"error": "busy"})
+        try:
+            try:
+                raw = self.rfile.read(size)
+                if len(raw) != size:
+                    raise ValueError("incomplete body")
+                question = validate_knowledge(json.loads(raw))
+            except (ValueError, UnicodeError, RecursionError, OSError):
+                return self.send_json(400, {"error": "invalid_request"})
+            try:
+                port, datasets, token = KNOWLEDGE_CONFIG
+                sources = rag.retrieve(question, port, datasets, token)
+            except (OSError, ValueError, TypeError, RecursionError, http.client.HTTPException):
+                return self.send_json(502, {"error": "knowledge_unavailable"})
+            return self.send_json(200, {"sources": sources, "scope": "public_collection_excerpts"})
+        finally:
+            KNOWLEDGE_SLOTS.release()
 
 
 if __name__ == "__main__":
