@@ -1154,22 +1154,34 @@ function chatPerformanceNote(m){
   return localDocumentText(paragraphs.join("\n"));
  }
  // Exact local lexical retrieval. Offsets refer to extracted text, not original pages.
+ function documentTerms(query){
+  if(typeof query!=="string"||query.length>240)return [];
+  const stop=new Set("что это как какие какой какая где когда почему зачем для при или по на в и с к у о об из за от до а ли же the a an of in on for to and or what how why is are".split(" "));
+  return [...new Set((query.toLowerCase().replace(/ё/g,"е").match(/[\p{L}\p{N}]+/gu)||[]).filter(t=>!stop.has(t)))].slice(0,13);
+ }
+ function documentStem(word){
+  // Conservative Russian suffix normalization; never alter numbers or Latin identifiers.
+  return /^[а-я]{6,}$/u.test(word)?word.replace(/(?:иями|ями|ами|ого|его|ему|ому|ыми|ими|иях|иям|ией|ия|ии|ий|ию|ие|ях|ах|ам|ом|ов|ем|ая|ые|ый|ой|ую|а|ы|у|и|е|я|ю)$/u,""):word;
+ }
  function localDocumentSearch(text,query){
   if(typeof text!=="string"||text.length>262144||typeof query!=="string"||query.length>240)return [];
   const tokens=x=>String(x).toLowerCase().replace(/ё/g,"е").match(/[\p{L}\p{N}]+/gu)||[];
-  const terms=[...new Set(tokens(query))];
+  const terms=documentTerms(query);
   if(!terms.length||terms.length>12)return [];
-  const candidates=[];
+  const stems=terms.map(documentStem),candidates=[];
   // Bounded contiguous windows with overlap; preserve exact source characters.
   for(let start=0;start<text.length;){
    let end=Math.min(text.length,start+600);
-   if(end<text.length){const boundary=text.lastIndexOf(" ",end);if(boundary>=start+400)end=boundary;else if(/[\uD800-\uDBFF]/.test(text[end-1]))end--;}
-   const excerpt=text.slice(start,end),words=new Set(tokens(excerpt)),matched=terms.filter(t=>words.has(t));
-   if(matched.length)candidates.push({id:"doc-"+start,start,end,excerpt,matched:matched.length,terms:terms.length});
+   if(end<text.length){const boundary=Math.max(text.lastIndexOf(" ",end),text.lastIndexOf("\n",end));if(boundary>=start+400)end=boundary;else if(/[\uD800-\uDBFF]/.test(text[end-1]))end--;}
+   const excerpt=text.slice(start,end),words=tokens(excerpt),exact=new Set(words),normalized=new Set(words.map(documentStem));
+   const matched=terms.filter((t,i)=>exact.has(t)||normalized.has(stems[i])).length;
+   const exactMatched=terms.filter(t=>exact.has(t)).length;
+   const phrase=terms.length>1&&(" "+words.join(" ")+" ").includes(" "+terms.join(" ")+" ");
+   if(matched)candidates.push({id:"doc-"+start,start,end,excerpt,matched,terms:terms.length,exactMatched,phrase});
    if(end===text.length)break;
    let next=Math.max(start+1,end-120);if(/[\uDC00-\uDFFF]/.test(text[next]))next++;start=next;
   }
-  candidates.sort((a,b)=>b.matched-a.matched||a.start-b.start);
+  candidates.sort(documentHitOrder);
   const out=[];
   for(const r of candidates){
    if(out.some(p=>Math.max(0,Math.min(p.end,r.end)-Math.max(p.start,r.start))>0))continue;
@@ -1177,6 +1189,7 @@ function chatPerformanceNote(m){
   }
   return out;
  }
+ function documentHitOrder(a,b){return b.matched-a.matched||Number(b.phrase)-Number(a.phrase)||b.exactMatched-a.exactMatched||a.start-b.start;}
  function localDocumentEvidence(text,matches,selected,pages=null){
   if(typeof text!=="string"||text.length>262144||!Array.isArray(matches)||!Array.isArray(selected)||selected.length<1||selected.length>3||new Set(selected).size!==selected.length)return [];
   const out=[];
@@ -1250,7 +1263,7 @@ function chatPerformanceNote(m){
    previous=p.end;
    for(const r of localDocumentSearch(text.slice(p.start,p.end),query)){const start=p.start+r.start,end=p.start+r.end;hits.push({...r,id:"doc-"+start,start,end,page:p.page});}
   }
-  return hits.sort((a,b)=>b.matched-a.matched||a.start-b.start).slice(0,6);
+  return hits.sort(documentHitOrder).slice(0,6);
  }
  // Check raster dimensions before decoding; no SVG, remote URL or animated input.
  function localImageHeader(bytes){
@@ -4048,7 +4061,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
   const status=add(details,"p","");status.setAttribute("aria-live","polite");
   const output=add(details,"textarea","");output.readOnly=true;output.rows=12;output.style.width="100%";output.setAttribute("aria-label","Извлечённый текст документа");
   const searchBox=add(details,"details","");add(searchBox,"summary","Поиск и объяснение фрагментов документа");
-  add(searchBox,"p","Поиск по точным словам (без учёта регистра и ё/е), до шести непересекающихся фрагментов. Выберите от одного до трёх. Для PDF дополнительно указывается порядковый номер страницы файла; для Word и TXT — позиция в извлечённом тексте. Отсутствие результата не доказывает отсутствие темы.");
+  add(searchBox,"p","Поиск по ключевым словам и близким русским словоформам, до шести непересекающихся фрагментов. Точные совпадения и фразы имеют приоритет. Выберите от одного до трёх. Для PDF дополнительно указывается порядковый номер страницы файла; для Word и TXT — позиция в извлечённом тексте. Отсутствие результата не доказывает отсутствие темы.");
   const query=add(searchBox,"input","");query.type="text";query.maxLength=240;query.setAttribute("aria-label","Слова для поиска в документе");
   const find=add(searchBox,"button","Найти фрагменты");find.type="button";
   const list=add(searchBox,"div","");
@@ -4077,7 +4090,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    if(!matches.length){add(list,"p","Нет совпадений. Попробуйте другие слова.");return}
    for(const r of matches){
     const label=add(list,"label","");const check=add(label,"input","");check.type="checkbox";
-    add(label,"span",(r.page?" Страница "+r.page+(pdfPages?.find(p=>p.page===r.page)?.origin==="ocr"?" (OCR)":"")+" · ":" ")+"Фрагмент "+r.start+" · совпало слов "+r.matched+" из "+r.terms);
+    add(label,"span",(r.page?" Страница "+r.page+(pdfPages?.find(p=>p.page===r.page)?.origin==="ocr"?" (OCR)":"")+" · ":" ")+"Фрагмент "+r.start+" · совпало слов "+r.matched+" из "+r.terms+(r.phrase?" · точная фраза":""));
     add(list,"p",r.excerpt);
     check.onchange=()=>{if(check.checked){if(chosen.size>=3){check.checked=false;return}chosen.add(r.id)}else chosen.delete(r.id);refreshPreview();};
    }
