@@ -2721,3 +2721,39 @@ console.log("16 agent coordination checks passed");}
  }
  serverStreamChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function serverResearchChecks(){
+  const url="https://ai.example.org/v1/chat",q="Объясни показатель",rows=[
+   {id:"obs1",kind:"Наблюдение",title:"Выпуск",description:"Выпуск составил 25 тонн.",unit:"тонн",period:"2024",value:25,href:"https://example.org/data",privateExtra:"PRIVATE"},
+   {id:"auto-route",kind:"Выбранный инструмент",title:"Маршрут",description:"PRIVATE_ROUTE"},
+   {id:"unknown",kind:"Неизвестный материал",title:"Скрыто",description:"PRIVATE_FILE"}
+  ];
+  const plan=C.serverResearchInput(q,rows,0,false);
+  A.equal(plan.blocked,false);A.equal(plan.rows.length,1);A.equal(plan.omitted,2);
+  A.equal(plan.rows[0].value,25);A.equal(plan.rows[0].unit,"тонн");
+  A.ok(!JSON.stringify(plan.messages).includes("PRIVATE"));
+  A.equal(C.serverResearchInput(q,rows.slice(1)).blocked,true);
+  let payload;
+  const make=answer=>async(_url,options)=>{
+   payload=JSON.parse(options.body);
+   return new Response(JSON.stringify({choices:[{message:{content:answer}}]}),{headers:{"Content-Type":"application/json"}});
+  };
+  const good=await C.requestServerResearch(url,q,rows,{fetcher:make("Выпуск составил 25 тонн [obs1].")});
+  A.equal(good.state,"complete");A.equal(good.check.passed,true);A.deepEqual(payload.messages,plan.messages);
+  A.equal(payload.stream,true);A.ok(!JSON.stringify(payload).includes("PRIVATE"));
+  const invented=await C.requestServerResearch(url,q,rows,{fetcher:make("Выпуск составил 999 тонн [fake].")});
+  A.equal(invented.state,"notice");A.ok(invented.check.flags.includes("unknown_ids"));A.ok(invented.check.flags.includes("unsupported_numbers"));
+  const structured=await C.requestServerResearch(url,q,rows,{structured:true,fetcher:make(JSON.stringify([{type:"observation",text:"Выпуск составил 25 тонн.",refs:["obs1"]},{type:"limitation",text:"Данные требуют проверки.",refs:[]}]))});
+  A.equal(structured.state,"complete");A.equal(payload.stream,false);
+  const invalid=await C.requestServerResearch(url,q,rows,{structured:true,fetcher:make("Не JSON")});
+  A.equal(invalid.state,"notice");A.equal(invalid.check.ok,false);
+  const ac=new AbortController();ac.abort();let called=false;
+  A.equal((await C.requestServerResearch(url,q,rows,{signal:ac.signal,fetcher:async()=>{called=true;}})).state,"cancelled");A.equal(called,false);
+  A.equal((await C.requestServerResearch(url,q,[],{fetcher:async()=>{called=true;}})).state,"blocked");A.equal(called,false);
+  console.log("Server economic research context and evidence verification checks passed");
+ }
+ serverResearchChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
