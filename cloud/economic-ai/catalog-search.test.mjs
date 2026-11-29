@@ -75,3 +75,15 @@ test("World Bank indicator metadata is opt-in by query and never treated as valu
  const rows=catalogRows("worldbank",data,undefined,"World Bank GDP");
  assert.equal(rows.length,1);assert.match(rows[0].url,/NY.GDP.MKTP.CD$/);assert.match(rows[0].limit,/значения показателя не загружены/);
 });
+
+test("DataCite dataset discovery and DOI deduplication",async()=>{
+ const q="dataset inflation",req=catalogRequests(q,contact);
+ assert.equal(new URL(req[2].url).hostname,"api.datacite.org");
+ const dc={data:[{attributes:{doi:"10.1234/EXAMPLE",titles:[{title:"Prices dataset"}],publisher:"Archive",publicationYear:2024,types:{resourceTypeGeneral:"Dataset"}}}]};
+ const rows=catalogRows("datacite",dc);
+ assert.equal(rows[0].url,"https://doi.org/10.1234/example");
+ assert.match(rows[0].limit,/не получено/);
+ const result=await searchCatalogs(q,contact,{fetcher:async url=>response(url.includes("datacite")?dc:url.includes("crossref")?crossref:wiki)});
+ assert.equal(result.sources.filter(x=>x.url===rows[0].url).length,1);
+ assert.equal(result.coverage.length,3);
+});

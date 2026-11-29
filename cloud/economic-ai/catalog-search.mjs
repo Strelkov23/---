@@ -15,9 +15,11 @@ export function catalogRequests(query,contact){
  wiki.search=new URLSearchParams({action:"query",list:"search",srsearch:q,srnamespace:"0",srlimit:"6",srprop:"snippet",format:"json",formatversion:"2"}).toString();
  const crossref=new URL("https://api.crossref.org/works");
  crossref.search=new URLSearchParams({"query.bibliographic":q,rows:"6",select:"DOI,title,container-title,published,type",mailto:contact}).toString();
+ const dc=new URL("https://api.datacite.org/dois");
+ dc.search=new URLSearchParams({query:q,"page[size]":"6"}).toString();
  const wb=new URL("https://api.worldbank.org/v2/indicator");
  wb.search=new URLSearchParams({format:"json",per_page:"100",page:"1",source:"2"}).toString();
- return [{provider:"wikipedia",url:wiki.href,lang},{provider:"crossref",url:crossref.href},...(/world bank|всемирн[а-я]* банк|world development indicators|\bWDI\b/i.test(q)?[{provider:"worldbank",url:wb.href,query:q}]:[])];
+ return [{provider:"wikipedia",url:wiki.href,lang},{provider:"crossref",url:crossref.href},...(/dataset|data set|набор[а-я]* данн|датасет|datacite/i.test(q)?[{provider:"datacite",url:dc.href}]:[]),...(/world bank|всемирн[а-я]* банк|world development indicators|\bWDI\b/i.test(q)?[{provider:"worldbank",url:wb.href,query:q}]:[])];
 }
 const clean=(value,n)=>typeof value==="string"?value.replace(/<[^>]{0,500}>/g," ").replace(/[\p{Cc}\p{Cs}]/gu," ").replace(/\s+/gu," ").trim().slice(0,n):"";
 export function catalogRows(provider,data,lang,query=""){
@@ -38,6 +40,14 @@ export function catalogRows(provider,data,lang,query=""){
    seen.add(doi);
    const journal=clean(item["container-title"]?.[0],160),year=item.published?.["date-parts"]?.[0]?.[0];
    rows.push({provider,title,url:"https://doi.org/"+doi,description:[journal,Number.isInteger(year)&&year>=1500&&year<=2200?String(year):"",clean(item.type,60)].filter(Boolean).join(" · ")||"Библиографическая запись.",limit:"Метаданные Crossref; аннотация и полный текст не получены."});
+  }
+ }else if(provider==="datacite"){
+  if(!Array.isArray(data?.data)||data.data.length>6)throw Error("provider");
+  for(const item of data.data){
+   const a=item?.attributes,doi=typeof a?.doi==="string"?a.doi.trim().toLowerCase():"",title=clean(a?.titles?.[0]?.title,240);
+   if(!title||!/^10\.\d{4,9}\/[a-z0-9._;()/:+-]{1,200}$/i.test(doi)||seen.has(doi))continue;
+   seen.add(doi);
+   rows.push({provider,title,url:"https://doi.org/"+doi,description:[clean(a.publisher,160),Number.isInteger(a.publicationYear)&&a.publicationYear>=1500&&a.publicationYear<=2200?String(a.publicationYear):"",clean(a.types?.resourceTypeGeneral,80)].filter(Boolean).join(" · ")||"Библиографическая запись.",limit:"Метаданные DataCite; содержимое набора данных не получено и не проверено."});
   }
  }else if(provider==="worldbank"){
   if(!Array.isArray(data)||!Array.isArray(data[1])||data[1].length>100)throw Error("provider");
@@ -93,6 +103,7 @@ export async function searchCatalogs(query,contact,{fetcher=globalThis.fetch,sig
  if(signal?.aborted)throw Error("cancelled");
  const sources=[];
  for(let i=0;i<6;i++)for(const p of parts)if(p.rows[i])sources.push(p.rows[i]);
- const ranked=rankCatalogRows(query,sources).map((row,i)=>({...row,id:"catalog-"+(i+1)}));
+ const unique=sources.filter((row,i)=>sources.findIndex(x=>x.url===row.url)===i);
+ const ranked=rankCatalogRows(query,unique).map((row,i)=>({...row,id:"catalog-"+(i+1)}));
  return {scope:"public_catalog_metadata",sources:ranked,coverage:parts.map(p=>({provider:p.provider,state:p.state,count:p.rows.length}))};
 }
