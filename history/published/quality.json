@@ -1,5 +1,5 @@
 {
-  "built": "2026-11-28T16:52:13+00:00",
+  "built": "2026-11-29T08:50:38+00:00",
   "errors": [],
   "warnings": [
     "Исторические ряды: исключено служебных кодов пропусков и конфиденциальности 2261",
@@ -9,33 +9,47 @@
     "Статистический регистр: не все оригиналы проверены; наблюдения не импортированы",
     "МСП: диагностическая матрица, не официальный итог по ОКВЭД",
     "ADM2: simplified 2017 release contains 2327 of 2328 declared units; not present-day legal boundaries",
-    "Банковская отчётность capital: проверено 99 из 299 целевых банков",
-    "Банковская отчётность balance: проверено 79 из 299 целевых банков",
-    "Банковская отчётность profit: проверено 80 из 299 целевых банков",
+    "Банковская отчётность capital: проверено 118 из 299 целевых банков",
+    "Банковская отчётность balance: проверено 99 из 299 целевых банков",
+    "Банковская отчётность profit: проверено 100 из 299 целевых банков",
     "Пилот раскрытия ЦБ: доступность дат форм не подтверждена; числовые нормативы не импортированы",
-    "Вопросы теоретической экономики · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Экономика высокотехнологичных производств · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Экономика и математические методы · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Вестник Института экономики Российской академии наук · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Экономическая наука современной России · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Научные труды: Институт народнохозяйственного прогнозирования РАН · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Пространственная экономика · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Вопросы экономики · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Экономика региона · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Вопросы инновационной экономики · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Информатизация в цифровой экономике · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Экономика сельскохозяйственных и перерабатывающих предприятий · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Журнал Новой экономической ассоциации · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Экономическая политика · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Проблемы прогнозирования · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Экономический журнал ВШЭ · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
-    "Пространственная и региональная экономика · Отложено: Crossref HTTP 429, до 2026-11-28T17:09:39+00:00",
+    "https://api.worldbank.org/v2/country/RUS/indicator/EG.ELC.NUCL.ZS?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/FS.AST.DOMS.GD.ZS?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/NE.CON.GOVT.ZS?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/NE.GDI.FTOT.KD.ZG?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/NE.GDI.TOTL.ZS?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/NE.TRD.GNFS.ZS?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/NV.AGR.TOTL.KD.ZG?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/NV.IND.EMPL.KD?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/NV.IND.MANF.KD.ZG?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/NV.SRV.EMPL.KD?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/NV.SRV.TOTL.KD.ZG?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/NY.GDP.DEFL.KD.ZG?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/NY.GDP.MKTP.CN?format=json&per_page=200",
+    "https://api.worldbank.org/v2/country/RUS/indicator/SP.DYN.CDRT.IN?format=json&per_page=200",
+    "Вопросы теоретической экономики · Частично проверено: по 2006-01-11",
+    "Экономика высокотехнологичных производств · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Экономика и математические методы · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Вестник Института экономики Российской академии наук · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Экономическая наука современной России · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Научные труды: Институт народнохозяйственного прогнозирования РАН · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Пространственная экономика · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Вопросы экономики · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Экономика региона · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Информатизация в цифровой экономике · Crossref HTTP 429; повтор не ранее 2026-11-29T09:44:23+00:00",
+    "Экономика сельскохозяйственных и перерабатывающих предприятий · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Журнал Новой экономической ассоциации · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Экономическая политика · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Проблемы прогнозирования · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Экономический журнал ВШЭ · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
+    "Пространственная и региональная экономика · Отложено: Crossref HTTP 429, до 2026-11-29T09:44:23+00:00",
     "История · ЕМИСС · Открытые данные · Ошибка: HTTP Error 403: Forbidden",
     "История · ЕМИСС · Паспорт среднегодового населения · Ошибка: HTTP Error 403: Forbidden",
     "История · ЕМИСС · Валовой региональный продукт · Ошибка: HTTP Error 403: Forbidden",
     "История · Казначейство · Федеральный бюджет · Ошибка: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>",
     "История · Казначейство · Консолидированный бюджет РФ · Ошибка: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>",
     "История · Казначейство · Бюджеты субъектов · Ошибка: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)>",
+    "История · Численность населения · Ошибка: https://rosstat.gov.ru/storage/mediabank/popul_1897+.xlsx · HTTP Error 404: Not Found; https://rosstat.gov.ru/storage/mediabank/Сhisl_MO_01-01-2025.xlsx · HTTP Error 404: Not Found; https://rosstat.gov.ru/storage/mediabank/popul_monogorod_01-01-2025.xlsx · HTTP Error 404: Not Found",
     "История · Доля городского населения на 1 января · Ошибка: API НЦСЭД: Перенаправление вне источников; Карточка НЦСЭД: Перенаправление вне источников; storage.yandexcloud.net csv/36057.csv.gz: HTTP Error 404: Not Found; storage.yandexcloud.net parquet/36057.parquet: HTTP Error 404: Not Found; datalakeiepru-s3-storage-public.storage.yandexcloud.net parquet/36057.parquet: HTTP Error 404: Not Found",
     "История · Введённые жилые помещения на 1000 человек населения · Ошибка: API НЦСЭД: Перенаправление вне источников; Карточка НЦСЭД: Перенаправление вне источников; storage.yandexcloud.net csv/45454.csv.gz: HTTP Error 404: Not Found; storage.yandexcloud.net parquet/45454.parquet: HTTP Error 404: Not Found; datalakeiepru-s3-storage-public.storage.yandexcloud.net parquet/45454.parquet: HTTP Error 404: Not Found",
     "История · Исполненные расходы консолидированного бюджета субъекта и территориального государственного внебюджетного фонда · Ошибка: API НЦСЭД: Перенаправление вне источников; Карточка НЦСЭД: Перенаправление вне источников; storage.yandexcloud.net csv/58441.csv.gz: HTTP Error 404: Not Found; storage.yandexcloud.net parquet/58441.parquet: HTTP Error 404: Not Found; datalakeiepru-s3-storage-public.storage.yandexcloud.net parquet/58441.parquet: HTTP Error 404: Not Found",
@@ -43,11 +57,10 @@
     "История · Доля малого и среднего предпринимательства в ВРП · Ошибка: API НЦСЭД: Перенаправление вне источников; Карточка НЦСЭД: Перенаправление вне источников; storage.yandexcloud.net csv/60421.csv.gz: HTTP Error 404: Not Found; storage.yandexcloud.net parquet/60421.parquet: HTTP Error 404: Not Found; datalakeiepru-s3-storage-public.storage.yandexcloud.net parquet/60421.parquet: HTTP Error 404: Not Found",
     "История · ВРП на душу населения (ОКВЭД 2) · Ошибка: API НЦСЭД: Перенаправление вне источников; Карточка НЦСЭД: Перенаправление вне источников; storage.yandexcloud.net csv/61483.csv.gz: HTTP Error 404: Not Found; storage.yandexcloud.net parquet/61483.parquet: HTTP Error 404: Not Found; datalakeiepru-s3-storage-public.storage.yandexcloud.net parquet/61483.parquet: HTTP Error 404: Not Found",
     "История · Годовые итоги федерального бюджета Минфина · Ключей: 57; частичный импорт; исключено годов: 1; Нарушено бюджетное тождество за 2022: доходы 27824.393, расходы 31119.028, сальдо -3295.0276, остаток 0.3927884 млрд руб.",
-    "История · Численность населения · Ошибка: https://rosstat.gov.ru/storage/mediabank/popul_1897+.xlsx · HTTP Error 404: Not Found; https://rosstat.gov.ru/storage/mediabank/Сhisl_MO_01-01-2025.xlsx · HTTP Error 404: Not Found; https://rosstat.gov.ru/storage/mediabank/popul_monogorod_01-01-2025.xlsx · HTTP Error 404: Not Found",
     "История · Инвестиции в основной капитал в фактически действовавших ценах · Ошибка: https://rosstat.gov.ru/storage/mediabank/Invest_sub_2000-2025.xlsx · HTTP Error 404: Not Found; https://rosstat.gov.ru/storage/mediabank/Inv_reg_kv_2020-2025.xlsx · HTTP Error 404: Not Found"
   ],
   "counts": {
-    "archive": 12234,
+    "archive": 12266,
     "papers": 10028,
     "indicators": 108,
     "indicators_with_data": 108,
@@ -88,15 +101,15 @@
     "system_bank_records": 12,
     "credit_organization_records": 1896,
     "credit_organization_active_license": 358,
-    "bank_profit_records": 80,
-    "bank_profit_observations": 797,
-    "bank_balance_records": 80,
+    "bank_profit_records": 100,
+    "bank_profit_observations": 997,
+    "bank_balance_records": 100,
     "bank_balance_target": 299,
-    "bank_balance_observations": 556,
-    "bank_capital_history_periods": 4,
-    "bank_capital_history_records": 48,
-    "bank_capital_records": 100,
-    "bank_capital_html_verified": 100,
+    "bank_balance_observations": 696,
+    "bank_capital_history_periods": 5,
+    "bank_capital_history_records": 60,
+    "bank_capital_records": 119,
+    "bank_capital_html_verified": 119,
     "bank_archive_forms": 2,
     "bank_archive_135_observations": 1699,
     "bank_archive_135_organizations": 343,
@@ -130,12 +143,12 @@
     "sme_regions": 89,
     "sme_period": "2026-11-10",
     "district_reference_units": 2327,
-    "freshness_ok": 236,
+    "freshness_ok": 223,
     "freshness_unavailable": 72,
     "freshness_partial": 8,
+    "freshness_cached": 26,
     "freshness_archive": 7,
     "freshness_waiting": 1,
-    "freshness_cached": 13,
     "revision_builds": 90,
     "revision_events": 12,
     "consistency_согласовано": 1489,
@@ -191,66 +204,66 @@
     "project_discovery_success": 1,
     "project_discovery_candidates": 3,
     "bank_capital_cohort_target": 299,
-    "bank_capital_cohort_verified": 99,
+    "bank_capital_cohort_verified": 118,
     "bank_balance_cohort_target": 299,
-    "bank_balance_cohort_verified": 79,
+    "bank_balance_cohort_verified": 99,
     "bank_profit_cohort_target": 299,
-    "bank_profit_cohort_verified": 80,
+    "bank_profit_cohort_verified": 100,
     "bank_three_forms_target": 299,
-    "bank_three_forms_verified": 79,
+    "bank_three_forms_verified": 99,
     "sme_paired_sums_available": 1,
     "sme_profile_pilot_records": 989,
     "sme_profile_pilot_matched": 62,
     "normalized_sources": 5,
     "normalized_observations": 9113,
     "normalized_numeric": 9113,
-    "transport_events": 761,
-    "transport_versions": 249,
-    "transport_failed": 19,
+    "transport_events": 889,
+    "transport_versions": 264,
+    "transport_failed": 35,
     "pipeline_sources": 10,
-    "pipeline_events": 664,
-    "pipeline_rejected": 12,
+    "pipeline_events": 788,
+    "pipeline_rejected": 26,
     "infrastructure_loaders": 10,
     "infrastructure_bulk_published": 3,
     "journal_evidence_journals": 17,
     "journal_evidence_versions": 17,
     "literature_complete_bibliography": 3298,
     "literature_carried_bibliography": 0,
-    "literature_with_access_metadata": 138,
+    "literature_with_access_metadata": 139,
     "literature_with_reading_link": 0,
     "literature_with_cc_evidence": 0,
-    "literature_oa_reported_open": 22,
-    "literature_oa_reported_closed": 18,
-    "literature_oa_unchecked": 9988,
+    "literature_oa_reported_open": 26,
+    "literature_oa_reported_closed": 24,
+    "literature_oa_unchecked": 9978,
     "internal_link_errors": 0
   },
   "files": {
     "archive.json": {
-      "sha256": "9e43432f2efb9873649af65f8f1a13837181174f10b4c400f1c21b9b6cb098f5",
-      "bytes": 6512875
+      "sha256": "c37a8d90b7404171f126b1fdf691b95708152cc9bc533070fb4a21236429713c",
+      "bytes": 6525841
     },
     "literature.json": {
-      "sha256": "38a04a8ce2c90545abaad5b5d3cb406b8dd622ab12e0972100fb77cc1bee1584",
-      "bytes": 6847955
+      "sha256": "bb97866a9f37b1f8b6bbd88293d73d9b97f0764fb478aa5adacd98d508d41b61",
+      "bytes": 6851140
     },
     "compare.json": {
       "sha256": "f62c94ba93807148f5b23ed01a5ccfc7779790f674959ebdb45ce0c417719604",
       "bytes": 87681
     },
     "catalog.json": {
-      "sha256": "6f0297b87b6e146acff6d23adba1dbe1e16a57a7bd75495582025cd4db847c3c",
-      "bytes": 47516
+      "sha256": "0a3216db4d9b2358ef23a7d17dad7af24471b61d90cb8df9e510c27f73f3a88e",
+      "bytes": 47531
     },
     "stats.json": {
       "sha256": "a71505439fbcbde6b8a1f7d623e24f3fe73f95ec81ca447e9a7f036de61d5c62",
       "bytes": 13787
     },
     "industry.json": {
-      "sha256": "878ddda7e92d91c5018a582d0885c1de70c2313de44ac82e93d2d4632dc42534",
+      "sha256": "f982e61c026a0a607fb08d9801b58b927eaf467e8bf6c6272ade85755bce423d",
       "bytes": 14385
     },
     "cbr.json": {
-      "sha256": "8904d051ffdff85cb13fe1b37a6f8f99ad12fda44226b27434c4beb739f0d0bc",
+      "sha256": "f4cdf4a2f8aaf8743d4afd64d220067e0435c6682090b28b8c51e2c193eca18d",
       "bytes": 55794
     },
     "sectors.json": {
@@ -258,28 +271,28 @@
       "bytes": 10783
     },
     "status.json": {
-      "sha256": "bd180d48f7c126a2b40cdcbd6c3fe5770682b8dae554abf17df3c84d7a9bd807",
-      "bytes": 40306
+      "sha256": "1d4df9f23a50ba83755d9c2bcd912534641c65c10cc6c6a2aa9d4b45cffe017d",
+      "bytes": 41594
     },
     "links.json": {
-      "sha256": "66283a52c1b3f9dd3021c8ac64e129a5ab8ca49c60b972d27f65b72971377202",
-      "bytes": 2237280
+      "sha256": "7afd8e211e3c08bddd6f0182971f67140cd4f847dce16c11845ec1a233980611",
+      "bytes": 2242311
     },
     "national.json": {
-      "sha256": "e2f372fdd5a0e4551c158018de574d3055bee84fc45ecfdde3ba7659faaaafba",
+      "sha256": "808a9073233c4fac720b6f6f4e5537322d9e29a87af59034e885ee16e582c353",
       "bytes": 773411
     },
     "historical.json": {
-      "sha256": "a48e82b35a75ccbe9da7dba59f419ac8a8fc8969dead5443ebbd75929b69a70a",
+      "sha256": "4373ef770b2a0e0ada069f392741cb6c0234457dec15a69d0811545c2eb78a85",
       "bytes": 279197
     },
     "industrial.json": {
-      "sha256": "00560ed28c89d9c21e10495891fbe53e77056b4e05148d1e3357b25cfa1489f0",
+      "sha256": "b7ef300e8aeb03c3e81aebe786b01ee97d473ec382bb9682bc0e2abd207b5fc9",
       "bytes": 6051460
     },
     "sector-passports.json": {
-      "sha256": "9f2c309e649da8d49b17ffc7e1dae541fe5643ba637c128b66fd8b843cca443b",
-      "bytes": 845011
+      "sha256": "ad24012305441746ac74ba52e9e2ced99f11ec018edfa7e6af17d17f6b7694ee",
+      "bytes": 845019
     },
     "regional-boundaries.json": {
       "sha256": "c85272f20f3612a253970f71995f034df6d80de6d3ff7e51cb63d2412e7a90c6",
@@ -306,43 +319,43 @@
       "bytes": 584
     },
     "freshness.json": {
-      "sha256": "46012ab428c5b4819cb27af6253132bddb2cf9666e853feb26a30ae1b7b3d0ba",
-      "bytes": 210922
+      "sha256": "885ab720719b5b24fa5c59f2248ef74d1caa0ff45dfe32308d826cde785a5842",
+      "bytes": 210929
     },
     "stat-revisions.json": {
-      "sha256": "126257f0d3192de13938cf78a1d33d45f632d36facaf95fb2867f0c855262849",
+      "sha256": "efc0bde5c8646dc7ab1af28c020c6499457c6d45aa60cb4eea47517b04fc138c",
       "bytes": 28971
     },
     "consistency.json": {
-      "sha256": "fcbd3a7e10c606a0463b27250b4e1964161a709c38bcf7803169d127455298cc",
+      "sha256": "e71cd4b831339f0e55f4660600c1b323f902b3db413edc276391d7d0fbf29dcf",
       "bytes": 312499
     },
     "finance-workbooks.json": {
-      "sha256": "6f901b99f9a0c49b0a5c85a289f0268dfeaa54e001756a2eb8717ad0d23d33ed",
+      "sha256": "7f8fb9750ab9627bbb1862e811fec3977d3c6304fb9b5b4b8f5c2991af76d1df",
       "bytes": 683539
     },
     "rosstat-workbooks.json": {
-      "sha256": "8eda9426349d13b627a2e7933f7d42b8a55ebc81a509543672630ad2f8a37900",
+      "sha256": "90f6e3d209211564df3375f3765bf0a9995f5980c29c8cff54e322035bf0a148",
       "bytes": 1184935
     },
     "federal-budget.json": {
-      "sha256": "17e0e3f4c466024820dde5f860f0d62d831c0928e7af8ad55e60a6c83e04e714",
+      "sha256": "396af912ad4f5c7e50275fcdcde9c2188698d5e3ca22a5f42cb515f34f743fb7",
       "bytes": 7354
     },
     "regional-manufacturing.json": {
-      "sha256": "fd57484287d3fe5c67a81bc1be4321c7be49dbfd2ded44aaa50eff3ec3f76073",
+      "sha256": "93d156a731ed7211ab1693fcaf69d92ef552a667cec0052602127f3bc85e915b",
       "bytes": 1519527
     },
     "regional-mining-energy.json": {
-      "sha256": "38388dad2606017275bdf8755d3f3d6d368654fd92fe9a8a518b082b734568bc",
+      "sha256": "a04357f96d0fe1250c572bdaa7fc90ccf534166d9af9c9a75af06a3f7c911700",
       "bytes": 1115210
     },
     "industrial-parks.json": {
-      "sha256": "285833a4d273f04abfbf5e7054a28ab7086528096260e58cc08002786f423c25",
+      "sha256": "54ac29193913efe17aaa3afa6e51f8fdea307a98e17005e3f1735ffbb8cec18f",
       "bytes": 132614
     },
     "park-certificates.json": {
-      "sha256": "0a3bf43bb75a3ff5e0d571553862bdf42c3cedf0cd5ab95a842fd95f09a8d7cf",
+      "sha256": "51e69537e3ca5f1663c992470b80b3709ea5c633885e46b7e34e341e00d5459c",
       "bytes": 5100
     },
     "frp-snapshot.json": {
@@ -350,23 +363,23 @@
       "bytes": 2761
     },
     "investment-projects.json": {
-      "sha256": "ffd063f3b1ced29b8801d9351e1fd2de642fc407da6f6191eeabe1938a0c093d",
+      "sha256": "8c93cd6025846f64a5ce236b2ab12fe2a20bdd24fb5b4829181c36ef5ab9b143",
       "bytes": 44385
     },
     "amur-projects.json": {
-      "sha256": "fc91dc58d29fa08089e9acfe6d274aa969884541c8b0448e6dbc57679034e207",
+      "sha256": "3007a365553aff614adb74b96fd304dbf924a8f170e07cdad03fbb8300c75d8a",
       "bytes": 219269
     },
     "krasnodar-projects.json": {
-      "sha256": "7eea289ea963ef84de812d0760eabbb8ab1ae8c1a6d18b7c6326e0a6a71dc90a",
+      "sha256": "25a0dde85282c9efb824f1c00e864a68dcd35809f02d90ad8bac5a316fb9f7a5",
       "bytes": 94575
     },
     "project-coverage.json": {
-      "sha256": "188d2525afc813ada43708fb7d10c809da56786e46df5270a69ccce62e3654f0",
+      "sha256": "a49c89c5733dbb3760566221fa7c0101e45fd6acc0da89c134ef264df1a97070",
       "bytes": 130003
     },
     "enterprise-sources.json": {
-      "sha256": "e27d2dad48a51a25e426193248d555ae05e96c7e3e1c88f7c070c7ccefaa55a1",
+      "sha256": "82864aa240e8178f63cfdacb487d52a3becf25c403317c6b9b8c99f4e7d0aff4",
       "bytes": 950
     },
     "amur-enterprises.json": {
@@ -374,8 +387,8 @@
       "bytes": 25290
     },
     "bank-directory.json": {
-      "sha256": "8e819c98b5417f98f0e39848ad7495e12b881a2f2c13a696c41ff476c290f415",
-      "bytes": 461090
+      "sha256": "5fe8779b1090558cb67ee45c80fad5f2e5fc39d7b221a43732fc96fa43c0615f",
+      "bytes": 461086
     },
     "company-sources.json": {
       "sha256": "e15a49631e58625a7e5f4f562aebfc9e38f0d867a5d0b4dc200933710bf6d723",
