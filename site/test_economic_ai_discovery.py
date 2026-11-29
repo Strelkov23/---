@@ -12,6 +12,30 @@ class DiscoveryTests(unittest.TestCase):
         data=advance(blank(),{"SL.TEST"},STAMP,True,metadata,observation)
         self.assertEqual(validate(data)["discovery_observations"],1)
         self.assertEqual(data["rows"]["NY.TEST"]["values"],{"2025":3.0})
+    def test_balanced_queue(self):
+        rows={}
+        for i in range(40):
+            rows["NY.NEW"+str(i)]=dict(status="waiting",checked=None)
+        for i in range(12):
+            rows["NY.OLD"+str(i)]=dict(status="ok",checked="2026-10-01T00:00:00+00:00")
+        for i in range(8):
+            rows["NY.ERR"+str(i)]=dict(status="error",checked="2026-11-01T00:00:00+00:00")
+        selected=[code for code,_ in refresh_queue(rows,STAMP)]
+        self.assertEqual(len(selected),MAX_BATCH)
+        self.assertEqual(sum(code.startswith("NY.ERR") for code in selected),RETRY_BATCH)
+        self.assertEqual(sum(code.startswith("NY.OLD") for code in selected),3)
+        self.assertEqual(sum(code.startswith("NY.NEW") for code in selected),3)
+    def test_freshness_after_failed_update(self):
+        data=advance(blank(),set(),STAMP,True,metadata,observation)
+        self.assertEqual(freshness(data,STAMP)["fresh"],2)
+        def fail(*a):raise OSError()
+        now="2026-12-28T03:17:00+00:00"
+        data=advance(data,set(),now,True,fail,fail)
+        metrics=freshness(data,now)
+        self.assertEqual(metrics["stale"],2)
+        self.assertEqual(metrics["cached_after_error"],2)
+        self.assertEqual(metrics["fresh"],0)
+        self.assertEqual(metrics["pending"],0)
     def test_offline(self):
         def fail(*a):self.fail("Unexpected network")
         self.assertEqual(advance(blank(),set(),STAMP,False,fail,fail)["rows"],{})
