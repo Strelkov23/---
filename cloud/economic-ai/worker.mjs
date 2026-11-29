@@ -170,6 +170,10 @@ async function handleSeries(request,env){
 export async function handle(request,env){
  const url=new URL(request.url);
  if(url.pathname==="/healthz"&&request.method==="GET"&&!url.search)return json(200,{status:"alive"});
+ if(url.pathname==="/v1/status"&&request.method==="GET"&&!url.search){
+  if(request.headers.get("Origin")!==ORIGIN)return err(403,"forbidden");
+  return json(200,{status:"alive",inference:env.ENABLE_INFERENCE==="1"&&!!env.AI&&!!env.IP_LIMIT&&!!env.ADMISSION,catalog:env.ENABLE_CATALOG_SEARCH==="1"&&!!env.IP_LIMIT&&!!env.ADMISSION,series:env.ENABLE_CATALOG_SEARCH==="1"&&!!env.IP_LIMIT&&!!env.ADMISSION});
+ }
  if(url.pathname==="/v1/economics/series"&&!url.search)return handleSeries(request,env);
  if(url.pathname===CATALOG_PATH&&!url.search)return handleCatalog(request,env);
  if(url.pathname!=="/v1/chat"||url.search)return err(404,"not_found");

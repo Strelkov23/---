@@ -78,3 +78,10 @@ test("economic policy precedes untrusted application context",()=>{
  assert.deepEqual(result.messages.at(-1),payload.messages[0]);
  assert.equal(p.messages[0].role,"system");
 });
+
+test("status reports configured capabilities without invoking model",async()=>{
+ const e=env(),req=origin=>new Request("https://worker.example.org/v1/status",{headers:{Origin:origin}});
+ assert.equal((await handle(req("https://example.org"),e)).status,403);
+ assert.deepEqual(await (await handle(req(ORIGIN),e)).json(),{status:"alive",inference:true,catalog:false,series:false});
+ e.ENABLE_INFERENCE="0";assert.equal((await (await handle(req(ORIGIN),e)).json()).inference,false);assert.equal(e.calls.length,0);
+});
