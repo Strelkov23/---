@@ -2511,6 +2511,8 @@ console.log("16 agent coordination checks passed");}
    A.equal(C.localKnowledgeLookup(index,"Что такое инфляция? Ответь только словом.",Search).hits.length,0);
 
    A.deepEqual(C.chatGenerationProfile("Что это?","fast"),{maxTokens:420,budget:5800});
+   A.deepEqual(C.chatGenerationProfile("Привет!","fast"),{maxTokens:96,budget:4200});
+   A.equal(C.chatGenerationProfile("Привет, объясни инфляцию","fast").maxTokens,420);
    A.deepEqual(C.chatGenerationProfile("Вычисли 2+2. Ответь только числом.","fast"),{maxTokens:48,budget:4200});
    A.equal(C.chatGenerationProfile("Объясни подробно","fast").maxTokens,900);
    A.equal(C.chatGenerationProfile("Объясни кратко","fast").maxTokens,160);
