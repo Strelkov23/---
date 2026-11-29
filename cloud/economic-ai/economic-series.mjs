@@ -41,3 +41,12 @@ export async function fetchSeries(p,{fetcher=globalThis.fetch,signal}={}){
   return normalizeSeries(p,JSON.parse(text));
  }finally{clearTimeout(timer);signal?.removeEventListener("abort",abort);}
 }
+
+ // Compare only like-for-like annual observations; never interpolate gaps.
+export function compareSeries(series,first,last){
+ const a=series.observations.find(r=>r.year===first),b=series.observations.find(r=>r.year===last);
+ if(!a||!b||!Number.isFinite(a.value)||!Number.isFinite(b.value)||last<=first)return null;
+ const difference=b.value-a.value,rate=series.unit.includes("%");
+ const relative=!rate&&a.value>0&&b.value>=0?100*difference/a.value:null;
+ return {first,last,firstValue:a.value,lastValue:b.value,difference:Number.isFinite(difference)?difference:null,differenceUnit:rate?"percentage points":series.unit,relativePercent:Number.isFinite(relative)?relative:null};
+}

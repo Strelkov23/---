@@ -1,5 +1,10 @@
 name: Economic AI cloud gateway checks
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloud/economic-ai/**'
+      - '.github/workflows/economic-ai-cloud-checks.yml'
   pull_request:
     paths:
       - 'cloud/economic-ai/**'
@@ -17,4 +22,4 @@ jobs:
         with:
           node-version: '22'
       - run: node --check cloud/economic-ai/worker.mjs
-      - run: node --test cloud/economic-ai/worker.test.mjs cloud/economic-ai/catalog-search.test.mjs
+      - run: node --test cloud/economic-ai/*.test.mjs
