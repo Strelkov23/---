@@ -2857,3 +2857,40 @@ console.log("16 agent coordination checks passed");}
  }
  serverPlanningChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function serverUnifiedChecks(){
+  const q="Сопоставить инфляцию и статистику",url="https://ai.example.org/v1/chat";
+  const archive={id:"arc-1",origin:"archive",category:"observation",title:"Индекс цен",description:"Индекс цен 105 %",unit:"%",period:"2025",value:105};
+  const online={id:"web-2",origin:"online",category:"reference",title:"Инфляция",description:"Рост общего уровня цен"};
+  const evidence={rows:[archive,online],fingerprint:"a".repeat(64),failed:0,excluded:0};
+  const coverage=[{language:"ru",query:"Инфляция",status:"ok",count:1,step:1}];
+  const context=C.multimodalContext(q,evidence,coverage,9500,"Индекс цен за 2025 год");
+  const payload=C.publicUnifiedPayload(context.messages,q,"unified");
+  A.deepEqual(payload.titles,context.rows.map(x=>x.title));
+  const body=JSON.parse(context.messages[1].content);
+  const change=fn=>[context.messages[0],{role:"user",content:JSON.stringify(fn(JSON.parse(JSON.stringify(body))))}];
+  A.throws(()=>C.publicUnifiedPayload(change(b=>({...b,notes:"private"})),q,"unified"));
+  A.throws(()=>C.publicUnifiedPayload(change(b=>({...b,rows:[...b.rows,{id:"loc-3",origin:"local",category:"local_document",title:"Личный документ",description:"SECRET"}]})),q,"unified"));
+  A.throws(()=>C.publicUnifiedPayload(change(b=>({...b,rows:b.rows.map(x=>({...x,description:{private:"secret"}}))})),q,"unified"));
+  A.throws(()=>C.publicUnifiedPayload(change(b=>({...b,coverage:[{...coverage[0],private:"secret"}]})),q,"unified"));
+  A.throws(()=>C.publicUnifiedPayload(change(b=>({...b,archiveFingerprint:null})),q,"unified"));
+  let calls=0;
+  const findings=[{type:"observation",text:"Индекс цен 105 %",refs:["arc-1"]},{type:"limitation",text:"Требуется сверка первоисточника.",refs:[]}];
+  const fetcher=async(target,opts)=>{
+   calls++;A.equal(target,url);A.equal(opts.credentials,"omit");A.equal(opts.redirect,"error");A.deepEqual(JSON.parse(opts.body).messages,context.messages);
+   return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(findings)},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}});
+  };
+  await A.rejects(C.requestPublicServerResearch(url,q,"unified",context.messages,{fetcher,approve:()=>false}));A.equal(calls,0);
+  const raw=await C.requestPublicServerResearch(url,q,"unified",context.messages,{fetcher,approve:p=>p.context===context.messages[1].content});A.equal(calls,1);
+  A.equal(C.validateHybridFindings(raw,context.rows).ok,true);
+  const accepted={state:"accepted",context,checked:{ok:true,findings}};
+  const review=C.alternativeReviewInput(q,accepted);
+  A.equal(C.publicUnifiedPayload(review.messages,q,"review").titles[0],"Индекс цен");
+  const privateReview=C.alternativeReviewInput(q,{...accepted,context:{rows:[...context.rows,{id:"loc-3",origin:"local",category:"local_document",title:"Личный документ",description:"SECRET"}]}});
+  A.throws(()=>C.publicUnifiedPayload(privateReview.messages,q,"review"));
+  console.log("Public unified research and critical review privacy checks passed");
+ }
+ serverUnifiedChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
