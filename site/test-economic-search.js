@@ -144,3 +144,17 @@ A.equal(S.coverage(index,{...audit,wdi_freshness:{...w,fresh:2}}).freshness,null
 A.equal(S.coverage(index,{...audit,wdi_freshness:{...w,pending:5}}).freshness,null);
 A.equal(S.coverage(index,{...audit,wdi_freshness:undefined}).freshness,null);
 console.log("WDI freshness consistency checks passed");}
+
+
+{const A=require("node:assert/strict"),S=require("./economic-search.js");
+ const docs=[{title:"Leontief matrix",kind:"external",href:"https://example.org/a"},{title:"Leontief",kind:"external",href:"https://example.org/b"},{title:"Monetary policy",kind:"external",href:"https://example.org/c"},{title:"Налоговые поступления",kind:"paper",href:"https://example.org/d"},{title:"GDP test",kind:"series",code:"NY.GDP.TEST"}];
+ const postings={leontief:[[0,5],[1,5]],matrix:[[0,5]],monetary:[[2,5]],policy:[[2,5]],налогов:[[3,5]],поступлен:[[3,5]],gdp:[[4,5]],ny:[[4,3]],test:[[4,3]]};
+ const index={docs,postings};
+ A.deepEqual(S.search(index,"матрица леонтьева",{expand:true}).map(x=>x.title),["Leontief matrix"]);
+ A.deepEqual(S.search(index,"денежно кредитная политика",{expand:true}).map(x=>x.title),["Monetary policy"]);
+ A.equal(S.plan("real gdp",true).length,1);
+ A.ok(S.plan("real gdp",true)[0].labels.includes("реальный ввп"));
+ A.equal(S.plan("NY.GDP.TEST",true).every(g=>g.alternatives.length===0),true);
+ A.equal(S.search(index,"ny.gdp.test",{expand:true})[0].exactCode,true);
+ A.ok(S.dictionary.length>=75);
+ console.log("Expanded bilingual concept and exact identifier checks passed");}
