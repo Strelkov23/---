@@ -2254,7 +2254,7 @@ console.log("16 agent coordination checks passed");}
   const response=(body=html,mime="text/html; charset=utf-8")=>({ok:true,headers:{get:k=>k==="content-type"?mime:null},text:async()=>body});
   const fetcher=async(url,options)=>{calls.push({url,options});return response();};
   const r=await C.runWebReading(plan,{stamp,fetcher});
-  A.equal(r.state,"search");A.equal(r.sources.length,2);A.ok(r.note.includes("локальную модель"));
+  A.equal(r.state,"search");A.equal(r.sources.length,2);A.ok(r.note.includes("Для анализа нужен доступный ИИ"));
   A.equal(calls.length,2);A.ok(calls.every(x=>x.options.credentials==="omit"&&x.options.redirect==="error"&&x.options.referrerPolicy==="no-referrer"));
   A.equal(C.chatTranscript([{...r,question:q}])[0].sources.length,2);
   const good=JSON.stringify([{type:"web_extract",text:"В учебном тексте указано 100 тонн",refs:["page-1-1"]},{type:"limitation",text:"Достоверность не проверена.",refs:[]}]);
@@ -2756,4 +2756,66 @@ console.log("16 agent coordination checks passed");}
   console.log("Server economic research context and evidence verification checks passed");
  }
  serverResearchChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
+
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function publicServerResearchChecks(){
+  const url="https://ai.example.org/v1/chat",q="Инфляция";
+  const row={id:"web-1",origin:"online",category:"bibliography",title:"Научная статья",description:"Библиографическая запись",limit:"Не содержание статьи"};
+  const body={question:q,archiveFingerprint:null,failedArchives:0,coverage:[],rows:[row]};
+  const messages=b=>[{role:"system",content:"Составь заключение только по карточкам."},{role:"user",content:JSON.stringify(b)}];
+  const m=messages(body);
+  A.deepEqual(C.publicServerResearchPayload(m,q,"catalog").titles,[row.title]);
+  A.throws(()=>C.publicServerResearchPayload(messages({...body,rows:[{...row,origin:"local"}]}),q,"catalog"));
+  A.throws(()=>C.publicServerResearchPayload(messages({...body,notes:"PRIVATE"}),q,"catalog"));
+  A.throws(()=>C.publicServerResearchPayload(messages({...body,rows:[{...row,category:"local_document"}]}),q,"catalog"));
+  A.throws(()=>C.publicServerResearchPayload(m,"Другой вопрос","catalog"));
+  A.throws(()=>C.publicServerResearchPayload([...m,{role:"assistant",content:"PRIVATE"}],q,"catalog"));
+  const reading=messages({question:q,cards:[{id:"page-1",title:"Страница",description:"Фрагмент",href:"https://example.org/article",limit:"Не полный текст"}]});
+  A.deepEqual(C.publicServerResearchPayload(reading,q,"reading").titles,["Страница"]);
+  A.throws(()=>C.publicServerResearchPayload(messages({question:q,cards:[{id:"x",title:"x",description:"x",href:"file:///private",limit:"x"}]}),q,"reading"));
+  let calls=0,consents=0;
+  const fetcher=async(target,options)=>{
+   calls++;A.equal(target,url);A.equal(options.redirect,"error");A.equal(options.credentials,"omit");
+   A.deepEqual(JSON.parse(options.body),{messages:m,max_tokens:620,temperature:0,stream:false});
+   return new Response(JSON.stringify({choices:[{message:{content:"[]"}}]}),{headers:{"Content-Type":"application/json"}});
+  };
+  await A.rejects(C.requestPublicServerResearch(url,q,"catalog",m,{fetcher,approve:()=>false}));A.equal(calls,0);
+  const answer=await C.requestPublicServerResearch(url,q,"catalog",m,{fetcher,approve:p=>{consents++;A.deepEqual(p.titles,[row.title]);return true;}});
+  A.equal(answer,"[]");A.equal(calls,1);A.equal(consents,1);
+  const ac=new AbortController();ac.abort();
+  await A.rejects(C.requestPublicServerResearch(url,q,"catalog",m,{signal:ac.signal,fetcher,approve:()=>true}));A.equal(calls,1);
+  await A.rejects(C.requestPublicServerResearch(url,q,"catalog",m,{approve:()=>true,fetcher:async()=>new Response(JSON.stringify({choices:[{message:{content:"[]"},finish_reason:"length"}]}),{headers:{"Content-Type":"application/json"}})}));
+  console.log("Public server research transport, consent and source boundaries passed");
+ }
+ publicServerResearchChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
+
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function gatewaySynthesisChecks(){
+  const q="Инфляция",sources=[
+   {id:"hit-1",title:"Индекс цен",description:"Индекс цен и инфляция",href:"https://example.org/a",limit:"Фрагмент выдачи"},
+   {id:"hit-2",title:"Цены",description:"Динамика цен",href:"https://example.net/b",limit:"Фрагмент выдачи"},
+   {id:"hit-3",title:"Приватный файл",description:"PRIVATE",href:"file:///secret",limit:"Файл"}
+  ];
+  const context=C.gatewaySynthesisContext(q,sources);
+  A.equal(context.rows.length,2);A.equal(context.omitted,1);
+  A.ok(!JSON.stringify(context.messages).includes("PRIVATE"));
+  A.deepEqual(C.publicServerResearchPayload(context.messages,q,"gateway").titles,["Индекс цен","Цены"]);
+  const result={mode:"research",state:"search",answer:"Список ссылок",note:"Поиск.",sources:sources.slice(0,2)};
+  const good=await C.synthesizeGatewayResults(result,q,async()=>JSON.stringify([{type:"web_extract",text:"Индекс цен и инфляция",refs:["hit-1"]},{type:"limitation",text:"Требуется чтение страниц.",refs:[]}]));
+  A.equal(good.state,"search");A.ok(good.answer.includes("[hit-1]"));A.deepEqual(good.sources,result.sources);
+  A.ok(good.note.includes("не проверка фактов"));
+  const bad=await C.synthesizeGatewayResults(result,q,async()=>JSON.stringify([{type:"web_extract",text:"Индекс составляет 999 процентов",refs:["fake"]}]));
+  A.equal(bad.answer,result.answer);A.deepEqual(bad.sources,result.sources);
+  const denied=await C.synthesizeGatewayResults(result,q,async()=>{throw Error("Not approved");});
+  A.equal(denied.state,"search");A.deepEqual(denied.sources,result.sources);
+  A.deepEqual(await C.synthesizeGatewayResults(result,q,undefined),result);
+  console.log("Web gateway synthesis and source retention passed");
+ }
+ gatewaySynthesisChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
