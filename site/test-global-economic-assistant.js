@@ -3217,3 +3217,33 @@ console.log("16 agent coordination checks passed");}
  }
  cloudArchiveKnowledgeChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function cloudCatalogChatChecks(){
+  const url="https://cloud.example.org/v1/chat",q="Инфляция",target="https://cloud.example.org/v1/catalog/search";
+  A.equal(C.cloudCatalogPlan(url,q).endpoint,target);
+  A.throws(()=>C.cloudCatalogPlan(url,"x\ny"));
+  A.throws(()=>C.cloudCatalogPlan("http://cloud.example.org/v1/chat",q));
+  A.equal(C.chatActionPlan(q,[],[],false,"cloud-catalog").kind,"cloud-catalog");
+  A.equal(C.chatActionPlan("x".repeat(241),[],[],false,"cloud-catalog").kind,"clarify");
+  const payload={scope:"public_catalog_metadata",sources:[
+   {id:"catalog-1",provider:"wikipedia",title:"Инфляция",description:"Рост цен",url:"https://ru.wikipedia.org/wiki/Special:Redirect/page/123"},
+   {id:"catalog-2",provider:"crossref",title:"Prices",description:"Journal",url:"https://doi.org/10.1234/example"}
+  ],coverage:[{provider:"wikipedia",state:"ok",count:1},{provider:"crossref",state:"ok",count:1}]};
+  const cards=C.cloudCatalogCards(payload);A.equal(cards.sources.length,2);
+  for(const bad of [{...payload,scope:"private"},{...payload,coverage:[payload.coverage[0],{...payload.coverage[1],count:2}]},{...payload,sources:[{...payload.sources[0],url:"https://evil.org/"},payload.sources[1]]},{...payload,sources:[{...payload.sources[0],id:"catalog-3"},payload.sources[1]]}])A.throws(()=>C.cloudCatalogCards(bad));
+  const knowledge=C.cloudCatalogKnowledge(cards.sources);A.equal(knowledge.length,2);A.equal(knowledge[0].id,"knowledge-1");A.match(knowledge[1].limit,/не содержание исследования/);
+  A.throws(()=>C.cloudCatalogKnowledge([{...cards.sources[0],href:"https://evil.org/"}]));
+  let calls=0;
+  const fetcher=async(targetUrl,opts)=>{calls++;A.equal(targetUrl,target);A.equal(opts.credentials,"omit");A.equal(opts.redirect,"error");A.deepEqual(JSON.parse(opts.body),{query:q,confirm_public_search:true});return new Response(JSON.stringify(payload),{headers:{"Content-Type":"application/json"}});};
+  A.equal((await C.requestCloudCatalog(url,q,{fetcher,approve:()=>false})).state,"cancelled");A.equal(calls,0);
+  A.deepEqual(await C.requestCloudCatalog(url,q,{fetcher,approve:p=>p.endpoint===target}),{state:"search",...cards});A.equal(calls,1);
+  const ac=new AbortController();ac.abort();A.equal((await C.requestCloudCatalog(url,q,{signal:ac.signal,fetcher,approve:()=>true})).state,"cancelled");A.equal(calls,1);
+  const partial={...payload,sources:[payload.sources[0]],coverage:[payload.coverage[0],{provider:"crossref",state:"busy",count:0}]};
+  A.equal(C.cloudCatalogCards(partial).sources.length,1);
+  const plan=C.serverKnowledgePlan(q,knowledge,[],false,true);A.ok(plan.sources.length);A.match(plan.messages[0].content,/только переданные справочные карточки/);
+  console.log("Cloud catalog chat routing, source provenance and consent checks passed");
+ }
+ cloudCatalogChatChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
