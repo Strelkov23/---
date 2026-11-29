@@ -15,9 +15,14 @@ limit_conn_zone $server_name zone=econ_search_total_conn:1m;
 # output formats or extra query arguments are forwarded.
 map $args $econ_search_args_ok {
     default 0;
-    "~^q=(?:[A-Za-z0-9_.!~*'()-]|%[0-9A-Fa-f]{2}){1,2880}&format=json&categories=general&safesearch=1&pageno=[12]$" 1;
+    "~^q=(?:[A-Za-z0-9_.!~*'()-]|%[0-9A-Fa-f]{2})+&format=json&categories=general&safesearch=1&pageno=[12]$" 1;
 }
 
+
+map $arg_q $econ_search_length_ok {
+    default 0;
+    "~^.{1,2880}$" 1;
+}
 
 server {
     listen 443 ssl;
@@ -60,6 +65,7 @@ server {
         if ($request_method != GET) { return 405; }
         if ($http_origin != "https://strelkov23.github.io") { return 403; }
         if ($econ_search_args_ok = 0) { return 400; }
+        if ($econ_search_length_ok = 0) { return 400; }
         limit_req zone=econ_search_rate burst=3 nodelay;
         limit_req zone=econ_search_global_rate burst=10 nodelay;
         limit_req_status 429;
