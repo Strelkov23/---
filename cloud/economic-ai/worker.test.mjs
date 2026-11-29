@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {handle,validateChat,normalizeAnswer,toNdjson,DailyAdmission,MODEL,ORIGIN} from "./worker.mjs";
+import {handle,validateChat,normalizeAnswer,toNdjson,DailyAdmission,MODEL,ORIGIN,withDeadline} from "./worker.mjs";
 const payload={messages:[{role:"user",content:"Объясни инфляцию"}],max_tokens:128,temperature:0,stream:false};
 const request=(body=payload,origin=ORIGIN,path="/v1/chat")=>new Request("https://worker.example.org"+path,{method:"POST",headers:{"Content-Type":"application/json",Origin:origin,"CF-Connecting-IP":"192.0.2.1"},body:JSON.stringify(body)});
 const env=()=>{const calls=[];return {calls,ENABLE_INFERENCE:"1",DAILY_REQUEST_LIMIT:"20",
@@ -56,4 +56,15 @@ test("daily counter persists admission, rejects over limit",async()=>{
  const obj=new DailyAdmission({storage},{DAILY_REQUEST_LIMIT:"2"}),req=()=>new Request("https://admission.internal/admit",{method:"POST"});
  assert.equal((await obj.fetch(req())).status,204);assert.equal((await obj.fetch(req())).status,204);assert.equal((await obj.fetch(req())).status,429);
  assert.equal(value.used,2);assert.deepEqual(Object.keys(value).sort(),["day","used"]);
+});
+
+test("deadline resolves fast operations and rejects stalled operations",async()=>{
+ assert.equal(await withDeadline(()=>42,100),42);
+ await assert.rejects(withDeadline(()=>new Promise(()=>{}),10),/timeout/);
+});
+test("stalled upstream emits error and cancels reader",async()=>{
+ let cancelled=false;
+ const stalled=new ReadableStream({cancel(){cancelled=true;}});
+ assert.deepEqual(await events(toNdjson(stalled,128,10)),[{error:"model_unavailable"}]);
+ assert.equal(cancelled,true);
 });
