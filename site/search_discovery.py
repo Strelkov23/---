@@ -2,6 +2,7 @@
 from html import escape, unescape
 from pathlib import Path
 import re
+from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 import navigation
 
@@ -36,6 +37,22 @@ def description(name, title, body):
     if len(intro) >= 35:
         return intro[:200].rsplit(" ", 1)[0] + "…" if len(intro) > 200 else intro
     return plain(title) + " — " + BRAND + ": данные, источники и инструменты анализа."
+
+def server_chat_meta(raw):
+    """Only operator-configured HTTPS endpoint; no secrets in public HTML."""
+    value = raw.strip()
+    if not value:
+        return ""
+    if len(value) > 300 or re.search(r"[\s\\?#<>\x00-\x1f\x7f]", value):
+        raise ValueError("Invalid ECONOMIC_AI_SERVER_URL")
+    url = urlsplit(value)
+    if (url.scheme != "https" or not url.hostname or url.username is not None
+            or url.password is not None or url.path != "/v1/chat"
+            or url.query or url.fragment):
+        raise ValueError("Invalid ECONOMIC_AI_SERVER_URL")
+    # Accessing port validates its syntax/range.
+    _ = url.port
+    return '<meta name="economic-ai-server" content="' + escape(value, quote=True) + '">'
 
 def metadata(name, title, body):
     url = canonical(name)

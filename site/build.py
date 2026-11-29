@@ -62,6 +62,7 @@ def write(name, data):
     (out / name).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
 public_pages = set()
+server_chat_meta = search_discovery.server_chat_meta(os.getenv("ECONOMIC_AI_SERVER_URL", ""))
 
 def page(name, body):
     import re
@@ -73,7 +74,7 @@ def page(name, body):
     shell=Path("shell.html").read_text()
     seo = search_discovery.metadata(name, title, body)
     public_pages.add(name)
-    (out / name).write_text(shell.replace("<!--TITLE-->",seo["title"]).replace("<!--SEO-->",seo["head"]).replace("<!--NAV-->",navigation.primary(name)).replace("<!--SECTION-NAV-->",navigation.secondary(name)).replace("<!--PAGE-GUIDE-->",navigation.guide(name)).replace("<!--BODY-->",body),encoding="utf-8")
+    (out / name).write_text(shell.replace("<!--TITLE-->",seo["title"]).replace("<!--SEO-->",seo["head"]+server_chat_meta).replace("<!--NAV-->",navigation.primary(name)).replace("<!--SECTION-NAV-->",navigation.secondary(name)).replace("<!--PAGE-GUIDE-->",navigation.guide(name)).replace("<!--BODY-->",body),encoding="utf-8")
 
 with m.connect() as db:
     articles = [dict(r) for r in db.execute("""select a.title,a.url,a.published,a.seen,a.source,
