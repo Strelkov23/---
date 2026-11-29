@@ -1,7 +1,8 @@
 import json
+import io
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 import chat_gateway as g
@@ -31,6 +32,12 @@ class ValidationTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     g.validate(body)
 
+    def test_stream_flag(self):
+        self.assertTrue(g.validate({**request_body(), "stream": True})["stream"])
+        for value in (1, "true", None):
+            with self.assertRaises(ValueError):
+                g.validate({**request_body(), "stream": value})
+
     def test_rate_window(self):
         t = [0]
         gate = g.RateGate(2, 60, lambda: t[0])
@@ -39,6 +46,36 @@ class ValidationTests(unittest.TestCase):
         self.assertFalse(gate.allow())
         t[0] = 60
         self.assertTrue(gate.allow())
+
+
+class ModelStreamTests(unittest.TestCase):
+    def events(self, raw, status=200):
+        response = io.BytesIO(raw)
+        response.status = status
+        connection = Mock()
+        connection.getresponse.return_value = response
+        with patch.object(g.http.client, "HTTPConnection", return_value=connection):
+            try:
+                return list(g.infer_stream(g.validate({**request_body(), "stream": True})))
+            finally:
+                connection.close.assert_called_once()
+
+    def test_filtered_events_and_token_limit(self):
+        raw = (b'{"message":{"content":"Hello","thinking":"private"},"done":false}\n'
+               b'{"message":{"content":""},"done":true,"done_reason":"length"}\n')
+        self.assertEqual(self.events(raw), [{"delta": "Hello"},
+                          {"done": True, "finish_reason": "length"}])
+
+    def test_rejects_malformed_and_unfinished_streams(self):
+        for raw in (b"", b"bad\n", b'{"done":true}\n',
+                    b'{"done":false,"message":{"content":"partial"}}\n',
+                    b'{"done":false,"message":{"content":7}}\n',
+                    b'{"error":"private","done":false}\n',
+                    b"x" * 32768):
+            with self.subTest(raw=raw[:50]), self.assertRaises((ValueError, RuntimeError)):
+                self.events(raw)
+        with self.assertRaises(RuntimeError):
+            self.events(b"", status=500)
 
 
 class HTTPTests(unittest.TestCase):
@@ -62,7 +99,7 @@ class HTTPTests(unittest.TestCase):
             c.request(method, path, body=data, headers=h)
             r = c.getresponse()
             raw = r.read()
-            return r.status, dict(r.getheaders()), json.loads(raw) if raw else None
+            return r.status, dict(r.getheaders()), (list(map(json.loads, raw.splitlines())) if r.getheader("Content-Type", "").startswith("application/x-ndjson") else json.loads(raw)) if raw else None
         finally:
             c.close()
 
@@ -74,6 +111,36 @@ class HTTPTests(unittest.TestCase):
             self.assertEqual(headers["Access-Control-Allow-Origin"], g.ORIGIN)
             self.assertEqual(headers["Cache-Control"], "no-store")
             self.assertEqual(mock.call_args.args[0]["model"], g.MODEL)
+
+    def test_stream_success(self):
+        def events(payload):
+            self.assertTrue(payload["stream"])
+            yield {"delta": "Первый "}
+            yield {"delta": "ответ"}
+            yield {"done": True, "finish_reason": "stop"}
+        with patch.object(g, "infer_stream", side_effect=events):
+            status, headers, body = self.call(body={**request_body(), "stream": True})
+        self.assertEqual(status, 200)
+        self.assertEqual(headers["X-Accel-Buffering"], "no")
+        self.assertEqual(headers["Access-Control-Allow-Origin"], g.ORIGIN)
+        self.assertEqual(body, [{"delta": "Первый "}, {"delta": "ответ"},
+                                {"done": True, "finish_reason": "stop"}])
+
+    def test_stream_failure_before_and_after_first_event(self):
+        def fail_early(payload):
+            raise RuntimeError("PRIVATE upstream")
+            yield {}
+        def fail_late(payload):
+            yield {"delta": "Часть"}
+            raise RuntimeError("PRIVATE upstream")
+        with patch.object(g, "infer_stream", side_effect=fail_early):
+            self.assertEqual(self.call(body={**request_body(), "stream": True})[0], 502)
+        with patch.object(g, "infer_stream", side_effect=fail_late):
+            status, _, body = self.call(body={**request_body(), "stream": True})
+            self.assertEqual(status, 200)
+            self.assertEqual(body, [{"delta": "Часть"}, {"error": "model_unavailable"}])
+        with patch.object(g, "infer", return_value={"choices": []}):
+            self.assertEqual(self.call()[0], 200)
 
     def test_origin_preflight(self):
         self.assertEqual(self.call("OPTIONS")[0], 204)
