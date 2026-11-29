@@ -2943,6 +2943,23 @@ console.log("16 agent coordination checks passed");}
 
 
 {const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ // Explicit chat routing does not perform I/O or depend on a loaded model.
+ const routeKnowledge=(q,mode="auto")=>C.chatActionPlan(q,[],[],false,mode);
+ for(const [text,mode,query,analyze] of [
+  ["Найди в базе знаний: инфляция","auto","инфляция",false],
+  ["Ответь по базе знаний: инфляция","auto","инфляция",true],
+  ["Объясни по базе знаний — ВВП","auto","ВВП",true],
+  ["Индекс промышленности","knowledge","Индекс промышленности",false],
+  ["Индекс промышленности","knowledge-answer","Индекс промышленности",true]
+ ]){
+  const route=routeKnowledge(text,mode);
+  A.equal(route.kind,"knowledge");A.equal(route.query,query);A.equal(route.analyze,analyze);A.equal(route.requiresApproval,true);
+ }
+ A.equal(routeKnowledge("Найди в базе знаний").kind,"clarify");
+ A.equal(routeKnowledge("x\ny","knowledge").kind,"clarify");
+ A.equal(routeKnowledge("Не найди в базе знаний инфляцию").kind,"general");
+ A.equal(routeKnowledge("Ответь по базе знаний инфляция","general").kind,"general");
+ A.equal(routeKnowledge("Найди в интернете инфляцию").kind,"web");
  async function publicKnowledgeChecks(){
   const url="https://ai.example.org/v1/chat",q="Индекс промышленности",target="https://ai.example.org/v1/knowledge/search";
   A.equal(C.publicKnowledgePlan(url,q).endpoint,target);
@@ -3148,7 +3165,6 @@ console.log("16 agent coordination checks passed");}
  }
  serverRelevantHistoryChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
-
 
 {const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
  const q="Инфляция",rows=[

@@ -11,6 +11,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import ragflow_retrieval as rag
+import web_snapshots as snapshots
 
 ORIGIN = os.getenv("ECONOMIC_AI_ORIGIN", "https://strelkov23.github.io")
 MODEL = os.getenv("ECONOMIC_AI_MODEL", "qwen2.5:7b")
@@ -84,6 +85,17 @@ def knowledge_config():
 
 
 KNOWLEDGE_CONFIG = knowledge_config()
+
+SNAPSHOT_PATH = "/v1/web/snapshot"
+SNAPSHOT_RATE = RateGate(env_int("ECONOMIC_AI_SNAPSHOT_RATE", 12, 1, 60))
+
+
+def snapshot_config():
+    path = os.getenv("ECONOMIC_AI_SNAPSHOT_MANIFEST", "")
+    return snapshots.load(path) if path else None
+
+
+SNAPSHOT_CONFIG = snapshot_config()
 
 
 def validate_knowledge(payload):
@@ -342,7 +354,12 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "not_found"})
 
     def do_OPTIONS(self):
-        if (self.path != "/v1/chat" and not (self.path == KNOWLEDGE_PATH and KNOWLEDGE_CONFIG is not None)) or self.headers.get_all("Origin", []) != [ORIGIN]:
+        allowed = {"/v1/chat"}
+        if KNOWLEDGE_CONFIG is not None:
+            allowed.add(KNOWLEDGE_PATH)
+        if SNAPSHOT_CONFIG is not None:
+            allowed.add(SNAPSHOT_PATH)
+        if self.path not in allowed or self.headers.get_all("Origin", []) != [ORIGIN]:
             return self.send_json(403, {"error": "forbidden"})
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", ORIGIN)
@@ -353,6 +370,8 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_POST(self):
+        if self.path == SNAPSHOT_PATH and SNAPSHOT_CONFIG is not None:
+            return self.do_snapshot()
         if self.path == KNOWLEDGE_PATH and KNOWLEDGE_CONFIG is not None:
             return self.do_knowledge()
         if self.path != "/v1/chat":
@@ -395,6 +414,30 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             SLOTS.release()
 
+
+    def do_snapshot(self):
+        if self.headers.get_all("Origin", []) != [ORIGIN]:
+            return self.send_json(403, {"error": "forbidden"})
+        if self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != "application/json":
+            return self.send_json(415, {"error": "unsupported_request"})
+        lengths = self.headers.get_all("Content-Length", [])
+        if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdigit():
+            return self.send_json(400, {"error": "invalid_length"})
+        if len(lengths[0]) > 8 or not 1 <= int(lengths[0]) <= 4096:
+            return self.send_json(413, {"error": "request_too_large"})
+        if not SNAPSHOT_RATE.allow():
+            return self.send_json(429, {"error": "rate_limited"})
+        try:
+            size = int(lengths[0])
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                raise ValueError("incomplete body")
+            result = snapshots.lookup(json.loads(raw, object_pairs_hook=snapshots.unique_object), SNAPSHOT_CONFIG)
+        except (ValueError, UnicodeError, RecursionError, OSError):
+            return self.send_json(400, {"error": "invalid_request"})
+        if result is None:
+            return self.send_json(404, {"error": "snapshot_not_available"})
+        return self.send_json(200, result)
 
     def do_knowledge(self):
         if self.headers.get_all("Origin", []) != [ORIGIN]:
