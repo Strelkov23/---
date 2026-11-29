@@ -1154,14 +1154,14 @@ function chatPerformanceNote(m){
   return localDocumentText(paragraphs.join("\n"));
  }
  // Exact local lexical retrieval. Offsets refer to extracted text, not original pages.
+ const documentStopWords=new Set("что это как какие какой какая где когда почему зачем для при или по на в и с к у о об из за от до а ли же the a an of in on for to and or what how why is are".split(" "));
  function documentTerms(query){
   if(typeof query!=="string"||query.length>240)return [];
-  const stop=new Set("что это как какие какой какая где когда почему зачем для при или по на в и с к у о об из за от до а ли же the a an of in on for to and or what how why is are".split(" "));
-  return [...new Set((query.toLowerCase().replace(/ё/g,"е").match(/[\p{L}\p{N}]+/gu)||[]).filter(t=>!stop.has(t)))].slice(0,13);
+  return [...new Set((query.toLowerCase().replace(/ё/g,"е").match(/[\p{L}\p{N}]+/gu)||[]).filter(t=>!documentStopWords.has(t)))].slice(0,13);
  }
  function documentStem(word){
   // Conservative Russian suffix normalization; never alter numbers or Latin identifiers.
-  return /^[а-я]{6,}$/u.test(word)?word.replace(/(?:иями|ями|ами|ого|его|ему|ому|ыми|ими|иях|иям|ией|ия|ии|ий|ию|ие|ях|ах|ам|ом|ов|ем|ая|ые|ый|ой|ую|а|ы|у|и|е|я|ю)$/u,""):word;
+  return /^[а-я]{6,}$/u.test(word)?word.replace(/(?:иями|ями|ами|ого|его|ему|ому|ыми|ими|иях|иям|ией|ия|ии|ий|ию|ие|ях|ах|ам|ом|ов|ем|ая|ые|ый|ой|ую|а|ы|у|и|е|я|ю)$/u,"").replace(/ь$/u,""):word;
  }
  function localDocumentSearch(text,query){
   if(typeof text!=="string"||text.length>262144||typeof query!=="string"||query.length>240)return [];
@@ -1176,7 +1176,7 @@ function chatPerformanceNote(m){
    const excerpt=text.slice(start,end),words=tokens(excerpt),exact=new Set(words),normalized=new Set(words.map(documentStem));
    const matched=terms.filter((t,i)=>exact.has(t)||normalized.has(stems[i])).length;
    const exactMatched=terms.filter(t=>exact.has(t)).length;
-   const phrase=terms.length>1&&(" "+words.join(" ")+" ").includes(" "+terms.join(" ")+" ");
+   const phrase=terms.length>1&&(" "+words.filter(w=>!documentStopWords.has(w)).join(" ")+" ").includes(" "+terms.join(" ")+" ");
    if(matched)candidates.push({id:"doc-"+start,start,end,excerpt,matched,terms:terms.length,exactMatched,phrase});
    if(end===text.length)break;
    let next=Math.max(start+1,end-120);if(/[\uDC00-\uDFFF]/.test(text[next]))next++;start=next;
@@ -4061,7 +4061,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
   const status=add(details,"p","");status.setAttribute("aria-live","polite");
   const output=add(details,"textarea","");output.readOnly=true;output.rows=12;output.style.width="100%";output.setAttribute("aria-label","Извлечённый текст документа");
   const searchBox=add(details,"details","");add(searchBox,"summary","Поиск и объяснение фрагментов документа");
-  add(searchBox,"p","Поиск по ключевым словам и близким русским словоформам, до шести непересекающихся фрагментов. Точные совпадения и фразы имеют приоритет. Выберите от одного до трёх. Для PDF дополнительно указывается порядковый номер страницы файла; для Word и TXT — позиция в извлечённом тексте. Отсутствие результата не доказывает отсутствие темы.");
+  add(searchBox,"p","Поиск по ключевым словам и близким русским словоформам, до шести непересекающихся фрагментов. Точные совпадения и последовательности ключевых слов имеют приоритет. Выберите от одного до трёх. Для PDF дополнительно указывается порядковый номер страницы файла; для Word и TXT — позиция в извлечённом тексте. Отсутствие результата не доказывает отсутствие темы.");
   const query=add(searchBox,"input","");query.type="text";query.maxLength=240;query.setAttribute("aria-label","Слова для поиска в документе");
   const find=add(searchBox,"button","Найти фрагменты");find.type="button";
   const list=add(searchBox,"div","");
@@ -4090,7 +4090,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    if(!matches.length){add(list,"p","Нет совпадений. Попробуйте другие слова.");return}
    for(const r of matches){
     const label=add(list,"label","");const check=add(label,"input","");check.type="checkbox";
-    add(label,"span",(r.page?" Страница "+r.page+(pdfPages?.find(p=>p.page===r.page)?.origin==="ocr"?" (OCR)":"")+" · ":" ")+"Фрагмент "+r.start+" · совпало слов "+r.matched+" из "+r.terms+(r.phrase?" · точная фраза":""));
+    add(label,"span",(r.page?" Страница "+r.page+(pdfPages?.find(p=>p.page===r.page)?.origin==="ocr"?" (OCR)":"")+" · ":" ")+"Фрагмент "+r.start+" · совпало слов "+r.matched+" из "+r.terms+(r.phrase?" · последовательность ключевых слов":""));
     add(list,"p",r.excerpt);
     check.onchange=()=>{if(check.checked){if(chosen.size>=3){check.checked=false;return}chosen.add(r.id)}else chosen.delete(r.id);refreshPreview();};
    }
