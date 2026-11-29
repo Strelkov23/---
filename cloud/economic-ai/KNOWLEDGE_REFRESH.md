@@ -1,0 +1,2 @@
+# Public knowledge refresh
+The refresh module queries a fixed list of economic research topics, never user chat history. It merges canonical links, records first/last observation, labels metadata type, retains earlier records on source failure, and caps the archive at 2000 entries. This is retrieval enrichment, not model training. A scheduled runner, persistent storage, publication validation and frontend retrieval are still required.
