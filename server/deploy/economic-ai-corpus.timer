@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily reviewed staging corpus refresh
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=15min
+Persistent=true
+Unit=economic-ai-corpus.service
+
+[Install]
+WantedBy=timers.target
