@@ -2935,3 +2935,40 @@ console.log("16 agent coordination checks passed");}
  const word=C.importDoclingDocument(JSON.stringify({...d,format:"docx",sections:[{page:null,text:"Текст"}]}));A.equal(word.pages,null);
  for(const invalid of [{...d,ocr:true},{...d,notes:"private"},{...d,sections:[{page:2,text:"x"}]},{...d,sections:[{page:1,text:""}]},{...d,sections:[{page:1,text:"x".repeat(262145)}]},{...d,sections:[{page:1,text:"\u0000x"}]}])A.throws(()=>C.importDoclingDocument(JSON.stringify(invalid)));
  console.log("Docling private import and page provenance checks passed");}
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function publicKnowledgeChecks(){
+  const url="https://ai.example.org/v1/chat",q="Индекс промышленности",target="https://ai.example.org/v1/knowledge/search";
+  A.equal(C.publicKnowledgePlan(url,q).endpoint,target);
+  for(const bad of ["http://ai.example.org/v1/chat","https://u:p@ai.example.org/v1/chat","https://ai.example.org/v1/chat?","https://ai.example.org/v1/chat#","https://ai.example.org/other"])A.throws(()=>C.publicKnowledgePlan(bad,q));
+  A.throws(()=>C.publicKnowledgePlan(url,"x\nx"));A.throws(()=>C.publicKnowledgePlan(url,"я".repeat(601)));
+  const chunk={source_id:"R1",dataset_id:"public",document_id:"doc",chunk_id:"c1",title:"Индекс",excerpt:"Выпуск 42",similarity:0.8};
+  const payload={scope:"public_collection_excerpts",sources:[chunk]};
+  const cards=C.publicKnowledgeCards(payload);
+  A.equal(cards[0].id,"rag-1");A.equal(cards[0].href,null);A.ok(cards[0].limit.includes("документ: doc"));
+  for(const invalid of [{...payload,scope:"private"},{...payload,sources:[{...chunk,document_id:"../x"}]},{...payload,sources:[{...chunk,similarity:2}]},{...payload,sources:[chunk,{...chunk,source_id:"R2"}]}])A.throws(()=>C.publicKnowledgeCards(invalid));
+  A.equal(C.publicKnowledgeCards({...payload,sources:[{...chunk,excerpt:"я".repeat(600)}]})[0].description.length,500);
+  let calls=0;
+  const fetcher=async(endpoint,options)=>{
+   calls++;A.equal(endpoint,target);A.equal(options.credentials,"omit");A.equal(options.redirect,"error");
+   A.deepEqual(JSON.parse(options.body),{question:q,confirm_public_search:true});
+   return new Response(JSON.stringify(payload),{headers:{"Content-Type":"application/json"}});
+  };
+  A.equal((await C.requestPublicKnowledge(url,q,{fetcher})).state,"cancelled");A.equal(calls,0);
+  A.deepEqual((await C.requestPublicKnowledge(url,q,{fetcher,approve:p=>p.endpoint===target})).sources,cards);A.equal(calls,1);
+  A.equal((await C.requestPublicKnowledge(url,q,{approve:()=>true,fetcher:async()=>new Response("",{status:429})})).code,"busy");
+  const ctx=C.publicKnowledgeSynthesis(q,cards);A.equal(JSON.parse(ctx.context).excerpts[0].excerpt,"Выпуск 42");
+  A.throws(()=>C.publicKnowledgeSynthesis(q,[{...cards[0],href:"https://other.example/"}]));
+  const analysis=async(endpoint,options)=>{
+   calls++;A.equal(endpoint,url);A.deepEqual(JSON.parse(options.body).messages,ctx.messages);
+   return new Response(JSON.stringify({choices:[{message:{content:"Выпуск 42 [rag-1]."},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}});
+  };
+  A.equal((await C.analyzePublicKnowledge(url,q,cards,{fetcher:analysis})).state,"cancelled");A.equal(calls,1);
+  A.equal((await C.analyzePublicKnowledge(url,q,cards,{fetcher:analysis,approve:p=>p.context===ctx.context})).state,"complete");A.equal(calls,2);
+  const bad=await C.analyzePublicKnowledge(url,q,cards,{approve:()=>true,fetcher:async()=>new Response(JSON.stringify({choices:[{message:{content:"Ссылка [rag-9]."},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}})});
+  A.equal(bad.state,"notice");A.deepEqual(bad.unknown,["rag-9"]);A.equal(bad.missing,true);
+  console.log("Public knowledge retrieval, explicit synthesis and source validation checks passed");
+ }
+ publicKnowledgeChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
