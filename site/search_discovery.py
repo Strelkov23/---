@@ -54,6 +54,24 @@ def server_chat_meta(raw):
     _ = url.port
     return '<meta name="economic-ai-server" content="' + escape(value, quote=True) + '">'
 
+def server_search_meta(raw):
+    """Match the browser's SearXNG HTTPS endpoint constraints."""
+    value = raw.strip()
+    if not value:
+        return ""
+    m = re.fullmatch(r"https://([a-zA-Z0-9.-]+)(/(?:[a-zA-Z0-9_-]+/)*search)/?", value)
+    if not m or len(value) > 300:
+        raise ValueError("Invalid ECONOMIC_AI_SEARCH_URL")
+    host = m.group(1).lower()
+    parts = host.split(".")
+    if (len(host) > 253 or len(parts) < 2 or
+            any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", p) for p in parts)
+            or not re.fullmatch(r"[a-z]{2,63}", parts[-1])
+            or parts[-1] in {"localhost","local","internal","test","invalid","example","onion","lan","home"}):
+        raise ValueError("Invalid ECONOMIC_AI_SEARCH_URL")
+    return '<meta name="economic-ai-search-server" content="' + escape("https://" + host + m.group(2), quote=True) + '">'
+
+
 def metadata(name, title, body):
     url = canonical(name)
     desc = description(name, title, body)
