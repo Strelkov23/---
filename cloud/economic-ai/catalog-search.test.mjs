@@ -67,3 +67,11 @@ test("catalog ranking prefers title matches and preserves ties",()=>{
  assert.deepEqual(rankCatalogRows("неизвестное",[a,b,c]),[a,b,c]);
  assert.deepEqual(rankCatalogRows("расчёт",[{title:"Расчет",description:"" },a]).map(x=>x.title),["Расчет","Обзор"]);
 });
+
+test("World Bank indicator metadata is opt-in by query and never treated as values",()=>{
+ const req=catalogRequests("World Bank GDP",contact);
+ assert.equal(new URL(req[2].url).hostname,"api.worldbank.org");
+ const data=[{page:1},[{id:"NY.GDP.MKTP.CD",name:"GDP (current US$)",sourceNote:"Gross domestic product"},{id:"SP.POP.TOTL",name:"Population",sourceNote:"Population total"}]];
+ const rows=catalogRows("worldbank",data,undefined,"World Bank GDP");
+ assert.equal(rows.length,1);assert.match(rows[0].url,/NY.GDP.MKTP.CD$/);assert.match(rows[0].limit,/значения показателя не загружены/);
+});

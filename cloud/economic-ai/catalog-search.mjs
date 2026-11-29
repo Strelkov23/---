@@ -15,10 +15,12 @@ export function catalogRequests(query,contact){
  wiki.search=new URLSearchParams({action:"query",list:"search",srsearch:q,srnamespace:"0",srlimit:"6",srprop:"snippet",format:"json",formatversion:"2"}).toString();
  const crossref=new URL("https://api.crossref.org/works");
  crossref.search=new URLSearchParams({"query.bibliographic":q,rows:"6",select:"DOI,title,container-title,published,type",mailto:contact}).toString();
- return [{provider:"wikipedia",url:wiki.href,lang},{provider:"crossref",url:crossref.href}];
+ const wb=new URL("https://api.worldbank.org/v2/indicator");
+ wb.search=new URLSearchParams({format:"json",per_page:"100",page:"1",source:"2"}).toString();
+ return [{provider:"wikipedia",url:wiki.href,lang},{provider:"crossref",url:crossref.href},...(/world bank|всемирн[а-я]* банк|world development indicators|\bWDI\b/i.test(q)?[{provider:"worldbank",url:wb.href,query:q}]:[])];
 }
 const clean=(value,n)=>typeof value==="string"?value.replace(/<[^>]{0,500}>/g," ").replace(/[\p{Cc}\p{Cs}]/gu," ").replace(/\s+/gu," ").trim().slice(0,n):"";
-export function catalogRows(provider,data,lang){
+export function catalogRows(provider,data,lang,query=""){
  const rows=[],seen=new Set();
  if(provider==="wikipedia"){
   if(!["ru","en"].includes(lang)||!Array.isArray(data?.query?.search)||data.query.search.length>6)throw Error("provider");
@@ -37,6 +39,17 @@ export function catalogRows(provider,data,lang){
    const journal=clean(item["container-title"]?.[0],160),year=item.published?.["date-parts"]?.[0]?.[0];
    rows.push({provider,title,url:"https://doi.org/"+doi,description:[journal,Number.isInteger(year)&&year>=1500&&year<=2200?String(year):"",clean(item.type,60)].filter(Boolean).join(" · ")||"Библиографическая запись.",limit:"Метаданные Crossref; аннотация и полный текст не получены."});
   }
+ }else if(provider==="worldbank"){
+  if(!Array.isArray(data)||!Array.isArray(data[1])||data[1].length>100)throw Error("provider");
+  const q=terms(query).filter(x=>!["world","bank","development","indicators","wdi","всемирный","банк"].includes(x));
+  for(const item of data[1]){
+   const id=item?.id,title=clean(item?.name,240),description=clean(item?.sourceNote,500);
+   if(typeof id!=="string"||!/^([A-Z0-9]+\.)+[A-Z0-9]+$/.test(id)||!title||seen.has(id))continue;
+   if(q.length&&!q.some(x=>terms(title+" "+description).includes(x)))continue;
+   seen.add(id);
+   rows.push({provider,title,url:"https://data.worldbank.org/indicator/"+id,description:description||"World Development Indicators",limit:"Официальный каталог Всемирного банка; значения показателя не загружены, охват ограничен первой страницей каталога."});
+  }
+  return rankCatalogRows(query,rows).slice(0,6);
  }else throw Error("provider");
  return rows;
 }
@@ -71,7 +84,7 @@ export async function searchCatalogs(query,contact,{fetcher=globalThis.fetch,sig
    if(response.status===429||response.status===503)return {provider:spec.provider,state:"busy",rows:[]};
    const data=await boundedJSON(response);
    if(ac.signal.aborted)throw Error("cancelled");
-   const rows=catalogRows(spec.provider,data,spec.lang);
+   const rows=catalogRows(spec.provider,data,spec.lang,spec.query);
    return {provider:spec.provider,state:rows.length?"ok":"empty",rows};
   }catch{return {provider:spec.provider,state:"unavailable",rows:[]};}
   finally{clearTimeout(timer);signal?.removeEventListener("abort",abort);}
