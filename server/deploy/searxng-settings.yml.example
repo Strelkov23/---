@@ -1,0 +1,15 @@
+# Merge into the settings of an administrator-installed SearXNG instance.
+# Replace the placeholder secret with a random value stored on the host only.
+use_default_settings: true
+server:
+  bind_address: "127.0.0.1"
+  port: 8888
+  secret_key: "REPLACE_WITH_RANDOM_SECRET_BEFORE_START"
+  image_proxy: false
+  public_instance: false
+search:
+  safe_search: 1
+  autocomplete: ""
+  formats:
+    - html
+    - json
