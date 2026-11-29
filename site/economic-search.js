@@ -21,11 +21,40 @@ const EconomicSearch=(function core(){
  ["региональное развитие","regional development"],["сельское хозяйство","agriculture"],
  ["реальная заработная плата","real wages"],["доходы населения","household income"],
  ["банковский сектор","banking sector"],["кредитование","lending"],["неравенство","inequality"],
- ["бедность","poverty"],["платежный баланс","balance of payments"]
+ ["бедность","poverty"],["платежный баланс","balance of payments"],
+ ["межотраслевой анализ","input output analysis"],
+ ["матрица леонтьева","leontief matrix"],["модель леонтьева","leontief model"],
+ ["затраты выпуск","input output"],["совокупная факторная производительность","total factor productivity","tfp"],
+ ["накопление капитала","capital accumulation"],["валовое накопление основного капитала","gross fixed capital formation","gfcf"],
+ ["прямые иностранные инвестиции","foreign direct investment","fdi"],
+ ["паритет покупательной способности","purchasing power parity","ppp"],
+ ["реальный ввп","real gdp"],["номинальный ввп","nominal gdp"],
+ ["дефлятор ввп","gdp deflator"],["базовая инфляция","core inflation"],
+ ["денежно кредитная политика","monetary policy"],["бюджетно налоговая политика","fiscal policy"],
+ ["государственные расходы","government expenditure","government spending"],
+ ["налоговые поступления","tax revenue","tax revenues"],
+ ["счет текущих операций","current account"],["торговый баланс","trade balance"],
+ ["валютный курс","exchange rate"],["реальный эффективный валютный курс","real effective exchange rate","reer"],
+ ["индекс промышленного производства","industrial production index"],
+ ["добавленная стоимость","value added"],["производственные издержки","production costs"],
+ ["предельные издержки","marginal cost","marginal costs"],
+ ["экономическая рента","economic rent"],["коэффициент джини","gini coefficient","gini index"],
+ ["уровень бедности","poverty rate"],["рынок труда","labor market","labour market"],
+ ["человеческий капитал","human capital"],["минимальная заработная плата","minimum wage"],
+ ["продовольственная безопасность","food security"],["аграрная экономика","agricultural economics"],
+ ["энергетическая эффективность","energy efficiency"],["энергетическая интенсивность","energy intensity"],
+ ["логистика","logistics"],["цифровая экономика","digital economy"],
+ ["государственное регулирование","government regulation"],["экономические санкции","economic sanctions"],
+ ["импортозамещение","import substitution"],["экономическая сложность","economic complexity"],
+ ["причинный вывод","causal inference"],["панельные данные","panel data"],
+ ["временные ряды","time series"],["разность разностей","difference in differences"],
+ ["международная конкурентоспособность","international competitiveness"],
+ ["макроэкономика","macroeconomics"],["микроэкономика","microeconomics"],
+ ["экономическая теория","economic theory"],["экономическая история","economic history"]
  ];
  const entries=dictionary.map(group=>group.map(label=>({label,terms:words(label)})));
  function plan(q,expand=false){
-  const remaining=words(q),groups=[];if(!expand)return remaining.map(t=>({original:[t],alternatives:[],labels:[]}));
+  const remaining=words(q),groups=[];if(!expand||/^(?:[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+){2,}|10\.\d{4,9}\/\S+)$/i.test(String(q??"").trim()))return remaining.map(t=>({original:[t],alternatives:[],labels:[]}));
   // Match longer phrases first; never equate a component of a phrase with the whole concept.
   const matches=entries.flatMap((entry,i)=>entry.map(v=>({entry,i,v}))).sort((a,b)=>b.v.terms.length-a.v.terms.length);
   for(const {entry,v} of matches){if(!v.terms.length||!v.terms.every(t=>remaining.includes(t)))continue;
