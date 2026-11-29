@@ -20,12 +20,28 @@ export async function CreateMLCEngine(id,opts){
  }}}};
 }"""
 
+def mock_status(page):
+    page.route(lambda url: url.startswith("https://") and url.endswith("/v1/status"),
+               lambda route: route.fulfill(status=200, content_type="application/json",
+                   headers={"Access-Control-Allow-Origin":"http://localhost:8765"},
+                   body='{"status":"alive","inference":true,"catalog":false,"series":false}'))
+
+def select_local(page):
+    settings=page.locator("#gea-panel").get_by_text("Серверный режим ИИ",exact=True)
+    choice=page.get_by_role("checkbox",name="Использовать сервер для общего чата")
+    if not choice.is_visible():
+        settings.click()
+    choice.uncheck()
+    assert not choice.is_checked()
+    settings.click()
+
 def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("CHROME_BIN") or None, headless=True,
                                     args=["--no-sandbox", "--disable-gpu"])
         for width in (1280, 390, 320):
             page = browser.new_page(viewport={"width":width,"height":844})
+            mock_status(page)
             errors, external = [], []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("request", lambda r: external.append(r.url) if
@@ -54,6 +70,7 @@ def main():
                 page.locator("#gea-close").click()
             page.goto("http://localhost:8765/index.html",wait_until="domcontentloaded")
             page.locator("#gea-toggle").click()
+            select_local(page)
             log = page.get_by_role("log",name="Сообщения диалога")
             chats = page.get_by_role("combobox",name="Выберите диалог")
             question = page.locator("#gea-question")
@@ -134,9 +151,11 @@ def main():
             page.reload(wait_until="domcontentloaded")
             page.locator("#gea-toggle").click()
             assert page.get_by_role("log",name="Сообщения диалога").locator("article").count()==2
+            select_local(page)
             # A new browser context restored from persistent storage has no sessionStorage.
             restored=browser.new_context(viewport={"width":width,"height":844},storage_state=page.context.storage_state())
             restored_page=restored.new_page()
+            mock_status(restored_page)
             restored_page.goto("http://localhost:8765/historical.html",wait_until="domcontentloaded")
             restored_page.locator("#gea-toggle").click()
             assert restored_page.get_by_role("checkbox",name="Сохранять историю чатов").is_checked()
@@ -303,6 +322,7 @@ def main():
             page.close()
         # Server chat must work without WebGPU or any local model import.
         server_page = browser.new_page(viewport={"width":390,"height":844})
+        mock_status(server_page)
         requests, imports, server_errors = [], [], []
         server_page.on("pageerror", lambda e: server_errors.append(str(e)))
         server_page.on("request", lambda r: imports.append(r.url) if "web-llm" in r.url else None)
@@ -327,6 +347,10 @@ def main():
         server_page.goto("http://localhost:8765/index.html",wait_until="domcontentloaded")
         server_page.locator("#gea-toggle").click()
         server_page.get_by_text("Серверный режим ИИ",exact=True).click()
+        configured=server_page.locator('meta[name="economic-ai-server"]')
+        if configured.count():
+            assert server_page.get_by_role("checkbox",name="Использовать сервер для общего чата").is_checked()
+            assert server_page.get_by_role("textbox",name="HTTPS-адрес сервера ИИ").input_value()==configured.get_attribute("content")
         server_page.get_by_role("textbox",name="HTTPS-адрес сервера ИИ").fill("https://ai.example.org/v1/chat")
         server_page.get_by_role("checkbox",name="Использовать сервер для общего чата").check()
         server_page.locator(".gea-chat-toolbar select").filter(has=server_page.locator("option[value='general']")).select_option("general")
