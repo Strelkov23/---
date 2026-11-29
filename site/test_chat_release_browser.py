@@ -38,6 +38,10 @@ def main():
                 page.goto("http://localhost:8765/"+route,wait_until="domcontentloaded")
                 page.locator("#gea-toggle").click()
                 assert page.get_by_role("log",name="Сообщения диалога").is_visible()
+                assert page.locator('head link[rel="icon"]').get_attribute("href")=="favicon.svg"
+                assert page.locator('head link[rel="canonical"]').get_attribute("href")=="https://strelkov23.github.io/---/"+("" if route=="index.html" else route)
+                assert page.locator('head meta[name="description"]').get_attribute("content")
+                assert not page.locator("#gea-question").is_disabled()
                 assert page.get_by_role("button",name="Отправить сообщение",exact=True).is_visible()
                 assert page.locator("#gea-question").evaluate("(e)=>e.nextElementSibling.classList.contains('gea-chat-actions')")
                 assert page.locator(".gea-chat-actions #gea-model").is_visible()
@@ -55,12 +59,10 @@ def main():
             question = page.locator("#gea-question")
             send = page.get_by_role("button",name="Отправить сообщение",exact=True)
             question.fill("Проверка первого диалога")
-            send.click()
-            assert "загрузите локальную модель" in page.locator("#gea-status").inner_text()
-            assert question.input_value()=="Проверка первого диалога"
+            # First submission starts the AI without an extra load button.
             # A missing GPU must be visibly diagnosed and must not lock the chat.
             page.evaluate("window.__aiAdapterMissing=true")
-            page.locator("#gea-model").click()
+            send.click()
             page.wait_for_function("!document.querySelector('#gea-question').disabled")
             assert "не обнаружил совместимое" in page.locator("#gea-status").inner_text(), (page.locator("#gea-status").inner_text(),errors,page.evaluate("({secure:isSecureContext,gpu:typeof navigator.gpu?.requestAdapter,missing:window.__aiAdapterMissing})"))
             startup=page.locator(".gea-model-startup")
@@ -69,7 +71,7 @@ def main():
             assert question.input_value()=="Проверка первого диалога"
             # Cancel a pending engine download; late engines must be unloaded.
             page.evaluate("window.__aiAdapterMissing=false;window.__aiStartupMode='pending'")
-            page.locator("#gea-model").click()
+            send.click()
             page.wait_for_function("typeof window.__aiReleaseStartup==='function' || !document.querySelector('#gea-question').disabled")
             assert page.evaluate("typeof window.__aiReleaseStartup==='function'"), (page.locator("#gea-status").inner_text(),errors)
             assert startup.get_by_role("progressbar").is_visible()
@@ -81,8 +83,6 @@ def main():
             page.evaluate("window.__aiStartupMode='normal';window.__aiReleaseStartup()")
             page.wait_for_function("window.__aiUnloadCount===1 && !document.querySelector('#gea-model').disabled")
             assert question.input_value()=="Проверка первого диалога"
-            page.locator("#gea-model").click()
-            page.wait_for_function("document.querySelector('#gea-status').textContent.includes('Модель загружена')")
             send.click()
             page.wait_for_function("document.querySelector('.gea-chat-scroll').textContent.includes('Тест: Проверка первого диалога') && !document.querySelector('#gea-question').disabled")
             assert "Локальный замер: первый текст" not in log.inner_text()
