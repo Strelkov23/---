@@ -3956,6 +3956,23 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  let catalogEvidence=[],catalogQuestion="",catalogServer="";
  const catalogAnalyze=add(catalogBox,"button","Проанализировать найденные источники");catalogAnalyze.type="button";catalogAnalyze.hidden=true;attachmentButtons.push(catalogAnalyze);
  const catalogAnalysis=add(catalogBox,"div","");catalogAnalysis.setAttribute("aria-live","polite");
+ const unifiedButton=add(catalogBox,"button","Поиск по всем научным источникам");unifiedButton.type="button";attachmentButtons.push(unifiedButton);
+ unifiedButton.onclick=async()=>{
+  if(busy)return;const question=q.value.trim();if(!question||question.length>240){catalogOutput.textContent="Введите запрос до 240 символов.";return;}
+  let endpoint=null;try{endpoint=C.serverChatEndpoint(serverChatAddress.value);}catch{}
+  const online=endpoint&&confirm("Дополнить поиск в архиве запросом к внешним научным каталогам?");
+  const ac=new AbortController();publicChatAbort=ac;lock(true);catalogEvidence=[];catalogAnalyze.hidden=true;catalogAnalysis.replaceChildren();catalogOutput.textContent="Поиск…";
+  try{
+   const local=async()=>{try{const r=await fetch(new URL("data/public-research-knowledge.json",document.baseURI),{signal:ac.signal,credentials:"same-origin",redirect:"error"});if(!r.ok)throw Error();return {ok:true,cards:C.archivedResearchCards(JSON.parse(await C.boundedWebText(r,8388608)),question)};}catch{return {ok:false,cards:[]};}};
+   const [archive,remote]=await Promise.all([local(),online?C.requestCloudCatalog(endpoint,question,{signal:ac.signal,approve:()=>true}):Promise.resolve({state:"skipped",cards:[]})]);
+   if(ac.signal.aborted){catalogOutput.textContent="Поиск отменён.";return;}
+   const merged=new Map();for(const c of [...archive.cards,...(remote.cards||[])])merged.set(c.href,c);
+   const cards=C.rank([...merged.values()],question,24);
+   catalogOutput.replaceChildren();add(catalogOutput,"p","Архив: "+(archive.ok?archive.cards.length:"недоступен")+"; внешние каталоги: "+(remote.state==="ok"?remote.cards.length:remote.state==="skipped"?"не запрошены":"недоступны")+".");
+   for(const c of cards){const item=add(catalogOutput,"article",""),link=add(item,"a",c.title);link.href=c.href;link.target="_blank";link.rel="noopener noreferrer";add(item,"p",c.description);add(item,"small",c.limit);}
+   catalogEvidence=cards.slice(0,5).map((c,i)=>({...c,id:"knowledge-"+(i+1)}));catalogQuestion=question;catalogServer=endpoint;catalogAnalyze.hidden=!endpoint||!catalogEvidence.length;
+  }catch{catalogOutput.textContent="Поиск не завершён.";}finally{publicChatAbort=null;lock(false);}
+ };
  const archiveButton=add(catalogBox,"button","Поиск в накопленной базе");archiveButton.type="button";attachmentButtons.push(archiveButton);
  archiveButton.onclick=async()=>{
   if(busy)return;const question=q.value.trim();if(!question||question.length>240){catalogOutput.textContent="Введите запрос до 240 символов.";return;}
