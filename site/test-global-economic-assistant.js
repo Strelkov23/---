@@ -2911,3 +2911,16 @@ console.log("16 agent coordination checks passed");}
  A.equal(ranked[0].page,2);A.equal(ranked[1].page,1);
  A.equal(C.localDocumentEvidence(pdf,ranked,[ranked[1].id],pages)[0].description,first);
  console.log("Inflected document retrieval and PDF phrase ranking checks passed");}
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const q="Найди в интернете историю вычислительной техники",url="https://search.example.org/search";
+ const a=C.chatActionPlan(q,[],[],false,"auto",url);
+ A.equal(a.kind,"gateway");A.equal(a.query,"историю вычислительной техники");A.equal(a.requiresApproval,true);
+ A.equal(C.chatActionPlan(q,[],[],false,"auto","").kind,"web");
+ A.equal(C.chatActionPlan(q,[],[],false,"auto","http://example.org/search").kind,"web");
+ A.equal(C.chatActionPlan(q,[],[],false,"web",url).kind,"web");
+ A.equal(C.chatActionPlan(q,[],[],false,"web-wide",url).profile,"wide");
+ A.equal(C.chatActionPlan(q,[],[],false,"general",url).kind,"general");
+ A.equal(C.chatActionPlan("Найди в интернете",[],[],false,"auto",url).kind,"clarify");
+ console.log("Default search gateway routing checks passed");}
