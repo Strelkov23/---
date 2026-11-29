@@ -2659,3 +2659,30 @@ console.log("16 agent coordination checks passed");}
  }
  serverKnowledgeChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function serverHistoryChecks(){
+  const q="Продолжи объяснение",url="https://ai.example.org/v1/chat";
+  const turn=(question,answer,more={})=>({mode:"general",state:"complete",question,answer,...more});
+  const transcript=[turn("Слишком ранний","Старый"),turn("Первый","Один"),turn("Секрет","PRIVATE",{private:true}),turn("Архив","ARCHIVE",{mode:"archive"}),turn("Второй","Два"),turn("Ошибка","ERROR",{state:"error"}),turn("Третий","Три")];
+  const plan=C.serverKnowledgePlan(q,[],transcript);
+  A.deepEqual(plan.historyQuestions,["Первый","Второй","Третий"]);
+  A.deepEqual(plan.messages.slice(1).map(m=>m.content),["Первый","Один","Второй","Два","Третий","Три",q]);
+  A.ok(!JSON.stringify(plan).includes("PRIVATE"));
+  A.ok(!JSON.stringify(plan).includes("ARCHIVE"));
+  A.ok(!JSON.stringify(plan).includes("ERROR"));
+  A.deepEqual(C.serverKnowledgePlan(q,[]).historyQuestions,[]);
+  A.equal(C.serverKnowledgePlan(q,[],[turn("Длинный","я".repeat(6000))]).historyQuestions.length,0);
+  let payload;
+  const r=await C.requestServerChat(url,q,{transcript,fetcher:async(_url,options)=>{
+   payload=JSON.parse(options.body);
+   return new Response(JSON.stringify({choices:[{message:{content:"Продолжение"}}]}),{headers:{"Content-Type":"application/json"}});
+  }});
+  A.equal(r.historyCount,3);A.deepEqual(payload.messages,plan.messages);
+  A.equal(r.state,"complete");
+  console.log("Server dialogue context privacy and budget checks passed");
+ }
+ serverHistoryChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
