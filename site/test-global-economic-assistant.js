@@ -3084,3 +3084,29 @@ console.log("16 agent coordination checks passed");}
  }
  conflictAtomicSelectionChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function deterministicRoutingChecks(){
+  const a="Покажи межотраслевой баланс группы 9",b="Покажи производительность труда в 2024 году относительно 2020 года",q=a+" и "+b;
+  for(const input of [q,"Исследование: "+a+" | "+b]){
+   const plan=C.deterministicTaskPlan(input);
+   A.equal(plan.origin,"deterministic");A.equal(plan.state,"draft");
+   A.deepEqual(plan.steps.map(s=>[s.mode,s.query]),[["archive",a],["archive",b]]);
+   A.deepEqual(plan.plan.steps.map(s=>s.command),["мрб: 9","производительность труда: 2024; база=2020"]);
+   let calls=0;
+   const local=await C.runTaskPlanning(input,async()=>{calls++;throw Error("must not generate");});
+   A.deepEqual(local,plan);A.equal(calls,0);
+   const options={fetcher:async()=>{calls++;throw Error("must not fetch");},approve:()=>{calls++;return false;}};
+   A.deepEqual(await C.requestServerPlanning("",input,"task",options),plan);
+   A.deepEqual((await C.requestServerPlanning("",input,"archive",options)).plan,plan.plan);
+   A.equal(calls,0);
+  }
+  for(const input of [a,a+" и "+a,a+" и объясни экономику","Не показывай межотраслевой баланс группы 9 и "+b,"Исследование: "+a+" || "+b,"Исследование: "+a+" | Покажи рынок труда","x".repeat(601)])A.equal(C.deterministicTaskPlan(input),null);
+  const ac=new AbortController();ac.abort();
+  A.equal((await C.requestServerPlanning("",q,"task",{signal:ac.signal,fetcher:async()=>{throw Error("must not fetch");}})).state,"cancelled");
+  A.equal((await C.runTaskPlanning(q,async()=>{throw Error("must not generate");},()=>false)).state,"cancelled");
+  console.log("Deterministic archive task routing and zero-network planning checks passed");
+ }
+ deterministicRoutingChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
