@@ -683,7 +683,7 @@ function chatPerformanceNote(m){
    if(typeof r.href==="string"&&(internal(r.href)||external(r.href)))out.href=r.href;
    return out;
   });
-  const context={description:"Только текущие карточки экономического архива. Параметры страницы и история не переданы."};
+  const context={description:"Только текущие карточки экономического архива. Параметры страницы и история не переданы. Часть типов карточек может быть исключена из серверного объяснения.",excluded_cards:rows.length-safe.length};
   const input=structured?structuredResearchInput(question,context,safe,failed,9500):prepareResearchInput(question,context,safe,failed,9500);
   return {...input,omitted:rows.length-input.rows.length,messages:structured?input.messages:prompt(question,input.context,input.rows)};
  }
@@ -4885,7 +4885,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     let lastPaint=-Infinity;serverTimer=setTimeout(()=>ac.abort(),95000);
     const result=await C.requestServerResearch(endpoint,question,r.found,{failed:r.failed||0,structured,signal:ac.signal,onText:text=>{if(id===epoch&&!ac.signal.aborted&&performance.now()-lastPaint>=70){lastPaint=performance.now();updatePendingChat(turn,text);}}});
     if(id!==epoch)return;
-    serverState=result.state;
+    serverState=result.state==="blocked"?"notice":result.state;
     if(result.state==="cancelled"||result.state==="error"||result.state==="blocked"){status.textContent=result.state==="cancelled"?"Серверный запрос остановлен. Расчёт сохранён.":"Серверное объяснение недоступно. Расчёт сохранён.";return;}
     answer.textContent=result.answer;
     const warning=result.state==="notice"?"Ответ требует проверки: "+(result.truncated?"передача неполная. ":"")+(result.check?.flags?.length?"Замечания буквальной сверки: "+result.check.flags.join(", ")+". ":""):"Буквальная проверка не выявила замечаний.";
