@@ -6,6 +6,19 @@ limit_req_zone $binary_remote_addr zone=econ_ai_rate:10m rate=6r/m;
 limit_conn_zone $binary_remote_addr zone=econ_ai_ip_conn:10m;
 limit_conn_zone $server_name zone=econ_ai_total_conn:1m;
 
+# Separate limits for the optional SearXNG adapter.
+limit_req_zone $binary_remote_addr zone=econ_search_rate:10m rate=12r/m;
+limit_req_zone $server_name zone=econ_search_global_rate:1m rate=60r/m;
+limit_conn_zone $binary_remote_addr zone=econ_search_ip_conn:10m;
+limit_conn_zone $server_name zone=econ_search_total_conn:1m;
+# Only the fixed browser adapter parameters are accepted. No arbitrary engines,
+# output formats or extra query arguments are forwarded.
+map $args $econ_search_args_ok {
+    default 0;
+    "~^q=(?:[A-Za-z0-9_.!~*'()-]|%[0-9A-Fa-f]{2}){1,2880}&format=json&categories=general&safesearch=1&pageno=[12]$" 1;
+}
+
+
 server {
     listen 443 ssl;
     server_name ai.example.com;
@@ -39,6 +52,37 @@ server {
         proxy_cache off;
         proxy_hide_header Access-Control-Allow-Origin;
         add_header Access-Control-Allow-Origin "https://strelkov23.github.io" always;
+    }
+
+    # Optional: enable only after installing and testing loopback SearXNG.
+    # Delete this location if the search service is not configured.
+    location = /search {
+        if ($request_method != GET) { return 405; }
+        if ($http_origin != "https://strelkov23.github.io") { return 403; }
+        if ($econ_search_args_ok = 0) { return 400; }
+        limit_req zone=econ_search_rate burst=3 nodelay;
+        limit_req zone=econ_search_global_rate burst=10 nodelay;
+        limit_req_status 429;
+        limit_conn econ_search_ip_conn 2;
+        limit_conn econ_search_total_conn 8;
+        limit_conn_status 503;
+        proxy_pass http://127.0.0.1:8888;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host 127.0.0.1;
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Real-IP "";
+        proxy_set_header Cookie "";
+        proxy_set_header Authorization "";
+        proxy_hide_header Set-Cookie;
+        proxy_hide_header Access-Control-Allow-Origin;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 30s;
+        proxy_cache off;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "no-store" always;
+        add_header Access-Control-Allow-Origin "https://strelkov23.github.io" always;
+        add_header X-Content-Type-Options nosniff always;
     }
 
     location / {
