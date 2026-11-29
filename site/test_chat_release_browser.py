@@ -301,6 +301,50 @@ def main():
             assert not errors,errors
             print(f"Chat release browser regression passed: {width}",flush=True)
             page.close()
+        # Server chat must work without WebGPU or any local model import.
+        server_page = browser.new_page(viewport={"width":390,"height":844})
+        requests, imports, server_errors = [], [], []
+        server_page.on("pageerror", lambda e: server_errors.append(str(e)))
+        server_page.on("request", lambda r: imports.append(r.url) if "web-llm" in r.url else None)
+        server_page.add_init_script("Object.defineProperty(navigator,'gpu',{value:undefined,configurable:true});")
+        def serve_chat(route):
+            headers={"Access-Control-Allow-Origin":"http://localhost:8765",
+                     "Access-Control-Allow-Methods":"POST, OPTIONS",
+                     "Access-Control-Allow-Headers":"Content-Type"}
+            if route.request.method=="OPTIONS":
+                route.fulfill(status=204,headers=headers)
+                return
+            requests.append(route.request.post_data_json)
+            if len(requests)==2:
+                route.fulfill(status=503,content_type="application/json",headers=headers,body='{"error":"busy"}')
+            else:
+                route.fulfill(status=200,content_type="application/json",headers=headers,
+                              body='{"choices":[{"message":{"content":"Ответ сервера"}}]}')
+        server_page.route("https://ai.example.org/v1/chat",serve_chat)
+        server_page.goto("http://localhost:8765/index.html",wait_until="domcontentloaded")
+        server_page.locator("#gea-toggle").click()
+        server_page.get_by_text("Серверный режим ИИ",exact=True).click()
+        server_page.get_by_role("textbox",name="HTTPS-адрес сервера ИИ").fill("https://ai.example.org/v1/chat")
+        server_page.get_by_role("checkbox",name="Использовать сервер для общего чата").check()
+        server_page.locator(".gea-chat-toolbar select").filter(has=server_page.locator("option[value='general']")).select_option("general")
+        question=server_page.locator("#gea-question")
+        send=server_page.get_by_role("button",name="Отправить сообщение",exact=True)
+        question.fill("Первый серверный вопрос")
+        server_page.once("dialog",lambda dialog: dialog.dismiss())
+        send.click()
+        assert not requests and question.input_value()=="Первый серверный вопрос"
+        server_page.on("dialog",lambda dialog: dialog.accept())
+        send.click()
+        server_page.wait_for_function("document.querySelector('.gea-chat-scroll').textContent.includes('Ответ сервера') && !document.querySelector('#gea-question').disabled")
+        assert requests[0]["messages"]==[{"role":"user","content":"Первый серверный вопрос"}]
+        question.fill("Второй серверный вопрос")
+        send.click()
+        server_page.wait_for_function("document.querySelector('#gea-status').textContent.includes('Сервер занят') && !document.querySelector('#gea-question').disabled")
+        assert requests[1]["messages"]==[{"role":"user","content":"Второй серверный вопрос"}]
+        assert question.input_value()=="Второй серверный вопрос"
+        assert not imports and not server_errors,(imports,server_errors)
+        server_page.close()
+        print("Server chat browser regression passed",flush=True)
         browser.close()
 
 if __name__=="__main__":
