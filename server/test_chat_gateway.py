@@ -82,6 +82,17 @@ class ModelStreamTests(unittest.TestCase):
         self.assertEqual(self.events(raw), [{"delta": "Hello"},
                           {"done": True, "finish_reason": "length"}])
 
+    def test_model_host_overload_is_distinct(self):
+        for status in (429, 503):
+            with self.assertRaises(g.ModelBusy):
+                self.events(b"", status=status)
+            response = Mock(status=status)
+            connection = Mock()
+            connection.getresponse.return_value = response
+            with patch.object(g.http.client, "HTTPConnection", return_value=connection), self.assertRaises(g.ModelBusy):
+                g.infer(g.validate(request_body()))
+            connection.close.assert_called_once()
+
     def test_rejects_malformed_and_unfinished_streams(self):
         for raw in (b"", b"bad\n", b'{"done":true}\n',
                     b'{"done":false,"message":{"content":"partial"}}\n',
@@ -223,6 +234,35 @@ class HTTPTests(HTTPFixture):
         with patch.object(g, "RATE", g.RateGate(0)):
             self.assertEqual(self.call()[0], 429)
 
+    def test_invalid_request_never_acquires_model_slot(self):
+        slots = Mock()
+        with patch.object(g, "SLOTS", slots), patch.object(g, "infer") as infer:
+            self.assertEqual(self.call(body={})[0], 400)
+            slots.acquire.assert_not_called()
+            infer.assert_not_called()
+
+    def test_validation_before_model_slot(self):
+        with patch.object(g, "SLOTS", threading.BoundedSemaphore(1)) as slots:
+            original = g.validate
+            def validate_without_slot(payload):
+                self.assertTrue(slots.acquire(blocking=False))
+                slots.release()
+                return original(payload)
+            with patch.object(g, "validate", side_effect=validate_without_slot), patch.object(g, "infer", return_value={"choices": []}):
+                self.assertEqual(self.call()[0], 200)
+
+    def test_upstream_busy_and_recovery(self):
+        for stream in (False, True):
+            with patch.object(g, "infer", side_effect=g.ModelBusy("private")), patch.object(g, "infer_stream", side_effect=lambda payload: busy_events()):
+                def busy_events():
+                    raise g.ModelBusy("private")
+                    yield {}
+                status, headers, body = self.call(body={**request_body(), "stream": stream})
+                self.assertEqual((status, body), (503, {"error": "busy"}))
+                self.assertEqual(headers["Access-Control-Allow-Origin"], g.ORIGIN)
+        with patch.object(g, "infer", return_value={"choices": []}):
+            self.assertEqual(self.call()[0], 200)
+
     def test_liveness_is_not_readiness(self):
         self.assertEqual(self.call("GET", "/healthz")[2], {"status": "alive"})
 
@@ -312,6 +352,13 @@ class KnowledgeHTTPTests(HTTPFixture):
             self.assertEqual(self.search()[2], {"error": "knowledge_unavailable"})
         with patch.object(g.rag, "retrieve", return_value=[]):
             self.assertEqual(self.search()[0], 200)
+
+    def test_invalid_knowledge_never_occupies_slot(self):
+        slots = Mock()
+        with patch.object(g, "KNOWLEDGE_SLOTS", slots), patch.object(g.rag, "retrieve") as retrieve:
+            self.assertEqual(self.search(body={})[0], 400)
+            slots.acquire.assert_not_called()
+            retrieve.assert_not_called()
 
     def test_knowledge_config(self):
         with patch.dict(g.os.environ, {"ECONOMIC_AI_KNOWLEDGE_ENABLED": "0"}):

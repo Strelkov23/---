@@ -126,12 +126,18 @@ def validate(payload):
             "options": {"num_predict": tokens, "temperature": temperature, "num_ctx": CONTEXT_TOKENS}}
 
 
+class ModelBusy(RuntimeError):
+    """The local model host rejected admission, not a malformed answer."""
+
+
 def infer(payload):
     connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=90)
     try:
         connection.request("POST", "/api/chat", body=json.dumps(payload).encode(),
                            headers={"Content-Type": "application/json"})
         response = connection.getresponse()
+        if response.status in (429, 503):
+            raise ModelBusy("model host busy")
         if response.status != 200:
             raise RuntimeError("model unavailable")
         raw = response.read(MAX_REPLY + 1)
@@ -154,6 +160,8 @@ def infer_stream(payload):
         connection.request("POST", "/api/chat", body=json.dumps(payload).encode(),
                            headers={"Content-Type": "application/json"})
         response = connection.getresponse()
+        if response.status in (429, 503):
+            raise ModelBusy("model host busy")
         if response.status != 200:
             raise RuntimeError("model unavailable")
         received = characters = 0
@@ -289,6 +297,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             try:
                 first = next(events)
+            except ModelBusy:
+                return self.send_json(503, {"error": "busy"})
             except (StopIteration,) + failures:
                 return self.send_json(502, {"error": "model_unavailable"})
             self.send_response(200)
@@ -361,20 +371,24 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(413, {"error": "request_too_large"})
         if not RATE.allow():
             return self.send_json(429, {"error": "rate_limited"})
+        # Slow or invalid request bodies must not occupy a scarce model slot.
+        # The connection and request-rate bounds still apply during parsing.
+        try:
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                raise ValueError("incomplete body")
+            payload = validate(json.loads(raw))
+        except (ValueError, UnicodeError, RecursionError, OSError):
+            return self.send_json(400, {"error": "invalid_request"})
         if not SLOTS.acquire(blocking=False):
             return self.send_json(503, {"error": "busy"})
         try:
-            try:
-                raw = self.rfile.read(size)
-                if len(raw) != size:
-                    raise ValueError("incomplete body")
-                payload = validate(json.loads(raw))
-            except (ValueError, UnicodeError, RecursionError, OSError):
-                return self.send_json(400, {"error": "invalid_request"})
             if payload["stream"]:
                 return self.send_stream(payload)
             try:
                 result = infer(payload)
+            except ModelBusy:
+                return self.send_json(503, {"error": "busy"})
             except (OSError, ValueError, KeyError, TypeError, RuntimeError, http.client.HTTPException):
                 return self.send_json(502, {"error": "model_unavailable"})
             self.send_json(200, result)
@@ -397,16 +411,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(413, {"error": "request_too_large"})
         if not KNOWLEDGE_RATE.allow():
             return self.send_json(429, {"error": "rate_limited"})
+        # Slow or invalid request bodies must not occupy a scarce model slot.
+        # The connection and request-rate bounds still apply during parsing.
+        try:
+            raw = self.rfile.read(size)
+            if len(raw) != size:
+                raise ValueError("incomplete body")
+            question = validate_knowledge(json.loads(raw))
+        except (ValueError, UnicodeError, RecursionError, OSError):
+            return self.send_json(400, {"error": "invalid_request"})
         if not KNOWLEDGE_SLOTS.acquire(blocking=False):
             return self.send_json(503, {"error": "busy"})
         try:
-            try:
-                raw = self.rfile.read(size)
-                if len(raw) != size:
-                    raise ValueError("incomplete body")
-                question = validate_knowledge(json.loads(raw))
-            except (ValueError, UnicodeError, RecursionError, OSError):
-                return self.send_json(400, {"error": "invalid_request"})
             try:
                 port, datasets, token = KNOWLEDGE_CONFIG
                 sources = rag.retrieve(question, port, datasets, token)
