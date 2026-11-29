@@ -2254,7 +2254,7 @@ console.log("16 agent coordination checks passed");}
   const response=(body=html,mime="text/html; charset=utf-8")=>({ok:true,headers:{get:k=>k==="content-type"?mime:null},text:async()=>body});
   const fetcher=async(url,options)=>{calls.push({url,options});return response();};
   const r=await C.runWebReading(plan,{stamp,fetcher});
-  A.equal(r.state,"search");A.equal(r.sources.length,2);A.ok(r.note.includes("локальную модель"));
+  A.equal(r.state,"search");A.equal(r.sources.length,2);A.ok(r.note.includes("Для анализа нужен доступный ИИ"));
   A.equal(calls.length,2);A.ok(calls.every(x=>x.options.credentials==="omit"&&x.options.redirect==="error"&&x.options.referrerPolicy==="no-referrer"));
   A.equal(C.chatTranscript([{...r,question:q}])[0].sources.length,2);
   const good=JSON.stringify([{type:"web_extract",text:"В учебном тексте указано 100 тонн",refs:["page-1-1"]},{type:"limitation",text:"Достоверность не проверена.",refs:[]}]);
