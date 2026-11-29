@@ -44,6 +44,7 @@ import data_registry
 import method_passports
 import wdi_metadata
 import provenance
+import search_discovery
 
 out = Path("public")
 out.mkdir(exist_ok=True)
@@ -59,6 +60,8 @@ if "--refresh" in sys.argv:
 def write(name, data):
     (out / name).write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
+public_pages = set()
+
 def page(name, body):
     import re
     from html import unescape
@@ -67,7 +70,9 @@ def page(name, body):
     match=re.search(r"<h1[^>]*>(.*?)</h1>",body,re.S)
     title=unescape(re.sub(r"<[^>]+>","",match.group(1))) if match else "Экономический обзор России"
     shell=Path("shell.html").read_text()
-    (out / name).write_text(shell.replace("<!--TITLE-->",escape(title)).replace("<!--NAV-->",navigation.primary(name)).replace("<!--SECTION-NAV-->",navigation.secondary(name)).replace("<!--PAGE-GUIDE-->",navigation.guide(name)).replace("<!--BODY-->",body),encoding="utf-8")
+    seo = search_discovery.metadata(name, title, body)
+    public_pages.add(name)
+    (out / name).write_text(shell.replace("<!--TITLE-->",seo["title"]).replace("<!--SEO-->",seo["head"]).replace("<!--NAV-->",navigation.primary(name)).replace("<!--SECTION-NAV-->",navigation.secondary(name)).replace("<!--PAGE-GUIDE-->",navigation.guide(name)).replace("<!--BODY-->",body),encoding="utf-8")
 
 with m.connect() as db:
     articles = [dict(r) for r in db.execute("""select a.title,a.url,a.published,a.seen,a.source,
@@ -331,6 +336,9 @@ routes.publish(out)
 import link_audit
 (out/"quality.json").write_text("{}",encoding="utf-8")
 link_audit.publish(page,out,m.connect,m.now(),"--refresh" in sys.argv)
+
+shutil.copy("favicon.svg",out/"favicon.svg")
+search_discovery.publish(out, public_pages)
 
 import quality_gate
 quality_gate.publish(out, Path("../history/published"),m.now())
