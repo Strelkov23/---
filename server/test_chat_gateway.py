@@ -374,5 +374,33 @@ class KnowledgeHTTPTests(HTTPFixture):
                 g.knowledge_config()
 
 
+
+class SnapshotHTTPTests(HTTPFixture):
+    def test_disabled_default(self):
+        with patch.object(g, "SNAPSHOT_CONFIG", None):
+            self.assertEqual(self.call(path=g.SNAPSHOT_PATH)[0], 404)
+            self.assertEqual(self.call("OPTIONS", g.SNAPSHOT_PATH)[0], 403)
+
+    def test_only_exact_reviewed_snapshot_no_inference(self):
+        from test_web_snapshots import example
+        manifest = example()
+        url = manifest["pages"][0]["url"]
+        payload = {"url": url, "confirm_public_read": True}
+        with patch.object(g, "SNAPSHOT_CONFIG", g.snapshots.prepare(manifest)), patch.object(g, "SNAPSHOT_RATE", g.RateGate(12)), patch.object(g, "infer") as infer:
+            status, headers, body = self.call(path=g.SNAPSHOT_PATH, body=payload)
+            self.assertEqual(status, 200)
+            self.assertEqual(body["text"], manifest["pages"][0]["text"])
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertEqual(headers["Access-Control-Allow-Origin"], g.ORIGIN)
+            self.assertEqual(self.call("OPTIONS", g.SNAPSHOT_PATH)[0], 204)
+            self.assertEqual(self.call(path=g.SNAPSHOT_PATH, body={**payload, "url": url+"?different"})[0], 404)
+            self.assertEqual(self.call(path=g.SNAPSHOT_PATH, body=payload, origin=None)[0], 403)
+            self.assertEqual(self.call(path=g.SNAPSHOT_PATH, body={**payload, "confirm_public_read": False})[0], 400)
+            self.assertEqual(self.call(path=g.SNAPSHOT_PATH, body={**payload, "url": "x"*5000})[0], 413)
+            infer.assert_not_called()
+            with patch.object(g, "SNAPSHOT_RATE", g.RateGate(0)):
+                self.assertEqual(self.call(path=g.SNAPSHOT_PATH, body=payload)[0], 429)
+
+
 if __name__ == "__main__":
     unittest.main()
