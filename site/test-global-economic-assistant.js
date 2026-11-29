@@ -1901,14 +1901,19 @@ console.log("16 agent coordination checks passed");}
   A.equal(C.researchConflictReview(ev,{rows:[ev.rows[0]]},checked)[0].status,"incomplete_context");
   A.ok(C.researchConflictNote(review).includes("верное значение не установлены"));
   A.equal(C.researchConflictNote([]),"");
-  const result=await C.runMultimodalResearch("Оцени выпуск",{},[],[],async()=>archive,async()=>JSON.stringify([fact,limit]));
+  const opposite={type:"observation",text:"110 тонн",refs:["arc-2"]};
+  A.equal(C.validateHybridFindings(JSON.stringify([fact,limit]),ctx.rows).reason,"conflict_coverage");
+  A.equal(C.validateHybridFindings(JSON.stringify([fact,opposite,limit]),ctx.rows).ok,true);
+  let attempts=0;
+  const result=await C.runMultimodalResearch("Оцени выпуск",{},[],[],async()=>archive,async()=>JSON.stringify(++attempts===1?[fact,limit]:[fact,opposite,limit]));
+  A.equal(attempts,2);A.equal(result.repair.reason,"conflict_coverage");A.equal(result.repair.recovered,true);
   A.equal(result.state,"accepted");A.equal(result.partial,true);A.equal(result.conflictReview.length,1);
   A.ok(C.researchChatTurn(result).note.includes("Обнаружено расхождений"));
   const broken=await C.runMultimodalResearch("Оцени выпуск",{},[],[],async()=>archive,async()=>{throw Error("offline")});
   A.equal(broken.state,"model_unavailable");A.equal(broken.conflictReview.length,1);A.deepEqual(broken.conflictReview[0].cited,[]);
   const empty=await C.runMultimodalResearch("Оцени выпуск",{},[],[],async()=>archive,async()=>{throw Error("must not call")},()=>true,1);
   A.equal(empty.state,"no_evidence");A.equal(empty.conflictReview[0].status,"incomplete_context");
-  const hybrid=await C.runHybridResearch("Оцени выпуск","сталь",[{id:"wiki-ru-1",title:"Справка",description:"Текст"}],[],async()=>archive,async()=>JSON.stringify([fact,{type:"reference",text:"Текст",refs:["web-3"]},limit]));
+  const hybrid=await C.runHybridResearch("Оцени выпуск","сталь",[{id:"wiki-ru-1",title:"Справка",description:"Текст"}],[],async()=>archive,async()=>JSON.stringify([fact,opposite,{type:"reference",text:"Текст",refs:["web-3"]},limit]));
   A.equal(hybrid.partial,true);A.equal(hybrid.conflictReview.length,1);
   console.log("v1.81–1.83 critical review checks passed");
  }
@@ -3045,4 +3050,37 @@ console.log("16 agent coordination checks passed");}
   console.log("Optimized agent execution and concurrent retrieval checks passed");
  }
  optimizedAgentExecutionChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function conflictAtomicSelectionChecks(){
+  const base={kind:"Наблюдение",title:"Выпуск стали",description:"100 тонн",value:100,registryId:"steel.output",period:"2025",unit:"тонн",href:"https://example.org/steel"};
+  const a={...base,id:"first"},b={...base,id:"second",description:"110 тонн",value:110};
+  const archive={fingerprint:"a".repeat(64),failed:0,found:[a,b]};
+  const ev=C.hybridEvidence(archive,[]);
+  for(const make of [(e,budget)=>C.multimodalContext("Оцени выпуск",e,[],budget),
+                     (e,budget)=>C.hybridResearchContext("Оцени выпуск","сталь",e,[],budget)]){
+   const single={...ev,rows:[ev.rows[0]]};
+   const one=make(single,9500);
+   const tight=make(ev,C.utf8Size(JSON.stringify(one.messages)));
+   A.equal(one.rows.length,1);A.equal(tight.rows.length,0);
+   A.equal(tight.omitted,2);
+   const full=make(ev,9500);
+   A.equal(full.rows.length,2);
+   A.deepEqual(JSON.parse(full.messages[1].content).sameSeriesConflicts[0].ids,["arc-1","arc-2"]);
+  }
+  const fact={type:"observation",text:"100 тонн",refs:["arc-1"]};
+  const limitation={type:"limitation",text:"Нужна сверка.",refs:[]};
+  const bad=JSON.stringify([fact,limitation]);
+  let calls=0;
+  const failed=await C.runMultimodalResearch("Оцени выпуск",{},[],[],async()=>archive,async()=>{calls++;return bad;});
+  A.equal(calls,2);A.equal(failed.state,"rejected");A.equal(failed.checked.reason,"conflict_coverage");
+  A.equal(failed.repair.recovered,false);
+  const abstain=await C.runMultimodalResearch("Оцени выпуск",{},[],[],async()=>archive,async()=>JSON.stringify([limitation]));
+  A.equal(abstain.state,"insufficient");A.equal(abstain.partial,true);
+  A.equal(abstain.conflictReview.length,1);
+  console.log("Atomic conflicting evidence selection and unilateral citation rejection checks passed");
+ }
+ conflictAtomicSelectionChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
