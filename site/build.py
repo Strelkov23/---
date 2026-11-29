@@ -48,6 +48,7 @@ import search_discovery
 
 out = Path("public")
 out.mkdir(exist_ok=True)
+shutil.copy("favicon.svg",out/"favicon.svg")
 m.init()
 import source_transport,source_journal,source_pipeline
 transport_buffer=source_journal.BufferedJournal(m.DB)
@@ -337,7 +338,6 @@ import link_audit
 (out/"quality.json").write_text("{}",encoding="utf-8")
 link_audit.publish(page,out,m.connect,m.now(),"--refresh" in sys.argv)
 
-shutil.copy("favicon.svg",out/"favicon.svg")
 search_discovery.publish(out, public_pages)
 
 import quality_gate
