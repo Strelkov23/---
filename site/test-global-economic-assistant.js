@@ -2583,3 +2583,38 @@ console.log("16 agent coordination checks passed");}
   }
   generationRecoveryChecks().catch(e=>{console.error(e);process.exitCode=1;});
  }
+
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function serverChatChecks(){
+  const url="https://ai.example.org/v1/chat";
+  A.equal(C.serverChatEndpoint(url),url);
+  for(const bad of ["http://ai.example.org/v1/chat","https://u:p@ai.example.org/v1/chat","https://ai.example.org/v1/chat?x=1","https://ai.example.org/v1/chat#x","https://ai.example.org/other","javascript:alert(1)",""])A.throws(()=>C.serverChatEndpoint(bad));
+  const calls=[];
+  const make=(body,status=200,headers={"Content-Type":"application/json"})=>new Response(JSON.stringify(body),{status,headers});
+  const result=await C.requestServerChat(url,"  Что такое ВВП?  ",{fetcher:async(...args)=>{calls.push(args);return make({choices:[{message:{content:"Валовой внутренний продукт."}}]});}});
+  A.equal(result.state,"complete");A.equal(result.answer,"Валовой внутренний продукт.");A.equal(calls.length,1);
+  const [target,options]=calls[0];A.equal(target,url);A.equal(options.redirect,"error");A.equal(options.credentials,"omit");A.equal(options.referrerPolicy,"no-referrer");A.equal(options.cache,"no-store");
+  A.deepEqual(JSON.parse(options.body),{messages:[{role:"user",content:"Что такое ВВП?"}],max_tokens:420,temperature:0.1});
+  for(const status of [429,503,502]){
+   const r=await C.requestServerChat(url,"Вопрос",{fetcher:async()=>make({},status)});
+   A.equal(r.state,"error");A.equal(r.code,status===502?"unavailable":"busy");
+  }
+  for(const body of [{},{choices:[{message:{content:"  "}}]}]){
+   const r=await C.requestServerChat(url,"Вопрос",{fetcher:async()=>make(body)});
+   A.equal(r.code,"invalid");
+  }
+  A.equal((await C.requestServerChat(url,"Вопрос",{fetcher:async()=>new Response("HTML")})).code,"invalid");
+  A.equal((await C.requestServerChat(url,"Вопрос",{fetcher:async()=>make({choices:[{message:{content:"x".repeat(6100)}}]})})).truncated,true);
+  A.equal((await C.requestServerChat(url,"Вопрос",{fetcher:async()=>make({choices:[{message:{content:"x".repeat(140000)}}]})})).state,"error");
+  const ac=new AbortController();ac.abort();
+  A.equal((await C.requestServerChat(url,"Вопрос",{signal:ac.signal,fetcher:async()=>{throw Error("must not fetch");}})).state,"cancelled");
+  const running=new AbortController();
+  A.equal((await C.requestServerChat(url,"Вопрос",{signal:running.signal,fetcher:async()=>{running.abort();throw Error("aborted");}})).state,"cancelled");
+  let sent=false;await A.rejects(C.requestServerChat(url,"я".repeat(2100),{fetcher:async()=>{sent=true;}}));A.equal(sent,false);
+  await A.rejects(C.requestServerChat(url,"Вопрос",{maxTokens:769,fetcher:async()=>{sent=true;}}));A.equal(sent,false);
+  console.log("Server chat transport regression checks passed");
+ }
+ serverChatChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
