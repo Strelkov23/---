@@ -83,7 +83,8 @@ def infer(payload):
         answer = result["message"]["content"]
         if not isinstance(answer, str) or not answer.strip() or len(answer) > 16000:
             raise RuntimeError("invalid reply")
-        return {"choices": [{"message": {"role": "assistant", "content": answer}}]}
+        return {"choices": [{"message": {"role": "assistant", "content": answer},
+                             "finish_reason": "length" if result.get("done_reason") == "length" else "stop"}]}
     finally:
         connection.close()
 
