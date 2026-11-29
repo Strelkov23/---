@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {handle,validateChat,normalizeAnswer,toNdjson,DailyAdmission,MODEL,ORIGIN} from "./worker.mjs";
+const payload={messages:[{role:"user",content:"Объясни инфляцию"}],max_tokens:128,temperature:0,stream:false};
+const request=(body=payload,origin=ORIGIN,path="/v1/chat")=>new Request("https://worker.example.org"+path,{method:"POST",headers:{"Content-Type":"application/json",Origin:origin,"CF-Connecting-IP":"192.0.2.1"},body:JSON.stringify(body)});
+const env=()=>{const calls=[];return {calls,ENABLE_INFERENCE:"1",DAILY_REQUEST_LIMIT:"20",
+ AI:{run:async(m,p)=>{calls.push([m,p]);return {response:"Ответ",usage:{completion_tokens:3}};}},
+ IP_LIMIT:{limit:async()=>({success:true})},
+ ADMISSION:{idFromName:x=>x,get:()=>({fetch:async()=>new Response(null,{status:204})})}};};
+test("validation and fixed model",async()=>{
+ const e=env(),r=await handle(request(),e);
+ assert.equal(r.status,200);assert.equal(r.headers.get("Access-Control-Allow-Origin"),ORIGIN);
+ assert.deepEqual(e.calls,[[MODEL,payload]]);
+ assert.equal((await r.json()).choices[0].finish_reason,"stop");
+ for(const bad of [{...payload,model:"other"},{...payload,max_tokens:769},{...payload,stream:1},{...payload,messages:[{role:"assistant",content:"x"}]},{...payload,messages:[{role:"user",content:"я".repeat(9000)}]}]){
+  assert.throws(()=>validateChat(bad));assert.equal((await handle(request(bad),e)).status,400);
+ }
+ assert.equal(e.calls.length,1);
+});
+test("disabled, forbidden, rate and daily rejection never invoke AI",async()=>{
+ const e=env();assert.equal((await handle(request(payload,"https://other.example"),e)).status,403);
+ assert.equal((await handle(request(),{...e,ENABLE_INFERENCE:"0"})).status,503);
+ assert.equal((await handle(request(),{...e,IP_LIMIT:{limit:async()=>({success:false})}})).status,429);
+ assert.equal((await handle(request(),{...e,ADMISSION:{idFromName:x=>x,get:()=>({fetch:async()=>new Response(null,{status:429})})}})).status,429);
+ assert.equal(e.calls.length,0);
+});
+test("preflight and route isolation",async()=>{
+ const e=env(),r=await handle(new Request("https://worker.example.org/v1/chat",{method:"OPTIONS",headers:{Origin:ORIGIN}}),e);
+ assert.equal(r.status,204);assert.equal(r.headers.get("Access-Control-Allow-Methods"),"POST");
+ assert.equal((await handle(request(payload,ORIGIN,"/v1/knowledge/search"),e)).status,404);
+ assert.equal(e.calls.length,0);
+});
+test("strict completion metadata and tool-call rejection",()=>{
+ assert.equal(normalizeAnswer({response:"Ответ"},128).choices[0].finish_reason,"length");
+ assert.equal(normalizeAnswer({response:"Ответ",usage:{completion_tokens:128}},128).choices[0].finish_reason,"length");
+ assert.throws(()=>normalizeAnswer({response:"Ответ",tool_calls:[{}]},128));
+});
+const stream=(chunks)=>new ReadableStream({start(c){for(const x of chunks)c.enqueue(new TextEncoder().encode(x));c.close();}});
+const events=async s=>(await new Response(s).text()).trim().split("\n").map(JSON.parse);
+test("SSE to existing NDJSON protocol including split chunks",async()=>{
+ assert.deepEqual(await events(toNdjson(stream(['data: {"response":"При','вет"}\r\n\r\n','data: {"usage":{"completion_tokens":2}}\n\n','data: [DONE]\n\n']),128)),[{delta:"Привет"},{done:true,finish_reason:"stop"}]);
+ assert.deepEqual(await events(toNdjson(stream(['data: {"choices":[{"delta":{"content":"Текст"},"finish_reason":null}]}\n','data: {"choices":[{"delta":{},"finish_reason":"length"}]}\n','data: [DONE]\n']),128)),[{delta:"Текст"},{done:true,finish_reason:"length"}]);
+});
+test("incomplete stream fails closed, unknown finish is conservative",async()=>{
+ assert.deepEqual(await events(toNdjson(stream(['data: {"response":"Часть"}\n']),128)),[{delta:"Часть"},{error:"model_unavailable"}]);
+ assert.deepEqual(await events(toNdjson(stream(['data: {"response":"Часть"}\n','data: [DONE]\n']),128)),[{delta:"Часть"},{done:true,finish_reason:"length"}]);
+});
+test("streaming request uses same fixed model and NDJSON",async()=>{
+ const e=env();e.AI.run=async(m,p)=>{assert.equal(m,MODEL);assert.equal(p.stream,true);return stream(['data: {"response":"Ответ"}\n','data: {"usage":{"completion_tokens":2}}\n','data: [DONE]\n']);};
+ const r=await handle(request({...payload,stream:true}),e);
+ assert.match(r.headers.get("content-type"),/^application\/x-ndjson/);
+ assert.deepEqual(await events(r.body),[{delta:"Ответ"},{done:true,finish_reason:"stop"}]);
+});
+test("daily counter persists admission, rejects over limit",async()=>{
+ let value;const storage={transaction:async f=>f({get:async()=>value,put:async(k,v)=>{value=v;}})};
+ const obj=new DailyAdmission({storage},{DAILY_REQUEST_LIMIT:"2"}),req=()=>new Request("https://admission.internal/admit",{method:"POST"});
+ assert.equal((await obj.fetch(req())).status,204);assert.equal((await obj.fetch(req())).status,204);assert.equal((await obj.fetch(req())).status,429);
+ assert.equal(value.used,2);assert.deepEqual(Object.keys(value).sort(),["day","used"]);
+});
