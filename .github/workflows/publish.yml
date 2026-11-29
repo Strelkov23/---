@@ -81,6 +81,8 @@ jobs:
       - name: Restore archive and build
         env:
           ECONOMIC_AI_SERVER_URL: ${{ vars.ECONOMIC_AI_SERVER_URL }}
+          YANDEX_VERIFICATION: ${{ vars.YANDEX_VERIFICATION }}
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
           ECONOMIC_AI_SEARCH_URL: ${{ vars.ECONOMIC_AI_SEARCH_URL }}
           BANK_ARCHIVE_SOURCE: /tmp/bank-archive-source
           SME_FINANCE_REPORT: /tmp/sme-source/finance-join.json

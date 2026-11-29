@@ -341,6 +341,12 @@ import link_audit
 (out/"quality.json").write_text("{}",encoding="utf-8")
 link_audit.publish(page,out,m.connect,m.now(),"--refresh" in sys.argv)
 
+# Publish the optional research archive at the URL used by the assistant.
+research_archive = Path("data/public-research-knowledge.json")
+if research_archive.is_file():
+    (out / "data").mkdir(exist_ok=True)
+    shutil.copyfile(research_archive, out / "data/public-research-knowledge.json")
+
 search_discovery.publish(out, public_pages)
 
 import quality_gate
