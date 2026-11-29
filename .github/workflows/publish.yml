@@ -80,7 +80,7 @@ jobs:
           fi
       - name: Restore archive and build
         env:
-          ECONOMIC_AI_SERVER_URL: ${{ vars.ECONOMIC_AI_SERVER_URL }}
+          ECONOMIC_AI_SERVER_URL: ${{ vars.ECONOMIC_AI_SERVER_URL || 'https://economic-review-ai.talekseevic46.workers.dev/v1/chat' }}
           YANDEX_VERIFICATION: ${{ vars.YANDEX_VERIFICATION }}
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
           ECONOMIC_AI_SEARCH_URL: ${{ vars.ECONOMIC_AI_SEARCH_URL }}

@@ -3,7 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: Deploy disabled-by-default Worker after validation
+        description: Deploy Worker after validation
+        type: boolean
+        default: false
+      enable_inference:
+        description: Enable AI only after confirming Workers Free and no paid overage
         type: boolean
         default: false
 permissions:
@@ -39,11 +43,30 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Deploy disabled Worker
+      - name: Deploy Worker and verify health
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ENABLE_INFERENCE: ${{ inputs.enable_inference && '1' || '0' }}
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
-          npx --yes wrangler@4 deploy --var ENABLE_INFERENCE:0 --var ENABLE_CATALOG_SEARCH:0
+          npx --yes wrangler@4 deploy --var ENABLE_INFERENCE:"$ENABLE_INFERENCE" --var ENABLE_CATALOG_SEARCH:0 --var DAILY_REQUEST_LIMIT:10
+          endpoint='https://economic-review-ai.talekseevic46.workers.dev'
+          rollback() {
+            if [ "$ENABLE_INFERENCE" = 1 ]; then
+              npx --yes wrangler@4 deploy --var ENABLE_INFERENCE:0 --var ENABLE_CATALOG_SEARCH:0 --var DAILY_REQUEST_LIMIT:10
+            fi
+          }
+          set -o pipefail
+          if ! (
+            set -e
+            curl --fail --silent --show-error --max-time 20 "$endpoint/healthz" | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="alive"' || exit 1
+            curl --fail --silent --show-error --max-time 20 -H 'Origin: https://strelkov23.github.io' "$endpoint/v1/status" | python3 -c 'import json,sys,os; d=json.load(sys.stdin); assert d["status"]=="alive" and d["inference"]==(os.environ["ENABLE_INFERENCE"]=="1")' || exit 1
+            if [ "$ENABLE_INFERENCE" = 1 ]; then
+              curl --fail --silent --show-error --max-time 65 -H 'Origin: https://strelkov23.github.io' -H 'Content-Type: application/json' --data '{"messages":[{"role":"user","content":"Что такое инфляция? Ответь одним предложением."}],"max_tokens":128,"temperature":0.1,"stream":false}' "$endpoint/v1/chat" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["choices"][0]["message"]["content"].strip(); print("Live inference responded")' || exit 1
+            fi
+          ); then
+            rollback
+            exit 1
+          fi
