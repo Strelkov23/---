@@ -37,6 +37,41 @@ class PublishContractTests(unittest.TestCase):
         for name in ("global-economic-assistant.js","economic-ai-page-context.js","economic-ai-scenario.js"):
             self.assertIn('src="'+name+'"',shell)
 
+    def test_search_discovery(self):
+        import tempfile
+        import xml.etree.ElementTree as ET
+        import search_discovery as seo
+        self.assertEqual(seo.canonical("index.html"),seo.BASE)
+        self.assertEqual(seo.canonical("historical.html"),seo.BASE+"historical.html")
+        for invalid in ("../index.html","index.html?q=x","index.html#archive"):
+            with self.assertRaises(ValueError):
+                seo.canonical(invalid)
+        home=seo.metadata("index.html","Экономика России","<h1>Главная</h1>")
+        self.assertIn('rel="canonical" href="'+seo.BASE+'"',home["head"])
+        self.assertIn('rel="icon"',home["head"])
+        self.assertIn("ВВП",home["head"])
+        private=seo.metadata("desk.html","Рабочий стол","")
+        self.assertIn("noindex,follow",private["head"])
+        self.assertIn("index,follow",seo.metadata("historical.html","История","")["head"])
+        unsafe=seo.metadata("sample.html",'<script>"test"</script>', '<h1>Title</h1><p>Описание с &quot;кавычками&quot; и специальными символами.</p>')
+        self.assertNotIn("<script>",unsafe["head"])
+        self.assertIn("&quot;",unsafe["head"])
+        with tempfile.TemporaryDirectory() as temp:
+            out=Path(temp)
+            for name in ("index.html","historical.html","desk.html","search.html","404.html"):
+                (out/name).write_text("test",encoding="utf-8")
+            seo.publish(out,["index.html","historical.html","desk.html","search.html","404.html","missing.html","index.html"])
+            urls=[e.text for e in ET.parse(out/"sitemap.xml").getroot().findall(".//{"+seo.NS+"}loc")]
+            self.assertEqual(urls,[seo.BASE,seo.BASE+"historical.html"])
+            self.assertIn("Sitemap: "+seo.BASE+"sitemap.xml",(out/"robots.txt").read_text())
+        shell=(Path(__file__).resolve().parent/"shell.html").read_text()
+        self.assertIn("<!--SEO-->",shell)
+        self.assertIn("<head>",shell)
+        self.assertIn("</head>",shell)
+        self.assertTrue((Path(__file__).resolve().parent/"favicon.svg").is_file())
+        workflow=(Path(__file__).resolve().parents[1]/".github/workflows/publish.yml").read_text()
+        self.assertEqual(workflow.count('"favicon.svg","sitemap.xml","robots.txt"'),2)
+
     def test_exact_ai_public_source_gate(self):
         root=Path(__file__).resolve().parents[1]
         source=(root/".github/workflows/publish.yml").read_text(encoding="utf-8")

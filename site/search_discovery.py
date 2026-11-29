@@ -1,0 +1,77 @@
+"""Search discovery metadata for canonical, public static pages."""
+from html import escape, unescape
+from pathlib import Path
+import re
+import xml.etree.ElementTree as ET
+import navigation
+
+BASE = "https://strelkov23.github.io/---/"
+BRAND = "Экономический обзор России"
+PRIVATE_TOOLS = {"search.html", "desk.html", "404.html"}
+HOME_DESCRIPTION = ("Экономика России: статистика ВВП, инфляции, промышленности, "
+                    "регионов и предприятий, экономический архив, аналитические расчёты и ИИ-помощник.")
+NS = "http://www.sitemaps.org/schemas/sitemap/0.9"
+
+def canonical(name):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*\.html", name):
+        raise ValueError("Invalid public route")
+    return BASE if name == "index.html" else BASE + name
+
+def plain(value):
+    return re.sub(r"\s+", " ", unescape(re.sub(r"<[^>]+>", "", value))).strip()
+
+def description(name, title, body):
+    if name == "index.html":
+        return HOME_DESCRIPTION
+    for key, label, note, items in navigation.GROUPS:
+        if name == key + ".html":
+            return plain(note) + " — " + BRAND + "."
+        for href, _, desc in items:
+            if href == name:
+                return plain(desc) + " — " + BRAND + "."
+    # Use a visible introductory paragraph, not hidden technical metadata.
+    h = re.search(r"<h1\b[^>]*>.*?</h1>", body, re.S|re.I)
+    p = re.search(r"<p\b[^>]*>(.*?)</p>", body[h.end():] if h else body, re.S|re.I)
+    intro = plain(p.group(1)) if p else ""
+    if len(intro) >= 35:
+        return intro[:200].rsplit(" ", 1)[0] + "…" if len(intro) > 200 else intro
+    return plain(title) + " — " + BRAND + ": данные, источники и инструменты анализа."
+
+def metadata(name, title, body):
+    url = canonical(name)
+    desc = description(name, title, body)
+    full_title = ("Экономика России — статистика, анализ и ИИ" if name == "index.html"
+                  else plain(title) + " | " + BRAND)
+    def attr(value):
+        return escape(value, quote=True)
+    robots = "noindex,follow" if name in PRIVATE_TOOLS else "index,follow"
+    return {
+        "title": attr(full_title),
+        "head": (
+            '<meta name="description" content="' + attr(desc) + '">'
+            '<meta name="robots" content="' + robots + '">'
+            '<link rel="canonical" href="' + attr(url) + '">'
+            '<link rel="icon" type="image/svg+xml" sizes="any" href="favicon.svg">'
+            '<meta property="og:type" content="website">'
+            '<meta property="og:locale" content="ru_RU">'
+            '<meta property="og:site_name" content="' + attr(BRAND) + '">'
+            '<meta property="og:title" content="' + attr(full_title) + '">'
+            '<meta property="og:description" content="' + attr(desc) + '">'
+            '<meta property="og:url" content="' + attr(url) + '">'
+        )
+    }
+
+def publish(out, pages):
+    out = Path(out)
+    ET.register_namespace("", NS)
+    root = ET.Element("{" + NS + "}urlset")
+    urls = sorted({canonical(name) for name in pages if name not in PRIVATE_TOOLS and (out/name).is_file()})
+    if BASE not in urls:
+        raise ValueError("Missing canonical home page")
+    for url in urls:
+        item = ET.SubElement(root, "{" + NS + "}url")
+        ET.SubElement(item, "{" + NS + "}loc").text = url
+    ET.ElementTree(root).write(out/"sitemap.xml", encoding="utf-8", xml_declaration=True)
+    # A path-level robots.txt on github.io is not authoritative. This file is
+    # useful after moving to a root-hosted custom domain; submit sitemap directly now.
+    (out/"robots.txt").write_text("User-agent: *\nAllow: /\nSitemap: " + BASE + "sitemap.xml\n", encoding="utf-8")

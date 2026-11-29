@@ -366,6 +366,7 @@ function chatModeRoute(question,history,follow){
  function chatGenerationProfile(question,deviceProfile=null){
  const q=String(question??"").toLowerCase();
  if(deviceProfile==="fast"){
+  if(/^(?:привет|здравствуй(?:те)?|доброе утро|добрый день|добрый вечер|hello|hi|hey)[!.\s]*$/iu.test(q.trim()))return {maxTokens:96,budget:4200};
   if(explicitChatFormat(question)==="number"||explicitChatFormat(question)==="word")return {maxTokens:48,budget:4200};
   if(/(?:кратко|одним словом|только числом|в одном предложении|briefly|one word|only the number)/u.test(q))return {maxTokens:160,budget:5000};
   if(/(?:подробно|детально|пошагово|развёрнуто|развернуто|с примерами|сравни|проанализируй|обоснуй|in detail|step.by.step|compare|analy[sz]e)/u.test(q))return {maxTokens:900,budget:6500};
@@ -3449,7 +3450,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  memoryPreview=add(box,"button","Проверить контекст следующего вопроса");memoryPreview.type="button";memoryPreview.onclick=()=>{if(busy)return;try{const p=C.generalChatPrompt(q.value,chatTurns,C.chatGenerationProfile(q.value,modelChoice?.value||"fast").budget,workspace.threads.find(t=>t.id===workspace.active)?.memory);notice.textContent=p.blocked?"Вопрос превышает бюджет.":"Предыдущих пар: "+p.used+"; заметки: "+(p.notesUsed?"включены":"не включены")+". Оценка только для общего чата; ничего не отправлено.";}catch{notice.textContent="Введите вопрос в чат.";}};
  renderMemory();
  }
- function mountChat(){const form=$("form");if(!form)return;const wrap=document.createElement("section");form.before(wrap);wrap.className="gea-chat-shell";const style=document.createElement("style");style.textContent=C.chatLayoutCss();document.head.append(style);q.classList.add("gea-chat-composer");wrap.setAttribute("aria-label","Диалог с ИИ");add(wrap,"p","Задайте вопрос или найдите материалы. Для ответов ИИ загрузите модель.");const privacy=add(wrap,"details","");add(privacy,"summary","О чате и конфиденциальности");add(privacy,"p","Авто выбирает поддерживаемые экономические команды, явные запросы на интернет-поиск и исследовательские действия. Перед внешним поиском всегда требуется подтверждение. Общий диалог работает локально. Включите сохранение истории, чтобы открывать диалоги после перезапуска браузера и на других страницах этого сайта. Данные остаются в вашем браузере; облачной синхронизации нет. Хранятся до 12 чатов, по 60 последних пар вопрос–ответ; приватные исследования файлов исключены. Для приватных файлов используйте вопрос внутри исследовательского блока, а не основной черновик (он сохраняется отдельно).");chatToolbar=add(wrap,"div","");chatToolbar.className="gea-chat-toolbar";const chats=add(chatToolbar,"label","Диалоги ");chatSelect=add(chats,"select","");chatSelect.setAttribute("aria-label","Выберите диалог");const keep=add(chatToolbar,"label"," Сохранять историю чатов ");chatPersist=add(keep,"input","");chatPersist.type="checkbox";chatNotice=add(wrap,"p","");chatNotice.setAttribute("aria-live","polite");try{
+ function mountChat(){const form=$("form");if(!form)return;const wrap=document.createElement("section");form.before(wrap);wrap.className="gea-chat-shell";const style=document.createElement("style");style.textContent=C.chatLayoutCss();document.head.append(style);q.classList.add("gea-chat-composer");wrap.setAttribute("aria-label","Диалог с ИИ");add(wrap,"p","Задайте вопрос. ИИ запустится автоматически, а поиск по сайту доступен сразу.");const privacy=add(wrap,"details","");add(privacy,"summary","О чате и конфиденциальности");add(privacy,"p","Авто выбирает поддерживаемые экономические команды, явные запросы на интернет-поиск и исследовательские действия. Перед внешним поиском всегда требуется подтверждение. Общий диалог работает локально. Включите сохранение истории, чтобы открывать диалоги после перезапуска браузера и на других страницах этого сайта. Данные остаются в вашем браузере; облачной синхронизации нет. Хранятся до 12 чатов, по 60 последних пар вопрос–ответ; приватные исследования файлов исключены. Для приватных файлов используйте вопрос внутри исследовательского блока, а не основной черновик (он сохраняется отдельно).");chatToolbar=add(wrap,"div","");chatToolbar.className="gea-chat-toolbar";const chats=add(chatToolbar,"label","Диалоги ");chatSelect=add(chats,"select","");chatSelect.setAttribute("aria-label","Выберите диалог");const keep=add(chatToolbar,"label"," Сохранять историю чатов ");chatPersist=add(keep,"input","");chatPersist.type="checkbox";chatNotice=add(wrap,"p","");chatNotice.setAttribute("aria-live","polite");try{
  savedWorkspaceRaw=localStorage.getItem(workspaceKey);
  if(savedWorkspaceRaw!==null){workspace=C.decodeSavedChatWorkspace(savedWorkspaceRaw);chatPersist.checked=true;}
  else{const legacy=sessionStorage.getItem(legacyWorkspaceKey);if(legacy!==null){workspace=C.decodeSavedChatWorkspace(legacy);const raw=C.encodeSavedChatWorkspace(workspace);localStorage.setItem(workspaceKey,raw);savedWorkspaceRaw=raw;chatPersist.checked=true;try{sessionStorage.removeItem(legacyWorkspaceKey);}catch{}}}
@@ -3563,8 +3564,11 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  }
  async function sendGeneralChat(){
   const question=q.value.trim();if(busy||!question)return;
-  if(!engine){status.textContent="Для общего чата сначала загрузите локальную модель кнопкой «Загрузить ИИ». Архивный поиск доступен без неё.";model.focus();return;}
-  if(modelGenerationFailed){status.textContent="Перезапустите ИИ и повторите вопрос.";model.focus();return;}
+  if(!engine||modelGenerationFailed){
+   if(modelStartupPending){status.textContent="Завершается предыдущая загрузка. Попробуйте отправить вопрос снова.";return;}
+   await model.onclick();
+   if(!engine||modelGenerationFailed||busy||q.value.trim()!==question)return;
+  }
   const token=++epoch,turn=startChat("general",question),prior=chatTurns.slice(),active=()=>token===epoch;lock(true);reset();status.textContent="Подготовка ответа…";
   try{
    const profile=C.chatGenerationProfile(question,modelChoice?.value||"fast");let lastPaint=-Infinity,metrics=null,knowledge=[];
@@ -4783,16 +4787,16 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  const startupBox=add(panel,"section","");startupBox.className="gea-model-startup";startupBox.hidden=true;startupBox.setAttribute("aria-label","Запуск локального ИИ");status.after(startupBox);
  const startupTitle=add(startupBox,"strong","Запуск локального ИИ"),startupText=add(startupBox,"p",""),startupProgress=add(startupBox,"progress",""),startupHelp=add(startupBox,"small","");startupProgress.max=1;startupProgress.setAttribute("aria-label","Ход загрузки модели");startupText.setAttribute("role","status");startupText.setAttribute("aria-live","polite");startupProgress.hidden=true;
  function showStartup(title,message,progress=null,help=""){startupBox.hidden=false;startupTitle.textContent=title;startupText.textContent=message;startupProgress.hidden=progress===null&&title!=="Запуск локального ИИ"&&title!=="Загрузка локального ИИ";if(progress===null)startupProgress.removeAttribute("value");else startupProgress.value=progress;startupHelp.textContent=help;}
- function syncStartupButton(){model.disabled=busy||!!engine&&!modelGenerationFailed||modelStartupPending;model.textContent=engine&&modelGenerationFailed?"Перезапустить ИИ":engine?"ИИ загружен":modelStartupAbort?"Загрузка ИИ…":modelStartupPending?"Завершение отменённой загрузки…":"Загрузить ИИ";}
+ function syncStartupButton(){model.disabled=busy||!!engine&&!modelGenerationFailed||modelStartupPending;model.textContent=engine&&modelGenerationFailed?"Перезапустить ИИ":engine?"ИИ загружен":modelStartupAbort?"Загрузка ИИ…":modelStartupPending?"Завершение отменённой загрузки…":"Запустить ИИ заранее";}
  model.onclick=async()=>{
   if(busy||engine&&!modelGenerationFailed||modelStartupPending)return;
   if(engine&&modelGenerationFailed){lock(true);status.textContent="Перезапуск ИИ…";let timer;try{await Promise.race([engine.unload(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Unload timeout")),10000);})]);engine=null;loadedProfile=null;modelGenerationFailed=false;}catch{status.textContent="Не удалось безопасно перезапустить ИИ. Обновите страницу.";showStartup("Обновите страницу",status.textContent,null);return;}finally{clearTimeout(timer);lock(false);syncStartupButton();}}
   const key=modelChoice?.value||"fast",profile=C.modelProfile(key),controller=new AbortController();modelStartupAbort=controller;
   lock(true);syncStartupButton();status.textContent="Запуск локального ИИ…";
-  showStartup("Запуск локального ИИ","Проверка устройства…",null,"Не нужно открывать новое окно. Чат находится здесь. Первичная загрузка требует сети.");
+  showStartup("Запуск локального ИИ","Проверка устройства…",null,"Первый запуск может потребовать большой загрузки. Можно остановить её; поиск по сайту работает без модели.");
   try{
    const r=await C.runLocalModelStartup(key,{secure:window.isSecureContext,gpu:navigator.gpu,signal:controller.signal,loadRuntime:()=>import("https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.86/+esm"),onProgress:p=>{status.textContent=(profile?.label||"ИИ")+" · "+p.message;showStartup("Загрузка локального ИИ",(p.progress===null?"":Math.round(p.progress*100)+"% · ")+p.message,p.progress,"Можно остановить загрузку. Вопросы и файлы не отправляются библиотеке при запуске.");},onPending:value=>{modelStartupPending=value;syncStartupButton();if(!value&&!modelStartupAbort&&!engine&&startupHelp.textContent.includes("фоновая"))startupHelp.textContent="Можно повторить загрузку.";}});
-   if(r.state==="ready"){engine=r.engine;loadedProfile=r.profile;modelGenerationFailed=false;showStartup("Модель загружена",C.modelStartupMessage(r),1,"Работа генерации будет проверена при первом ответе.");}
+   if(r.state==="ready"){engine=r.engine;loadedProfile=r.profile;modelGenerationFailed=false;showStartup("Модель загружена",C.modelStartupMessage(r),1,"Можно задавать вопросы.");}
    else{engine=null;loadedProfile=null;showStartup(r.state==="cancelled"?"Загрузка остановлена":"ИИ не запущен",C.modelStartupMessage(r),null,modelStartupPending?"Предыдущая фоновая операция ещё завершается; для немедленного повтора перезагрузите страницу.":"Можно повторить загрузку или пользоваться поиском без модели.");}
    status.textContent=C.modelStartupMessage(r);
   }catch(error){engine=null;loadedProfile=null;const kind=typeof error?.name==="string"&&/^[A-Za-z]{1,40}$/.test(error.name)?error.name:"UnknownError";status.textContent="Ошибка запуска ИИ ("+kind+"). Поиск доступен без модели.";showStartup("ИИ не запущен",status.textContent,null,"Повторите попытку или перезагрузите страницу.");}
@@ -4810,5 +4814,5 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  };
  renderModelInfo();
  stop.onclick=()=>{if(modelStartupAbort){modelStartupAbort.abort();return;}epoch++;publicChatAbort?.abort();stopChatResearch();if(engine)engine.interruptGenerate();status.textContent="Запрошена остановка."};
- renderHistory();lock(false);
+ renderHistory();lock(false);syncStartupButton();
 });
