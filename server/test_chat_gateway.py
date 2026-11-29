@@ -4,7 +4,6 @@ import threading
 import unittest
 from unittest.mock import patch, Mock
 from http.client import HTTPConnection
-from http.server import ThreadingHTTPServer
 import chat_gateway as g
 
 
@@ -78,12 +77,44 @@ class ModelStreamTests(unittest.TestCase):
             self.events(b"", status=500)
 
 
+class ReadinessTests(unittest.TestCase):
+    def test_exact_model_presence(self):
+        for models, expected in (([{"name": g.MODEL}], True), ([], False),
+                                 ([{"name": "unrelated:latest"}], False)):
+            response = io.BytesIO(json.dumps({"models": models}).encode())
+            response.status = 200
+            connection = Mock()
+            connection.getresponse.return_value = response
+            with patch.object(g.http.client, "HTTPConnection", return_value=connection):
+                self.assertEqual(g.model_present(), expected)
+                connection.request.assert_called_once_with("GET", "/api/tags")
+                connection.close.assert_called_once()
+
+    def test_model_probe_failure(self):
+        for raw in (b"invalid", b"[]", b'{"models":null}', b"x" * (g.MAX_REPLY + 1)):
+            response = io.BytesIO(raw)
+            response.status = 200
+            connection = Mock()
+            connection.getresponse.return_value = response
+            with patch.object(g.http.client, "HTTPConnection", return_value=connection):
+                self.assertFalse(g.model_present())
+                connection.close.assert_called_once()
+
+    def test_configuration_limits(self):
+        with patch.dict(g.os.environ, {"TEST_LIMIT": "9"}):
+            self.assertEqual(g.env_int("TEST_LIMIT", 4, 1, 10), 9)
+        for value in ("0", "11", "-1", "x", "١"):
+            with patch.dict(g.os.environ, {"TEST_LIMIT": value}):
+                with self.assertRaises(ValueError):
+                    g.env_int("TEST_LIMIT", 4, 1, 10)
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.rate = patch.object(g, "RATE", g.RateGate())
         self.rate.start()
         self.addCleanup(self.rate.stop)
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), g.Handler)
+        self.server = g.BoundedHTTPServer(("127.0.0.1", 0), g.Handler, max_connections=4)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
         self.addCleanup(self.server.server_close)
@@ -176,6 +207,28 @@ class HTTPTests(unittest.TestCase):
 
     def test_liveness_is_not_readiness(self):
         self.assertEqual(self.call("GET", "/healthz")[2], {"status": "alive"})
+
+    def test_readiness_does_not_run_inference(self):
+        with patch.object(g, "model_present", return_value=False), patch.object(g, "infer") as infer:
+            self.assertEqual(self.call("GET", "/readyz")[0], 503)
+            self.assertEqual(self.call("GET", "/healthz")[0], 200)
+            infer.assert_not_called()
+        with patch.object(g, "model_present", return_value=True):
+            self.assertEqual(self.call("GET", "/readyz")[2], {"status": "model_present"})
+
+    def test_connection_limit_and_recovery(self):
+        for _ in range(4):
+            self.assertTrue(self.server.connections.acquire(blocking=False))
+        try:
+            status, headers, body = self.call("GET", "/healthz")
+            self.assertEqual(status, 503)
+            self.assertIsNone(body)
+            self.assertNotIn("Access-Control-Allow-Origin", headers)
+        finally:
+            for _ in range(4):
+                self.server.connections.release()
+        self.assertEqual(self.call("GET", "/healthz")[0], 200)
+
 
 
 if __name__ == "__main__":

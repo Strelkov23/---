@@ -17,7 +17,22 @@ MAX_BODY = 32768
 MAX_REPLY = 131072
 MAX_MESSAGES = 16
 MAX_CONTEXT = 16000
-SLOTS = threading.BoundedSemaphore(2)
+def env_int(name, default, low, high):
+    raw = os.getenv(name, str(default))
+    if not raw.isascii() or not raw.isdigit() or len(raw) > 8:
+        raise ValueError(f"Invalid {name}")
+    value = int(raw)
+    if not low <= value <= high:
+        raise ValueError(f"Invalid {name}")
+    return value
+
+
+MAX_CONNECTIONS = env_int("ECONOMIC_AI_MAX_CONNECTIONS", 12, 4, 64)
+MAX_INFERENCE = env_int("ECONOMIC_AI_MAX_INFERENCE", 2, 1, 8)
+REQUESTS_PER_MINUTE = env_int("ECONOMIC_AI_RATE_LIMIT", 12, 1, 240)
+if MAX_INFERENCE >= MAX_CONNECTIONS:
+    raise ValueError("Inference concurrency must be below connection limit")
+SLOTS = threading.BoundedSemaphore(MAX_INFERENCE)
 
 
 class RateGate:
@@ -37,7 +52,7 @@ class RateGate:
             return True
 
 
-RATE = RateGate()
+RATE = RateGate(REQUESTS_PER_MINUTE)
 
 
 def validate(payload):
@@ -137,6 +152,71 @@ def infer_stream(payload):
         connection.close()
 
 
+def model_present():
+    """Check that the configured model is installed, not that it can infer."""
+    connection = http.client.HTTPConnection("127.0.0.1", PORT, timeout=3)
+    try:
+        connection.request("GET", "/api/tags")
+        response = connection.getresponse()
+        if response.status != 200:
+            return False
+        raw = response.read(MAX_REPLY + 1)
+        if len(raw) > MAX_REPLY:
+            return False
+        result = json.loads(raw)
+        models = result.get("models")
+        if not isinstance(models, list):
+            return False
+        def normalized(name):
+            return name if ":" in name.rsplit("/", 1)[-1] else name + ":latest"
+        return any(isinstance(item, dict) and isinstance(item.get("name"), str)
+                   and normalized(item["name"]) == normalized(MODEL)
+                   for item in models)
+    except (OSError, ValueError, TypeError, AttributeError, RecursionError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
+class BoundedHTTPServer(ThreadingHTTPServer):
+    """Bound accepted workers as well as inference slots; edge limits still required."""
+    daemon_threads = True
+    request_queue_size = 16
+
+    def __init__(self, address, handler, max_connections=MAX_CONNECTIONS):
+        self.connections = threading.BoundedSemaphore(max_connections)
+        super().__init__(address, handler)
+
+    def process_request(self, request, client_address):
+        if not self.connections.acquire(blocking=False):
+            # No request headers have been parsed; never reflect an unverified Origin.
+            try:
+                request.settimeout(0.25)
+                request.sendall(b"HTTP/1.0 503 Service Unavailable\r\n"
+                                b"Content-Length: 0\r\nCache-Control: no-store\r\n"
+                                b"Connection: close\r\n\r\n")
+            except OSError:
+                pass
+            finally:
+                self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.connections.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.connections.release()
+
+    def handle_error(self, request, client_address):
+        # BaseServer's default error output includes the client address.
+        pass
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.0"
 
@@ -156,7 +236,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Vary", "Origin")
-        if self.headers.get("Origin") == ORIGIN:
+        if self.headers.get_all("Origin", []) == [ORIGIN]:
             self.send_header("Access-Control-Allow-Origin", ORIGIN)
         self.end_headers()
         if raw:
@@ -204,11 +284,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/healthz":
             # Liveness only, not a claim that model inference works.
             self.send_json(200, {"status": "alive"})
+        elif self.path == "/readyz":
+            present = model_present()
+            self.send_json(200 if present else 503,
+                           {"status": "model_present" if present else "model_unavailable"})
         else:
             self.send_json(404, {"error": "not_found"})
 
     def do_OPTIONS(self):
-        if self.path != "/v1/chat" or self.headers.get("Origin") != ORIGIN:
+        if self.path != "/v1/chat" or self.headers.get_all("Origin", []) != [ORIGIN]:
             return self.send_json(403, {"error": "forbidden"})
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", ORIGIN)
@@ -221,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/v1/chat":
             return self.send_json(404, {"error": "not_found"})
-        if self.headers.get("Origin") != ORIGIN:
+        if self.headers.get_all("Origin", []) != [ORIGIN]:
             return self.send_json(403, {"error": "forbidden"})
         if self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != "application/json":
             return self.send_json(415, {"error": "unsupported_request"})
@@ -257,4 +341,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", int(os.getenv("ECONOMIC_AI_GATEWAY_PORT", "8080"))), Handler).serve_forever()
+    BoundedHTTPServer(("127.0.0.1", env_int("ECONOMIC_AI_GATEWAY_PORT", 8080, 1024, 65535)), Handler).serve_forever()
