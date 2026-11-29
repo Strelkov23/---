@@ -64,7 +64,7 @@ export function catalogRows(provider,data,lang,query=""){
  return rows;
 }
 async function boundedJSON(response){
- if(!response.ok||!/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type")||""))throw Error("provider");
+ if(!response.ok||!/^application\/(?:json|vnd\.api\+json)(?:\s*;|$)/i.test(response.headers.get("content-type")||""))throw Error("provider");
  const len=response.headers.get("content-length");if(len!==null&&(!/^\d{1,8}$/.test(len)||Number(len)>MAX_RESPONSE))throw Error("size");
  if(!response.body)throw Error("body");
  const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let size=0,text="";

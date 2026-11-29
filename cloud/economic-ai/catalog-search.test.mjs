@@ -87,3 +87,9 @@ test("DataCite dataset discovery and DOI deduplication",async()=>{
  assert.equal(result.sources.filter(x=>x.url===rows[0].url).length,1);
  assert.equal(result.coverage.length,3);
 });
+
+test("DataCite JSON API media type is accepted",async()=>{
+ const result=await searchCatalogs("dataset inflation",contact,{fetcher:async url=>url.includes("datacite")?new Response(JSON.stringify({data:[{attributes:{doi:"10.1234/dataset",titles:[{title:"Inflation dataset"}]}}]}),{headers:{"Content-Type":"application/vnd.api+json; charset=utf-8"}}):response(url.includes("crossref")?crossref:wiki)});
+ assert.equal(result.coverage.find(x=>x.provider==="datacite").state,"ok");
+ assert.ok(result.sources.some(x=>x.provider==="datacite"));
+});
