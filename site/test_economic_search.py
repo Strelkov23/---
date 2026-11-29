@@ -7,6 +7,17 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(validate(d)["documents"],1)
         self.assertEqual(d["postings"]["инвестиц"],[[0,5]])
         self.assertEqual(tokens("инвестициях"),["инвестиц"])
+    def test_external_topic_index(self):
+        import economic_external_research as ext
+        title="Inflation and labour market"
+        labels=ext.topics(title)
+        row=record("external",title,"https://arxiv.org/abs/2611.12345"," · ".join(labels),"arXiv")
+        d=compile_index([row],"2026-11-29")
+        validate(d)
+        for word in tokens("Макроэкономика и рост"):
+            self.assertIn(word,d["postings"])
+        self.assertEqual(d["counts"]["external"],1)
+        self.assertEqual(d["abstract_count"],0)
     def test_unsafe(self):
         self.assertIsNone(record("news","X","javascript:alert(1)"))
         self.assertFalse(safe("https://a@b.org"))
