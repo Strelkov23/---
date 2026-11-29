@@ -105,7 +105,8 @@ def probe(url, case, streaming, timeout=100, clock=time.monotonic, connection_fa
                            headers={"Content-Type": "application/json", "Origin": ORIGIN})
         response = connection.getresponse()
         record["http_status"] = response.status
-        if response.getheader("Access-Control-Allow-Origin") != ORIGIN:
+        record["cors_ok"] = response.getheader("Access-Control-Allow-Origin") == ORIGIN
+        if not record["cors_ok"]:
             raise ValueError("Missing or incorrect CORS origin")
         answer, first, elapsed, chunks = consume(response, streaming, started, clock)
         record.update(transport_ok=True, quality_ok=quality(answer, kind), first_text_ms=None if first is None else round(first * 1000),
