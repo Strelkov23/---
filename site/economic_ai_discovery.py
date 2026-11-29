@@ -8,7 +8,10 @@ import provenance,series,wdi_metadata
 
 FILE="economic-ai-discovery.json"
 MAX_SERIES=150
-BATCH=4
+BATCH=6
+MAX_BATCH=8
+RETRY_BATCH=2
+REFRESH_DAYS=30
 PREFIXES=("NV.","NY.","NE.","BX.","BM.","BN.","FS.","FM.","FP.","SL.","SP.","EG.","AG.","GB.","IT.","IS.","IC.","GC.","DT.","TX.","TM.")
 NOTE="Пилот расширения WDI: оригинальные названия и единицы поставщика; при пустой единице см. название и методику. Годовые наблюдения России, не независимая оценка всей экономики. Не заменяет основной каталог."
 def dt(s):return datetime.fromisoformat(s)
@@ -52,6 +55,33 @@ def validate(data):
         for field in ("checked","success"):
             if r[field] and dt(r[field]).tzinfo is None:raise ValueError("Timezone missing")
     return {"discovery_candidates":len(data["rows"]),"discovery_populated":sum(bool(r["values"]) for r in data["rows"].values()),"discovery_observations":sum(len(r["values"]) for r in data["rows"].values())}
+def refresh_queue(rows,stamp):
+    eligible=[(code,r) for code,r in rows.items() if r["status"]!="metadata_missing" and due(r["checked"],stamp,REFRESH_DAYS if r["status"] in ("ok","empty") else 2)]
+    new=sorted((x for x in eligible if x[1]["checked"] is None),key=lambda x:x[0])
+    regular=sorted((x for x in eligible if x[1]["checked"] is not None and x[1]["status"]!="error"),key=lambda x:(x[1]["checked"],x[0]))
+    retry=sorted((x for x in eligible if x[1]["status"]=="error" and x[1]["checked"] is not None),key=lambda x:(x[1]["checked"],x[0]))[:RETRY_BATCH]
+    budget=MAX_BATCH if len(eligible)>30 else BATCH
+    selected=[]
+    # Interleave new and overdue established rows, reserving limited capacity for retries.
+    for pool in (retry,):
+        selected.extend(pool[:budget])
+    while len(selected)<budget and (regular or new):
+        for pool in (regular,new):
+            if pool and len(selected)<budget:selected.append(pool.pop(0))
+    return selected
+
+def freshness(data,stamp):
+    now=dt(stamp)
+    rows=data["rows"]
+    populated=[r for r in rows.values() if r["values"] and r["status"] in ("ok","error")]
+    stale=sum(now-dt(r["success"])>=timedelta(days=REFRESH_DAYS) for r in populated)
+    return dict(candidates=len(rows),populated=len(populated),fresh=len(populated)-stale,stale=stale,
+                cached_after_error=sum(r["status"]=="error" for r in populated),
+                never_checked=sum(r["checked"] is None and r["status"]!="metadata_missing" for r in rows.values()),
+                metadata_missing=sum(r["status"]=="metadata_missing" for r in rows.values()),
+                pending=sum(r["status"]!="metadata_missing" and due(r["checked"],stamp,REFRESH_DAYS if r["status"] in ("ok","empty") else 2) for r in rows.values()),
+                refresh_days=REFRESH_DAYS)
+
 def get_series(code):
     from source_registry import fetch
     from observation_contract import json_load
@@ -85,10 +115,9 @@ def advance(data,excluded,stamp,refresh,metadata_request=None,series_request=Non
             data["catalog_success"]=stamp;data["catalog_status"]="ok"
         except Exception:
             data["catalog_status"]="error"
-    queue=[(code,r) for code,r in rows.items() if r["status"]!="metadata_missing" and due(r["checked"],stamp,30 if r["status"] in ("ok","empty") else 2)]
-    queue.sort(key=lambda t:(t[1]["checked"] is not None,t[1]["checked"] or "",t[0]))
+    queue=refresh_queue(rows,stamp)
     request=series_request or get_series
-    for code,r in queue[:BATCH]:
+    for code,r in queue:
         r["checked"]=stamp
         try:
             vals,updated=values_from_payload(request(code),code,stamp)
