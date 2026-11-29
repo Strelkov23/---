@@ -1,3 +1,4 @@
+import {validateSeries,fetchSeries} from "./economic-series.mjs";
 import {CATALOG_PATH,validateCatalog,catalogRequests,searchCatalogs} from "./catalog-search.mjs";
 // Cloudflare Workers AI adapter. No client credentials, arbitrary model IDs,
 // external URL fetching, automatic retries, or request-content logging.
@@ -147,9 +148,29 @@ async function handleCatalog(request,env){
   return json(200,await searchCatalogs(query,env.CATALOG_CONTACT,{signal:request.signal}));
  }catch{return err(502,"catalog_unavailable");}
 }
+async function handleSeries(request,env){
+ if(request.headers.get("Origin")!==ORIGIN)return err(403,"forbidden");
+ if(env.ENABLE_CATALOG_SEARCH!=="1")return err(404,"not_found");
+ if(request.method==="OPTIONS")return new Response(null,{status:204,headers:headers({"Access-Control-Allow-Methods":"POST","Access-Control-Allow-Headers":"Content-Type"})});
+ if(request.method!=="POST")return err(405,"method_not_allowed");
+ if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("Content-Type")||""))return err(415,"unsupported_request");
+ let p;try{p=validateSeries(await boundedBody(request));}catch(e){return err(e?.message==="size"?413:400,"invalid_request");}
+ try{
+  dailyLimit(env.DAILY_CATALOG_LIMIT);
+  const ip=request.headers.get("CF-Connecting-IP");if(!ip||ip.length>64)return err(403,"forbidden");
+  if(!env.IP_LIMIT||!env.ADMISSION)return err(503,"catalog_unavailable");
+  if((await env.IP_LIMIT.limit({key:"catalog:"+ip}))?.success!==true)return err(429,"busy");
+  const stub=env.ADMISSION.get(env.ADMISSION.idFromName("economic-ai-admission-v1"));
+  const admission=await stub.fetch("https://admission.internal/admit-catalog",{method:"POST"});
+  if(admission.status===429)return err(429,"busy");
+  if(admission.status!==204||request.signal.aborted)return err(503,"catalog_unavailable");
+  return json(200,await fetchSeries(p,{signal:request.signal}));
+ }catch{return err(502,"catalog_unavailable");}
+}
 export async function handle(request,env){
  const url=new URL(request.url);
  if(url.pathname==="/healthz"&&request.method==="GET"&&!url.search)return json(200,{status:"alive"});
+ if(url.pathname==="/v1/economics/series"&&!url.search)return handleSeries(request,env);
  if(url.pathname===CATALOG_PATH&&!url.search)return handleCatalog(request,env);
  if(url.pathname!=="/v1/chat"||url.search)return err(404,"not_found");
  if(request.headers.get("Origin")!==ORIGIN)return err(403,"forbidden");
