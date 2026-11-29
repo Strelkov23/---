@@ -3189,3 +3189,31 @@ console.log("16 agent coordination checks passed");}
  A.equal(C.chatActionPlan(q,[],[],false,"web-gateway").kind,"gateway");
  console.log("Web answer routing and diverse relevant reading suggestions passed");
 }
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function cloudArchiveKnowledgeChecks(){
+  const url="https://cloud.example.org/v1/chat",q="Расскажи о бюджетной политике";
+  const knowledge=[{id:"knowledge-1",title:"Бюджетная политика",description:"Справочная карточка",limit:"Не подтверждает факт",href:"https://example.org/budget"}];
+  const transcript=[{mode:"general",state:"complete",question:"PRIVATE_HISTORY",answer:"PRIVATE_ANSWER"}];
+  const plan=C.serverKnowledgePlan(q,knowledge,[],false,true);
+  A.equal(plan.sources.length,1);A.ok(plan.messages[0].content.includes("только переданные справочные карточки"));
+  A.ok(C.utf8Size(JSON.stringify(plan.messages))<=6500);
+  let calls=0;
+  const fetcher=async(target,opts)=>{
+   calls++;A.equal(target,url);
+   const body=JSON.parse(opts.body);A.deepEqual(body.messages,plan.messages);
+   A.ok(!JSON.stringify(body).includes("PRIVATE_"));
+   return new Response(JSON.stringify({choices:[{message:{content:"Справка [knowledge-1]."},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}});
+  };
+  const options={knowledge,transcript,requireKnowledge:true,fetcher};
+  A.equal((await C.requestServerChat(url,q,{...options,approve:()=>false})).state,"cancelled");A.equal(calls,0);
+  A.equal((await C.requestServerChat(url,q,{...options,knowledge:[],approve:()=>true})).code,"no_evidence");A.equal(calls,0);
+  const answer=await C.requestServerChat(url,q,{...options,approve:p=>p.sources.length===1&&p.historyQuestions.length===0});
+  A.equal(answer.state,"complete");A.equal(answer.historyCount,0);A.equal(calls,1);
+  const bad=await C.requestServerChat(url,q,{...options,approve:()=>true,fetcher:async()=>new Response(JSON.stringify({choices:[{message:{content:"Нет ссылки."},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}})});
+  A.equal(bad.state,"notice");A.equal(bad.citationAudit.missing,true);
+  console.log("Cloud-compatible site knowledge strict synthesis and consent checks passed");
+ }
+ cloudArchiveKnowledgeChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
