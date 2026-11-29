@@ -600,7 +600,7 @@ function chatPerformanceNote(m){
    if(signal?.aborted)return {state:"cancelled"};
    const answer=raw?.choices?.[0]?.message?.content;
    if(typeof answer!=="string"||!answer.trim())return {state:"error",code:"invalid"};
-   const truncated=answer.trim().length>6000,formatMismatch=!chatFormatAudit(q,answer).passed;
+   const truncated=answer.trim().length>6000||raw.choices[0].finish_reason==="length",formatMismatch=!chatFormatAudit(q,answer).passed;
    return {state:truncated||formatMismatch?"notice":"complete",answer:answer.trim().slice(0,6000),truncated,formatMismatch};
   }catch{return signal?.aborted?{state:"cancelled"}:{state:"error",code:"unavailable"};}
  }
@@ -3593,7 +3593,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
   let expired=false;
   const timer=setTimeout(()=>{expired=true;ac.abort();},95000);
   try{
-   const r=await C.requestServerChat(endpoint,question,{signal:ac.signal,maxTokens:C.chatGenerationProfile(question,"fast").maxTokens});
+   const r=await C.requestServerChat(endpoint,question,{signal:ac.signal,maxTokens:Math.min(768,C.chatGenerationProfile(question,"fast").maxTokens)});
    if(!active()||r.state==="cancelled"){const message=expired?"Сервер не ответил вовремя. Повторите вопрос или переключитесь на локальный режим.":"Запрос остановлен.";finishChat(turn,{state:expired?"error":"cancelled",answer:message});status.textContent=message;}
    else if(r.state==="error"){const message=r.code==="busy"?"Сервер занят. Повторите вопрос позже.":"Серверный ИИ недоступен. Повторите вопрос или переключитесь на локальный режим.";finishChat(turn,{state:"error",answer:message});status.textContent=message;}
    else{finishChat(turn,{state:r.state,answer:r.answer,note:"Серверный ответ без передачи истории или файлов. Без независимой проверки фактов."+(r.truncated?" Ответ неполный.":"")+(r.formatMismatch?" Формат требует проверки.":"")});status.textContent="Готово";}
