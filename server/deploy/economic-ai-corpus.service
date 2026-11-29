@@ -1,0 +1,31 @@
+[Unit]
+Description=Economic AI reviewed staging corpus refresh
+After=network.target
+
+[Service]
+Type=oneshot
+User=economic-ai-corpus
+Group=economic-ai-corpus
+EnvironmentFile=/etc/economic-ai/corpus.env
+WorkingDirectory=/opt/economic-ai
+StateDirectory=economic-ai-corpus
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -E -s /opt/economic-ai/server/ragflow_refresh.py /etc/economic-ai/reviewed-corpus.json --state-dir /var/lib/economic-ai-corpus --confirm-reviewed-staging
+# Pending/review needed is a reported outcome, not a fully sampled candidate.
+SuccessExitStatus=2
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
+TasksMax=16
+MemoryMax=128M

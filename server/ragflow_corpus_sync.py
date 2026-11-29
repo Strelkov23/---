@@ -77,7 +77,7 @@ def prepare(manifest):
                 "\nText SHA-256: " + sha + "\n\n" + text).encode("utf-8")
         version = digest(body)
         result.append({"source_id": sid, "text_sha256": sha, "version_sha256": version,
-                       "name": "econ-" + sid + "-" + version + ".txt", "body": body})
+                       "name": "econ-" + sid + "-" + version + ".txt", "publication_date": day, "body": body})
     return sorted(result, key=lambda x: x["source_id"])
 
 
