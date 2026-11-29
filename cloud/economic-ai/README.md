@@ -7,9 +7,9 @@
 После проверки офлайн:
 
     cd cloud/economic-ai
-    node --test worker.test.mjs
+    node --test *.test.mjs
     npx wrangler@4 deploy --dry-run
 
 Команды требуют локальной установки Node.js и загрузки Wrangler при первом использовании. Для реального deploy нужен авторизованный владелец, подтверждение доступности модели/квот; команды не выполнены в этом пакете. При первоначальном deploy ENABLE_INFERENCE=0. Включение только после проверки, через конфигурацию ENABLE_INFERENCE=1 и согласованный DAILY_REQUEST_LIMIT. Настроить GitHub Actions public variable ECONOMIC_AI_SERVER_URL на фактический HTTPS /v1/chat только после успешной живой приёмки. Не подставлять вымышленный workers.dev URL. Для проверки использовать существующие server/acceptance_probe.py и critical_reasoning_probe.py. Если ответ модели без finish_reason и usage помечен length, проверить фактический контракт и адаптировать; не скрывать ошибку.
 
-Workers AI не запускает SearXNG, RAGFlow, Docling и Python gateway. Поиск/корпус требуют отдельной облачной адаптации; текущий Worker не проксирует URLs, не имеет /v1/knowledge/search и /v1/web/snapshot. Личные файлы и заметки не передавать. Никаких ключей в Git. Автоматический deploy и включение публичного режима не добавлены. Документация: https://developers.cloudflare.com/workers-ai/models/llama-3.3-70b-instruct-fp8-fast/ ; https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/ .
+Workers AI не запускает SearXNG, RAGFlow, Docling и Python gateway. Поиск/корпус требуют отдельной облачной адаптации; текущий Worker не проксирует URLs, не имеет /v1/knowledge/search и /v1/web/snapshot. Личные файлы и заметки не передавать. Никаких ключей в Git. Ручной workflow economic-ai-cloud-deploy.yml выполняет проверку и dry-run; по явному выбору deploy развёртывает шлюз с выключенными генерацией и каталогами. Для этого нужны secrets CLOUDFLARE_API_TOKEN и CLOUDFLARE_ACCOUNT_ID в окружении economic-ai-cloud. Публичный режим не включается автоматически. Документация: https://developers.cloudflare.com/workers-ai/models/llama-3.3-70b-instruct-fp8-fast/ ; https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/ .

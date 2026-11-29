@@ -31,6 +31,11 @@ jobs:
           # The artifact preflight imports Python modules and can create site/__pycache__.
           # Copy only top-level regular source files, never generated directories.
           find site -maxdepth 1 -type f -exec cp -t monitor/ -- {} +
+          if test -f site/data/public-research-knowledge.json; then
+            mkdir -p monitor/data
+            cp site/data/public-research-knowledge.json monitor/data/
+          fi
+          (cd monitor && python3 -m unittest test_search_verification.py)
           test -f monitor/build.py
           cd monitor
           python3 -m pip install openpyxl==3.1.5 pyarrow==20.0.0 xlrd==2.0.2 scipy==1.15.3
