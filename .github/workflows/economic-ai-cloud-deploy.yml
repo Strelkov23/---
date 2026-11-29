@@ -51,22 +51,33 @@ jobs:
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
-          npx --yes wrangler@4 deploy --var ENABLE_INFERENCE:"$ENABLE_INFERENCE" --var ENABLE_CATALOG_SEARCH:0 --var DAILY_REQUEST_LIMIT:10
-          endpoint='https://economic-review-ai.talekseevic46.workers.dev'
-          rollback() {
-            if [ "$ENABLE_INFERENCE" = 1 ]; then
-              npx --yes wrangler@4 deploy --var ENABLE_INFERENCE:0 --var ENABLE_CATALOG_SEARCH:0 --var DAILY_REQUEST_LIMIT:10
-            fi
-          }
           set -o pipefail
-          if ! (
-            set -e
-            curl --fail --silent --show-error --max-time 20 "$endpoint/healthz" | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="alive"' || exit 1
-            curl --fail --silent --show-error --max-time 20 -H 'Origin: https://strelkov23.github.io' "$endpoint/v1/status" | python3 -c 'import json,sys,os; d=json.load(sys.stdin); assert d["status"]=="alive" and d["inference"]==(os.environ["ENABLE_INFERENCE"]=="1")' || exit 1
-            if [ "$ENABLE_INFERENCE" = 1 ]; then
-              curl --fail --silent --show-error --max-time 65 -H 'Origin: https://strelkov23.github.io' -H 'Content-Type: application/json' --data '{"messages":[{"role":"user","content":"Что такое инфляция? Ответь одним предложением."}],"max_tokens":128,"temperature":0.1,"stream":false}' "$endpoint/v1/chat" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["choices"][0]["message"]["content"].strip(); print("Live inference responded")' || exit 1
+          endpoint='https://economic-review-ai.talekseevic46.workers.dev'
+          deploy_mode() {
+            # Explicit TOML string bindings instead of CLI value coercion.
+            sed -E "s/^ENABLE_INFERENCE = .*/ENABLE_INFERENCE = \"$1\"/; s/^DAILY_REQUEST_LIMIT = .*/DAILY_REQUEST_LIMIT = \"10\"/" wrangler.toml > wrangler.deploy.toml
+            npx --yes wrangler@4 deploy --config wrangler.deploy.toml
+          }
+          trap 'rm -f wrangler.deploy.toml' EXIT
+          deploy_mode "$ENABLE_INFERENCE"
+          verified=0
+          for attempt in $(seq 1 12); do
+            echo "Checking deployment propagation: $attempt/12"
+            if curl --fail --silent --show-error --max-time 10 -H 'Origin: https://strelkov23.github.io' "$endpoint/v1/status" | python3 -c 'import json,sys,os; d=json.load(sys.stdin); print(json.dumps(d)); assert d["status"]=="alive" and d["inference"]==(os.environ["ENABLE_INFERENCE"]=="1")'; then
+              verified=1
+              break
             fi
-          ); then
-            rollback
+            sleep 5
+          done
+          if [ "$verified" = 1 ] && [ "$ENABLE_INFERENCE" = 1 ]; then
+            if ! curl --fail-with-body --silent --show-error --max-time 65 -H 'Origin: https://strelkov23.github.io' -H 'Content-Type: application/json' --data '{"messages":[{"role":"user","content":"Что такое инфляция? Ответь одним предложением."}],"max_tokens":128,"temperature":0.1,"stream":false}' "$endpoint/v1/chat" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("choices"),d.get("error","invalid_response"); assert d["choices"][0]["message"]["content"].strip(); print("Live inference responded")'; then
+              verified=0
+            fi
+          fi
+          if [ "$verified" != 1 ]; then
+            if [ "$ENABLE_INFERENCE" = 1 ]; then
+              echo "Activation failed; restoring disabled configuration"
+              deploy_mode 0
+            fi
             exit 1
           fi

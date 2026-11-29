@@ -82,6 +82,8 @@ test("economic policy precedes untrusted application context",()=>{
 test("status reports configured capabilities without invoking model",async()=>{
  const e=env(),req=origin=>new Request("https://worker.example.org/v1/status",{headers:{Origin:origin}});
  assert.equal((await handle(req("https://example.org"),e)).status,403);
- assert.deepEqual(await (await handle(req(ORIGIN),e)).json(),{status:"alive",inference:true,catalog:false,series:false});
+ assert.deepEqual(await (await handle(req(ORIGIN),e)).json(),{status:"alive",inference:true,catalog:false,series:false,configuration:{enabled:true,ai:true,rateLimit:true,admission:true}});
  e.ENABLE_INFERENCE="0";assert.equal((await (await handle(req(ORIGIN),e)).json()).inference,false);assert.equal(e.calls.length,0);
 });
+
+test("status distinguishes missing bindings from disabled generation",async()=>{const e=env();delete e.AI;const r=await handle(new Request("https://worker.example.org/v1/status",{headers:{Origin:ORIGIN}}),e);const d=await r.json();assert.equal(d.inference,false);assert.equal(d.configuration.enabled,true);assert.equal(d.configuration.ai,false);});

@@ -172,7 +172,7 @@ export async function handle(request,env){
  if(url.pathname==="/healthz"&&request.method==="GET"&&!url.search)return json(200,{status:"alive"});
  if(url.pathname==="/v1/status"&&request.method==="GET"&&!url.search){
   if(request.headers.get("Origin")!==ORIGIN)return err(403,"forbidden");
-  return json(200,{status:"alive",inference:env.ENABLE_INFERENCE==="1"&&!!env.AI&&!!env.IP_LIMIT&&!!env.ADMISSION,catalog:env.ENABLE_CATALOG_SEARCH==="1"&&!!env.IP_LIMIT&&!!env.ADMISSION,series:env.ENABLE_CATALOG_SEARCH==="1"&&!!env.IP_LIMIT&&!!env.ADMISSION});
+  return json(200,{status:"alive",inference:env.ENABLE_INFERENCE==="1"&&!!env.AI&&!!env.IP_LIMIT&&!!env.ADMISSION,catalog:env.ENABLE_CATALOG_SEARCH==="1"&&!!env.IP_LIMIT&&!!env.ADMISSION,series:env.ENABLE_CATALOG_SEARCH==="1"&&!!env.IP_LIMIT&&!!env.ADMISSION,configuration:{enabled:env.ENABLE_INFERENCE==="1",ai:!!env.AI,rateLimit:!!env.IP_LIMIT,admission:!!env.ADMISSION}});
  }
  if(url.pathname==="/v1/economics/series"&&!url.search)return handleSeries(request,env);
  if(url.pathname===CATALOG_PATH&&!url.search)return handleCatalog(request,env);
