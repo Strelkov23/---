@@ -396,7 +396,7 @@ function chatModeRoute(question,history,follow){
  function localKnowledgeQuestion(question){
   const q=String(question??"").toLowerCase().replace(/ё/g,"е");
   if(explicitChatFormat(question)||/^(?:переведи|исправь текст|перепиши|сочини|напиши стих|расскажи анекдот)(?:\s|$|[,:.!?])/u.test(q))return false;
-  return /(?:^|[^\p{L}])(?:экономик\p{L}*|экономическ\p{L}*|ввп|врп|инфляц\p{L}*|безработиц\p{L}*|госплан\p{L}*|межотрасл\p{L}*|макроэконом\p{L}*|микроэконом\p{L}*|эконометр\p{L}*|инвестици\p{L}*|производительност\p{L}*|промышленност\p{L}*|импорт\p{L}*|экспорт\p{L}*|бюджет\p{L}*|денежн\p{L}*|центробанк\p{L}*|банк\p{L}*|статистик\p{L}*|аграрн\p{L}*|gdp|inflation|economics?|unemployment|investment)(?=$|[^\p{L}])/u.test(q);
+  return /(?:^|[^\p{L}])(?:экономик\p{L}*|экономическ\p{L}*|ввп|врп|инфляц\p{L}*|безработиц\p{L}*|госплан\p{L}*|межотрасл\p{L}*|макроэконом\p{L}*|микроэконом\p{L}*|эконометр\p{L}*|инвестици\p{L}*|производительност\p{L}*|промышленност\p{L}*|импорт\p{L}*|экспорт\p{L}*|бюджет\p{L}*|денежн\p{L}*|центробанк\p{L}*|банк\p{L}*|статистик\p{L}*|аграрн\p{L}*|gdp|inflation|economics?|unemployment|investments?|макроэконом\p{L}*|налог\p{L}*|дефлятор\p{L}*|леонтьев\p{L}*|логистик\p{L}*|импортозамещен\p{L}*|бедност\p{L}*|неравенств\p{L}*|занятост\p{L}*|кредит\p{L}*|торгов\p{L}*|финанс\p{L}*|monetary|fiscal|econometrics?|productivity|employment|inequality|leontief|manufacturing|agriculture|deflator|banking)(?=$|[^\p{L}])/u.test(q);
  }
  function localKnowledgeLookup(index,question,searcher){
   if(!localKnowledgeQuestion(question)||!searcher||typeof searcher.search!=="function"||typeof searcher.plan!=="function"||typeof searcher.words!=="function")return {query:"",hits:[]};
@@ -406,8 +406,12 @@ function chatModeRoute(question,history,follow){
   const hits=searcher.search(index,query,{expand:true}).slice(0,24).map(r=>{
    const title=" "+searcher.words(r.title).join(" ")+" ";
    const focusedTitle=groups.length===1&&[groups[0].original,...groups[0].alternatives].some(terms=>terms.length&&title.includes(" "+terms.join(" ")+" "));
-   return {...r,focusedTitle};
-  }).filter(r=>r.exactCode||r.exactTitle||r.matched>=2||r.focusedTitle);
+   const description=" "+searcher.words(r.description).join(" ")+" ";
+   // For metadata-only international records, require an explicit multiword
+   // concept in the description, never an isolated generic matching word.
+   const focusedMetadata=["external","paper","web"].includes(r.kind)&&groups.length===1&&[groups[0].original,...groups[0].alternatives].some(terms=>terms.length>=2&&description.includes(" "+terms.join(" ")+" "));
+   return {...r,focusedTitle,focusedMetadata};
+  }).filter(r=>r.exactCode||r.exactTitle||r.matched>=2||r.focusedTitle||r.focusedMetadata);
   return {query,hits};
  }
  function localKnowledgeCards(matches,abstracts=[],limit=4){
@@ -423,7 +427,7 @@ function chatModeRoute(question,history,follow){
    rows.push({id:"knowledge-"+(rows.length+1),title,description:(abstract?"Аннотация авторов: ":"Справочная запись: ")+description,href,limit:abstract?"Аннотация не заменяет проверку полного исследования.":"Метаданные: не подтверждают статистические числа или содержание полного текста."});
   }
   for(const a of abstracts)if(a?.license==="https://creativecommons.org/licenses/by/4.0/")push(a,true);
-  for(const r of matches)if(allowed.has(r?.kind)&&Number.isFinite(r.score)&&r.score>0&&(r.exactCode||r.exactTitle||r.matched>=2||r.focusedTitle===true))push(r);
+  for(const r of matches)if(allowed.has(r?.kind)&&Number.isFinite(r.score)&&r.score>0&&(r.exactCode||r.exactTitle||r.matched>=2||r.focusedTitle===true||r.focusedMetadata===true))push(r);
   return rows;
  }
  function generalChatPrompt(question,transcript,budget=9500,memory=null,knowledge=[]){
