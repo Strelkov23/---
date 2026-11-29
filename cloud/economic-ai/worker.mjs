@@ -1,3 +1,4 @@
+import {CATALOG_PATH,validateCatalog,catalogRequests,searchCatalogs} from "./catalog-search.mjs";
 // Cloudflare Workers AI adapter. No client credentials, arbitrary model IDs,
 // external URL fetching, automatic retries, or request-content logging.
 export const MODEL="@cf/meta/llama-3.3-70b-instruct-fp8-fast";
@@ -100,21 +101,46 @@ export function dailyLimit(raw){
 export class DailyAdmission {
  constructor(state,env){this.storage=state.storage;this.env=env;}
  async fetch(request){
-  if(request.method!=="POST"||new URL(request.url).pathname!=="/admit")return new Response(null,{status:404});
-  const day=new Date().toISOString().slice(0,10),limit=dailyLimit(this.env.DAILY_REQUEST_LIMIT);
+  const path=new URL(request.url).pathname;
+  if(request.method!=="POST"||!["/admit","/admit-catalog"].includes(path))return new Response(null,{status:404});
+  const catalog=path==="/admit-catalog",key=catalog?"catalog_daily":"daily";
+  const day=new Date().toISOString().slice(0,10),limit=dailyLimit(catalog?this.env.DAILY_CATALOG_LIMIT:this.env.DAILY_REQUEST_LIMIT);
   const allowed=await this.storage.transaction(async txn=>{
-   const old=await txn.get("daily");
+   const old=await txn.get(key);
    const used=old?.day===day?old.used:0;
    if(!Number.isInteger(used)||used<0)throw Error("counter");
    if(used>=limit)return false;
-   await txn.put("daily",{day,used:used+1});return true;
+   const now=Date.now();
+   if(catalog&&old?.day===day&&Number.isFinite(old.last)&&now-old.last<1500)return false;
+   await txn.put(key,{day,used:used+1,...(catalog?{last:now}:{})});return true;
   });
   return new Response(null,{status:allowed?204:429});
  }
 }
+async function handleCatalog(request,env){
+ if(request.headers.get("Origin")!==ORIGIN)return err(403,"forbidden");
+ if(env.ENABLE_CATALOG_SEARCH!=="1")return err(404,"not_found");
+ if(request.method==="OPTIONS")return new Response(null,{status:204,headers:headers({"Access-Control-Allow-Methods":"POST","Access-Control-Allow-Headers":"Content-Type"})});
+ if(request.method!=="POST")return err(405,"method_not_allowed");
+ if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get("Content-Type")||""))return err(415,"unsupported_request");
+ let query;
+ try{query=validateCatalog(await boundedBody(request));}catch(e){return err(e?.message==="size"?413:400,"invalid_request");}
+ try{
+  dailyLimit(env.DAILY_CATALOG_LIMIT);catalogRequests(query,env.CATALOG_CONTACT);
+  if(!env.IP_LIMIT||!env.ADMISSION)return err(503,"catalog_unavailable");
+  const ip=request.headers.get("CF-Connecting-IP");if(!ip||ip.length>64)return err(403,"forbidden");
+  const rate=await env.IP_LIMIT.limit({key:"catalog:"+ip});if(rate?.success!==true)return err(429,"busy");
+  const stub=env.ADMISSION.get(env.ADMISSION.idFromName("economic-ai-admission-v1"));
+  const admission=await stub.fetch("https://admission.internal/admit-catalog",{method:"POST"});
+  if(admission.status===429)return err(429,"busy");
+  if(admission.status!==204||request.signal.aborted)return err(503,"catalog_unavailable");
+  return json(200,await searchCatalogs(query,env.CATALOG_CONTACT,{signal:request.signal}));
+ }catch{return err(502,"catalog_unavailable");}
+}
 export async function handle(request,env){
  const url=new URL(request.url);
  if(url.pathname==="/healthz"&&request.method==="GET"&&!url.search)return json(200,{status:"alive"});
+ if(url.pathname===CATALOG_PATH&&!url.search)return handleCatalog(request,env);
  if(url.pathname!=="/v1/chat"||url.search)return err(404,"not_found");
  if(request.headers.get("Origin")!==ORIGIN)return err(403,"forbidden");
  if(request.method==="OPTIONS")return new Response(null,{status:204,headers:headers({"Access-Control-Allow-Methods":"POST","Access-Control-Allow-Headers":"Content-Type"})});

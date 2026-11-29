@@ -1,0 +1,74 @@
+// Public metadata catalogs only; no arbitrary URLs or model invocations.
+const enc=new TextEncoder(),MAX_RESPONSE=262144;
+export const CATALOG_PATH="/v1/catalog/search";
+export function validateCatalog(payload){
+ if(!payload||typeof payload!=="object"||Array.isArray(payload)||Object.keys(payload).sort().join(",")!=="confirm_public_search,query"||payload.confirm_public_search!==true||typeof payload.query!=="string")throw Error("query");
+ const q=payload.query.trim();
+ if(!q||q.length>240||enc.encode(q).length>1024||/[\p{Cc}\p{Cs}]/u.test(q))throw Error("query");
+ return q;
+}
+export function catalogRequests(query,contact){
+ const q=validateCatalog({query,confirm_public_search:true});
+ if(typeof contact!=="string"||contact.length>160||!/^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}$/.test(contact))throw Error("contact");
+ const lang=/\p{Script=Cyrillic}/u.test(q)?"ru":"en";
+ const wiki=new URL("https://"+lang+".wikipedia.org/w/api.php");
+ wiki.search=new URLSearchParams({action:"query",list:"search",srsearch:q,srnamespace:"0",srlimit:"6",srprop:"snippet",format:"json",formatversion:"2"}).toString();
+ const crossref=new URL("https://api.crossref.org/works");
+ crossref.search=new URLSearchParams({"query.bibliographic":q,rows:"6",select:"DOI,title,container-title,published,type",mailto:contact}).toString();
+ return [{provider:"wikipedia",url:wiki.href,lang},{provider:"crossref",url:crossref.href}];
+}
+const clean=(value,n)=>typeof value==="string"?value.replace(/<[^>]{0,500}>/g," ").replace(/[\p{Cc}\p{Cs}]/gu," ").replace(/\s+/gu," ").trim().slice(0,n):"";
+export function catalogRows(provider,data,lang){
+ const rows=[],seen=new Set();
+ if(provider==="wikipedia"){
+  if(!["ru","en"].includes(lang)||!Array.isArray(data?.query?.search)||data.query.search.length>6)throw Error("provider");
+  for(const item of data.query.search){
+   const title=clean(item?.title,240),id=item?.pageid;
+   if(!title||!Number.isSafeInteger(id)||id<1||seen.has(id))continue;
+   seen.add(id);
+   rows.push({provider,title,url:"https://"+lang+".wikipedia.org/wiki/Special:Redirect/page/"+id,description:clean(item.snippet,500)||"Справочная статья; текст не получен.",limit:"Поисковый фрагмент Wikipedia; полный текст и достоверность не проверены."});
+  }
+ }else if(provider==="crossref"){
+  if(data?.status!=="ok"||!Array.isArray(data?.message?.items)||data.message.items.length>6)throw Error("provider");
+  for(const item of data.message.items){
+   const doi=typeof item?.DOI==="string"?item.DOI.trim().toLowerCase():"",title=clean(item?.title?.[0],240);
+   if(!title||!/^10\.\d{4,9}\/[a-z0-9._;()/:+-]{1,200}$/i.test(doi)||seen.has(doi))continue;
+   seen.add(doi);
+   const journal=clean(item["container-title"]?.[0],160),year=item.published?.["date-parts"]?.[0]?.[0];
+   rows.push({provider,title,url:"https://doi.org/"+doi,description:[journal,Number.isInteger(year)&&year>=1500&&year<=2200?String(year):"",clean(item.type,60)].filter(Boolean).join(" · ")||"Библиографическая запись.",limit:"Метаданные Crossref; аннотация и полный текст не получены."});
+  }
+ }else throw Error("provider");
+ return rows;
+}
+async function boundedJSON(response){
+ if(!response.ok||!/^application\/json(?:\s*;|$)/i.test(response.headers.get("content-type")||""))throw Error("provider");
+ const len=response.headers.get("content-length");if(len!==null&&(!/^\d{1,8}$/.test(len)||Number(len)>MAX_RESPONSE))throw Error("size");
+ if(!response.body)throw Error("body");
+ const reader=response.body.getReader(),decoder=new TextDecoder("utf-8",{fatal:true});let size=0,text="";
+ try{
+  for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>MAX_RESPONSE)throw Error("size");text+=decoder.decode(value,{stream:true});}
+  return JSON.parse(text+decoder.decode());
+ }catch(e){try{await reader.cancel();}catch{}throw e;}finally{reader.releaseLock();}
+}
+export async function searchCatalogs(query,contact,{fetcher=globalThis.fetch,signal}={}){
+ const run=async spec=>{
+  const ac=new AbortController(),abort=()=>ac.abort(),timer=setTimeout(abort,8000);
+  signal?.addEventListener("abort",abort,{once:true});
+  try{
+   if(signal?.aborted)throw Error("cancelled");
+   const response=await fetcher(spec.url,{method:"GET",redirect:"manual",signal:ac.signal,headers:{Accept:"application/json","User-Agent":"EconomicReviewCatalog/1.0 ("+contact+")","Api-User-Agent":"EconomicReviewCatalog/1.0 ("+contact+")"}});
+   if(ac.signal.aborted)throw Error("cancelled");
+   if(response.status===429||response.status===503)return {provider:spec.provider,state:"busy",rows:[]};
+   const data=await boundedJSON(response);
+   if(ac.signal.aborted)throw Error("cancelled");
+   const rows=catalogRows(spec.provider,data,spec.lang);
+   return {provider:spec.provider,state:rows.length?"ok":"empty",rows};
+  }catch{return {provider:spec.provider,state:"unavailable",rows:[]};}
+  finally{clearTimeout(timer);signal?.removeEventListener("abort",abort);}
+ };
+ const parts=await Promise.all(catalogRequests(query,contact).map(run));
+ if(signal?.aborted)throw Error("cancelled");
+ const sources=[];
+ for(let i=0;i<6;i++)for(const p of parts)if(p.rows[i])sources.push({...p.rows[i],id:"catalog-"+(sources.length+1)});
+ return {scope:"public_catalog_metadata",sources,coverage:parts.map(p=>({provider:p.provider,state:p.state,count:p.rows.length}))};
+}

@@ -5,6 +5,9 @@ workers_dev = true
 [vars]
 ENABLE_INFERENCE = "0"
 DAILY_REQUEST_LIMIT = "20"
+ENABLE_CATALOG_SEARCH = "0"
+DAILY_CATALOG_LIMIT = "40"
+# CATALOG_CONTACT: set a real operator email as a Worker secret before enabling.
 [ai]
 binding = "AI"
 [[ratelimits]]
