@@ -1,0 +1,49 @@
+name: Economic AI cloud deployment
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Deploy disabled-by-default Worker after validation
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: economic-ai-cloud-deploy
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: cloud/economic-ai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test *.test.mjs
+      - run: npx --yes wrangler@4 deploy --dry-run
+  deploy:
+    if: inputs.deploy && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: economic-ai-cloud
+    defaults:
+      run:
+        working-directory: cloud/economic-ai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Deploy disabled Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          npx --yes wrangler@4 deploy --var ENABLE_INFERENCE:0 --var ENABLE_CATALOG_SEARCH:0
