@@ -1,0 +1,2 @@
+# Optional administrator-only conversion environment. Review transitive dependencies and model licenses before deployment.
+docling==2.154.0
