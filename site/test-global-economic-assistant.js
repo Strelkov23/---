@@ -3148,3 +3148,28 @@ console.log("16 agent coordination checks passed");}
  }
  serverRelevantHistoryChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const q="Инфляция",rows=[
+  {id:"hit-1",title:"Инфляция и цены",description:"Инфляция",href:"https://alpha.org/a"},
+  {id:"hit-2",title:"Инфляция",description:"Цены",href:"https://alpha.org/b"},
+  {id:"hit-3",title:"Инфляция",description:"Данные",href:"https://beta.org/a"},
+  {id:"hit-4",title:"Показатели",description:"Инфляция",href:"https://gamma.org/a"},
+  {id:"hit-5",title:"Погода",description:"Облака",href:"https://delta.org/a"}
+ ];
+ const plan=C.suggestWebReading(q,rows);
+ A.deepEqual(plan.pages.map(p=>p.id),["hit-1","hit-3","hit-4"]);
+ A.deepEqual(plan,C.webReadingPlan(q,rows,["hit-1","hit-3","hit-4"]));
+ A.equal(C.suggestWebReading("Космос",rows),null);
+ A.equal(C.suggestWebReading(q,[]),null);
+ A.equal(C.suggestWebReading(q,[{...rows[0],href:"http://alpha.org/a"}]),null);
+ A.equal(C.suggestWebReading(q,[rows[0],{...rows[1],id:rows[0].id}]),null);
+ A.throws(()=>C.suggestWebReading(q,Array(25).fill(rows[0])));
+ A.equal(C.chatActionPlan(q,[],[],false,"web-answer").kind,"web-answer");
+ A.equal(C.chatActionPlan(q,[],[],false,"web-answer").requiresApproval,true);
+ A.equal(C.chatActionPlan("x\ny",[],[],false,"web-answer").kind,"clarify");
+ A.equal(C.chatActionPlan("x".repeat(241),[],[],false,"web-answer").kind,"clarify");
+ A.equal(C.chatActionPlan(q,[],[],false,"web-gateway").kind,"gateway");
+ console.log("Web answer routing and diverse relevant reading suggestions passed");
+}
