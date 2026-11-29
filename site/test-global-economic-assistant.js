@@ -2830,3 +2830,30 @@ console.log("16 agent coordination checks passed");}
  A.equal(r.hits.length,1);A.equal(r.hits[0].focusedMetadata,true);
  A.equal(C.localKnowledgeCards(r.hits).length,1);
  console.log("Bilingual assistant metadata retrieval checks passed");}
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function serverPlanningChecks(){
+  const url="https://ai.example.org/v1/chat",q="Сравнить экономический рост и инфляцию",steps=[{mode:"general",title:"Объяснение",query:"Что такое экономический рост?"},{mode:"web",title:"Источники",query:"Инфляция и экономический рост"}];
+  let calls=0;
+  const fetcher=async(target,options)=>{
+   calls++;A.equal(target,url);A.equal(options.credentials,"omit");A.equal(options.redirect,"error");
+   const body=JSON.parse(options.body);A.equal(body.messages.length,2);A.deepEqual(JSON.parse(body.messages[1].content),{question:q});
+   A.equal(body.max_tokens,620);A.equal(body.stream,false);
+   return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(steps)},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}});
+  };
+  A.equal((await C.requestServerPlanning(url,q,"task",{fetcher,approve:()=>false})).state,"cancelled");A.equal(calls,0);
+  const r=await C.requestServerPlanning(url,q,"task",{fetcher,approve:p=>p.question===q});
+  A.equal(r.state,"draft");A.deepEqual(r.steps,steps);A.equal(calls,1);
+  const ac=new AbortController();ac.abort();
+  A.equal((await C.requestServerPlanning(url,q,"task",{fetcher,signal:ac.signal,approve:()=>true})).state,"cancelled");A.equal(calls,1);
+  const reply=raw=>async()=>new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(raw)},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}});
+  const archiveQ="Покажи производительность труда в 2025 году относительно 2019 года и структуру энергетики России в 2025 году относительно 2019 года";
+  const valid=["Покажи производительность труда в 2025 году относительно 2019 года","Покажи структуру энергетики России в 2025 году относительно 2019 года"];
+  A.equal((await C.requestServerPlanning(url,archiveQ,"archive",{fetcher:reply(valid),approve:()=>true})).state,"draft");
+  A.equal((await C.requestServerPlanning(url,archiveQ,"archive",{fetcher:reply([valid[0],valid[1].replace("2025","2026")]),approve:()=>true})).state,"invalid");
+  A.equal((await C.requestServerPlanning(url,q,"task",{fetcher:reply([{mode:"execute",title:"x",query:"x"},steps[1]]),approve:()=>true})).state,"invalid");
+  console.log("Server planning consent and validation checks passed");
+ }
+ serverPlanningChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
