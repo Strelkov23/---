@@ -3110,3 +3110,41 @@ console.log("16 agent coordination checks passed");}
  }
  deterministicRoutingChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function serverRelevantHistoryChecks(){
+  const url="https://ai.example.org/v1/chat",q="Расскажи подробнее про инфляцию";
+  const turn=(question,answer,more={})=>({mode:"general",state:"complete",question,answer,...more});
+  const older=turn("Инфляция в России","Старое объяснение");
+  const history=[older,turn("Инфляция в России","PRIVATE",{private:true}),
+   turn("Инфляция","ARCHIVE",{mode:"archive"}),turn("Инфляция","FAILED",{state:"error"}),
+   turn("Не по теме","Инфляция в ответе"),turn("Транспорт","A"),turn("Погода","B"),turn("Литература","C")];
+  const normal=C.serverKnowledgePlan(q,[],history);
+  A.deepEqual(normal.historyQuestions,["Транспорт","Погода","Литература"]);
+  const plan=C.serverKnowledgePlan(q,[],history,true);
+  A.deepEqual(plan.historyQuestions,["Инфляция в России","Погода","Литература"]);
+  A.ok(!JSON.stringify(plan).includes("PRIVATE"));
+  A.ok(!JSON.stringify(plan).includes("ARCHIVE"));
+  A.ok(!JSON.stringify(plan).includes("FAILED"));
+  A.ok(!JSON.stringify(plan).includes("Инфляция в ответе"));
+  A.deepEqual(C.serverKnowledgePlan("Продолжи подробнее",[],history,true).historyQuestions,normal.historyQuestions);
+  const long=[...history,turn("Очень длинный ответ","я".repeat(6000))];
+  const bounded=C.serverKnowledgePlan(q,[],long,true);
+  A.ok(bounded.historyQuestions.includes(older.question));
+  A.ok(!bounded.historyQuestions.includes("Очень длинный ответ"));
+  A.ok(C.utf8Size(JSON.stringify(bounded.messages))<=6500);
+  A.deepEqual(C.serverKnowledgePlan(q,[],[],true).historyQuestions,[]);
+  let calls=0;
+  const fetcher=async(target,opts)=>{
+   calls++;A.equal(target,url);A.deepEqual(JSON.parse(opts.body).messages,plan.messages);
+   return new Response(JSON.stringify({choices:[{message:{content:"Ответ"},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}});
+  };
+  const options={transcript:history,relevant:true,fetcher};
+  A.equal((await C.requestServerChat(url,q,{...options,approve:()=>false})).state,"cancelled");A.equal(calls,0);
+  const result=await C.requestServerChat(url,q,{...options,approve:p=>{A.deepEqual(p.historyQuestions,plan.historyQuestions);return true;}});
+  A.equal(result.historyCount,3);A.equal(result.state,"complete");A.equal(calls,1);
+  console.log("Opt-in server relevant memory and private history exclusions passed");
+ }
+ serverRelevantHistoryChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
