@@ -2620,6 +2620,13 @@ async function runOnlineAgentTeam(question,rows,coverage,generate,active=()=>tru
   reports.push({role:job.role,total:job.total,used:job.selected.length,status:check.passed?"accepted":"rejected",answer:check.passed?draft:null,flags:check.flags});
  }
  if(!active())return {state:"cancelled",reports,answer:null};
+ // A single fully covered role has no other role to reconcile. Reuse its
+ // checked answer only if every supplied card is cited and providers succeeded.
+ const nonempty=reports.filter(r=>r.total>0);
+ if(nonempty.length===1&&nonempty[0].status==="accepted"&&nonempty[0].used===nonempty[0].total&&Array.isArray(coverage)&&coverage.every(c=>c?.status==="ok")){
+  const report=nonempty[0],refs=new Set([...report.answer.matchAll(/\[([a-z][a-z0-9_-]{0,40})\]/gi)].map(m=>m[1]));
+  if(rows.every(r=>refs.has(r.id)))return {state:"accepted",reports,answer:report.answer,flags:report.flags,selected:rows.map(r=>r.id),rolesUsed:[report.role],partial:false,synthesisSkipped:true};
+ }
  const context=onlineTeamSynthesis(question,rows,coverage,reports,budget);
  if(!context.notes.length)return {state:reports.some(r=>r.status==="accepted")?"budget_exceeded":"no_accepted_drafts",reports,answer:null};
  onProgress("synthesis");
@@ -2709,27 +2716,36 @@ async function runUnifiedResearch(plan,basket,runtime){
  let archive=null,onlineRows=[],coverage=[];
  const cancelled=()=>({state:"cancelled",stages});
  if(!active()||runtime.signal?.aborted)return cancelled();
+ // Validate both runtimes before starting either approved operation.
+ if(canonical.archiveQuery!==null&&typeof runtime.archiveSearch!=="function")throw Error("Archive runtime missing");
+ if(canonical.online&&(typeof runtime.fetcher!=="function"||!journalStamp(runtime.stamp)))throw Error("Online runtime missing");
+ const live=()=>active()&&!runtime.signal?.aborted;
+ const jobs=[];
  if(canonical.archiveQuery!==null){
-  if(typeof runtime.archiveSearch!=="function")throw Error("Archive runtime missing");
   progress("archive");
-  try{
-   const a=await runtime.archiveSearch(canonical.archiveQuery);
-   hybridEvidence(a,[]);
-   if(a.table)throw Error("Unsupported archive table");
-   archive=a;stages.push({stage:"archive",status:a.failed?"partial":a.found.length?"ok":"empty",count:a.found.length});
-  }catch{stages.push({stage:"archive",status:"unavailable",count:0});}
+  jobs.push((async()=>{
+   try{
+    const a=await runtime.archiveSearch(canonical.archiveQuery);
+    hybridEvidence(a,[]);
+    if(a.table)throw Error("Unsupported archive table");
+    archive=a;return {stage:"archive",status:a.failed?"partial":a.found.length?"ok":"empty",count:a.found.length};
+   }catch{return {stage:"archive",status:"unavailable",count:0};}
+  })());
  }
- if(!active()||runtime.signal?.aborted)return cancelled();
- if(canonical.online){
-  if(typeof runtime.fetcher!=="function"||!journalStamp(runtime.stamp))throw Error("Online runtime missing");
+ if(canonical.online&&live()){
   progress("online");
-  try{
-   const result=await runAutomaticOnlineResearch(canonical.online.query,canonical.online.english,runtime.fetcher,runtime.signal,runtime.stamp,active);
-   onlineRows=result.rows;coverage=result.coverage;
-   stages.push({stage:"online",status:result.cancelled||coverage.some(c=>c.status!=="ok")?"partial":onlineRows.length?"ok":"empty",count:onlineRows.length});
-  }catch{stages.push({stage:"online",status:"unavailable",count:0});}
+  jobs.push((async()=>{
+   try{
+    const result=await runAutomaticOnlineResearch(canonical.online.query,canonical.online.english,runtime.fetcher,runtime.signal,runtime.stamp,live);
+    onlineRows=result.rows;coverage=result.coverage;
+    return {stage:"online",status:result.cancelled||coverage.some(c=>c.status!=="ok")?"partial":onlineRows.length?"ok":"empty",count:onlineRows.length};
+   }catch{return {stage:"online",status:"unavailable",count:0};}
+  })());
  }
- if(!active()||runtime.signal?.aborted)return cancelled();
+ // The independent retrievals may finish in either order. Promise.all keeps
+ // the approved stage order and prevents synthesis on incomplete retrieval.
+ stages.push(...await Promise.all(jobs));
+ if(!live())return cancelled();
  if(canonical.local){const count=Object.values(local).reduce((n,r)=>n+r.length,0);stages.push({stage:"local",status:count?"ok":"empty",count});}
  progress("synthesis");
  const r=await runMultimodalResearch(canonical.question,local,onlineRows,coverage,archive?async()=>archive:null,runtime.generate,()=>active()&&!runtime.signal?.aborted,runtime.budget??9500,canonical.archiveQuery);
@@ -4578,6 +4594,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     if(!active())return;teamOutput.replaceChildren();
     add(teamOutput,"strong","Результат координации: "+statuses[result.state]+(result.partial?" (частично)":""));
     if(result.answer)add(teamOutput,"p",result.answer);else add(teamOutput,"p","Итог не опубликован как ответ: недостаточно материалов или черновик не прошёл проверку.");
+    if(result.synthesisSkipped)add(teamOutput,"small","Доступен один тип материалов; результат этой роли проверен по всем переданным карточкам. Межролевой синтез не требовался.");
     for(const r of result.reports){const detail=add(teamOutput,"details","");add(detail,"summary",labels[r.role]+" · "+statuses[r.status]+" · "+r.used+" из "+r.total);if(r.answer)add(detail,"p",r.answer);if(r.flags?.length)add(detail,"small",r.flags.join(", "));}
     add(teamOutput,"small","Роли используют одну модель. Проверка ссылок, чисел и единиц не доказывает фактическую достоверность. Полные тексты не проверены.");
    }catch{if(active())teamOutput.textContent="Координация недоступна."}

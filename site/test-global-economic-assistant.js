@@ -3004,3 +3004,45 @@ console.log("16 agent coordination checks passed");}
  }
  compactServerContextChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function optimizedAgentExecutionChecks(){
+  const row={id:"wiki-ru-1",title:"Planning",description:"Planning",kind:"Reference",limit:"Limited"};
+  let calls=[];
+  const one=await C.runOnlineAgentTeam("planning",[row],[],async(m,role)=>{calls.push(role);return "Planning [wiki-ru-1]";});
+  A.equal(one.state,"accepted");A.equal(one.synthesisSkipped,true);A.deepEqual(calls,["reference"]);
+  calls=[];
+  const second={...row,id:"wiki-ru-2"};
+  const partial=await C.runOnlineAgentTeam("planning",[row,second],[],async(m,role)=>{calls.push(role);return "Planning [wiki-ru-1]";});
+  A.equal(partial.state,"accepted");A.equal(partial.synthesisSkipped,undefined);A.deepEqual(calls,["reference","synthesis"]);
+  calls=[];
+  const failed=await C.runOnlineAgentTeam("planning",[row],[{source:"test",status:"unavailable"}],async(m,role)=>{calls.push(role);return "Planning [wiki-ru-1]";});
+  A.equal(failed.synthesisSkipped,undefined);A.deepEqual(calls,["reference","synthesis"]);
+  const plan=C.unifiedResearchPlan("PRIVATE_QUESTION",{archive:true,archiveQuery:"мрб: 9",web:true,webQuery:"planning"});
+  const stamp="2026-11-28T10:00:00.000Z";
+  const archive={fingerprint:"a".repeat(64),found:[],failed:0};
+  let resolveArchive,webStarted=false,archiveStarted=false,synthesized=false;
+  const gate=new Promise(resolve=>{resolveArchive=resolve;});
+  const run=C.runUnifiedResearch(plan,{},{
+   stamp,archiveSearch:async q=>{A.equal(q,"мрб: 9");archiveStarted=true;await gate;return archive;},
+   fetcher:async url=>{A.ok(!url.includes("PRIVATE_QUESTION"));webStarted=true;return {ok:false,status:503,text:async()=>""};},
+   generate:async()=>{synthesized=true;throw Error("no evidence");}
+  });
+  A.equal(archiveStarted,true);
+  // Archive is still blocked; the independently approved online stage starts.
+  for(let i=0;i<20&&!webStarted;i++)await Promise.resolve();
+  A.equal(webStarted,true);A.equal(synthesized,false);
+  resolveArchive();
+  const result=await run;
+  A.deepEqual(result.stages.map(s=>s.stage),["archive","online"]);A.equal(synthesized,false);
+  let started=false;
+  await A.rejects(()=>C.runUnifiedResearch(plan,{}, {archiveSearch:async()=>{started=true;return archive;},generate:async()=>""}));
+  A.equal(started,false);
+  const ac=new AbortController();
+  const cancelled=await C.runUnifiedResearch(plan,{}, {stamp,signal:ac.signal,archiveSearch:async()=>{ac.abort();return archive;},fetcher:async()=>{throw Error("must not fetch");},generate:async()=>{throw Error("must not generate");}});
+  A.equal(cancelled.state,"cancelled");
+  console.log("Optimized agent execution and concurrent retrieval checks passed");
+ }
+ optimizedAgentExecutionChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
