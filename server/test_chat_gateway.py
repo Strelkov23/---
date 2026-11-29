@@ -16,7 +16,24 @@ class ValidationTests(unittest.TestCase):
         actual = g.validate(request_body())
         self.assertEqual(actual["model"], g.MODEL)
         self.assertFalse(actual["stream"])
-        self.assertEqual(actual["options"]["num_ctx"], 4096)
+        self.assertEqual(actual["options"]["num_ctx"], g.CONTEXT_TOKENS)
+        self.assertEqual(actual["keep_alive"], f"{g.KEEP_ALIVE_SECONDS}s")
+
+    def test_resource_profiles_are_admin_controlled(self):
+        with patch.object(g, "MAX_OUTPUT_TOKENS", 256), patch.object(g, "CONTEXT_TOKENS", 8192), patch.object(g, "KEEP_ALIVE_SECONDS", 600):
+            actual = g.validate({**request_body(), "max_tokens": 768})
+            self.assertEqual(actual["options"]["num_predict"], 256)
+            self.assertEqual(actual["options"]["num_ctx"], 8192)
+            self.assertEqual(actual["keep_alive"], "600s")
+        for extra in ({"keep_alive": "1h"}, {"options": {"num_ctx": 32768}}):
+            with self.assertRaises(ValueError):
+                g.validate({**request_body(), **extra})
+
+    def test_profile_byte_budget(self):
+        with patch.object(g, "PROMPT_BYTE_BUDGET", 100):
+            self.assertEqual(g.validate(request_body("я"*50))["messages"][0]["content"], "я"*50)
+            with self.assertRaises(ValueError):
+                g.validate(request_body("я"*51))
 
     def test_invalid_requests(self):
         for body in (None, {}, {"messages": []}, {"messages": [{}]},
