@@ -72,6 +72,17 @@ def server_search_meta(raw):
     return '<meta name="economic-ai-search-server" content="' + escape("https://" + host + m.group(2), quote=True) + '">'
 
 
+def verification_meta(yandex="", google=""):
+    tags = []
+    for name, value in (("yandex-verification", yandex), ("google-site-verification", google)):
+        value = value.strip()
+        if not value:
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,256}", value):
+            raise ValueError("Invalid search verification token")
+        tags.append('<meta name="' + name + '" content="' + escape(value, quote=True) + '">')
+    return "".join(tags)
+
 def metadata(name, title, body):
     url = canonical(name)
     desc = description(name, title, body)
