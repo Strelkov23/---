@@ -4060,6 +4060,16 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const table=add(seriesOutput,"table",""),header=add(table,"tr","");add(header,"th","Год");add(header,"th","Значение");
    for(const row of r.rows){const tr=add(table,"tr","");add(tr,"td",String(row.year));add(tr,"td",row.value===null?"Нет данных":String(row.value));}
    const valid=r.rows.filter(row=>row.value!==null);
+   const method={gdp:"Номинальный ВВП в текущих долларах: изменение зависит от цен и валютного курса, не равно реальному росту.",growth:"Темп роста реального ВВП за год; разница темпов измеряется в процентных пунктах.",inflation:"Годовое изменение индекса потребительских цен; разница темпов не равна накопленной инфляции.",population:"Численность населения; возможны пересмотры оценок.",unemployment:"Модельная оценка МОТ, доля рабочей силы; может отличаться от национальной статистики.",investment:"Валовое накопление капитала в процентах ВВП, включая изменение запасов; не только основной капитал."}[plan.body.indicator];
+   add(seriesOutput,"p",method);
+   const first=r.rows[0],last=r.rows.at(-1),rate=["growth","inflation","unemployment","investment"].includes(plan.body.indicator);
+   const fmt=n=>new Intl.NumberFormat("ru-RU",{maximumSignificantDigits:7}).format(n);
+   if(first.year!==last.year&&first.value!==null&&last.value!==null){
+    const delta=last.value-first.value;
+    if(Number.isFinite(delta))add(seriesOutput,"p","Изменение за "+first.year+"–"+last.year+": "+fmt(delta)+(rate?" п. п.":plan.body.indicator==="gdp"?" долл. США":" чел."));
+    if(!rate&&first.value>0&&last.value>=0&&Number.isFinite(100*delta/first.value))add(seriesOutput,"p","Относительное изменение: "+fmt(100*delta/first.value)+" %.");
+   }else if(first.year!==last.year)add(seriesOutput,"p","Изменение за выбранный период не рассчитано: отсутствует начальное или конечное значение.");
+
    if(valid.length){
     const chart=add(seriesOutput,"div","");chart.style.maxWidth="100%";chart.style.overflowX="auto";
     const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg");svg.setAttribute("viewBox","0 0 640 240");svg.setAttribute("role","img");svg.setAttribute("aria-label","Динамика показателя по годам");svg.style.width="100%";chart.append(svg);
