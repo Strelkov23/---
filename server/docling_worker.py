@@ -80,8 +80,11 @@ def package_document(document, kind):
     length = sum(utf16_length(section["text"]) for section in sections) + 2 * (len(sections) - 1)
     if length > MAX_TEXT or not any(section["text"] for section in sections):
         raise ValueError("Empty or oversized extracted text")
+    count = len(document.tables)
+    if count > 10000:
+        raise ValueError("Table count limit")
     return {"schema": SCHEMA, "format": kind, "sections": sections,
-            "table_count": len(document.tables), "ocr": False}
+            "table_count": count, "ocr": False}
 
 
 def convert_bytes(data, kind, artifacts):
