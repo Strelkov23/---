@@ -1,0 +1,20 @@
+name: Economic AI cloud gateway checks
+on:
+  pull_request:
+    paths:
+      - 'cloud/economic-ai/**'
+      - '.github/workflows/economic-ai-cloud-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cloud-gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check cloud/economic-ai/worker.mjs
+      - run: node --test cloud/economic-ai/worker.test.mjs

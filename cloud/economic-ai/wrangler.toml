@@ -1,0 +1,21 @@
+name = "economic-review-ai"
+main = "worker.mjs"
+compatibility_date = "2026-11-29"
+workers_dev = true
+[vars]
+ENABLE_INFERENCE = "0"
+DAILY_REQUEST_LIMIT = "20"
+[ai]
+binding = "AI"
+[[ratelimits]]
+name = "IP_LIMIT"
+namespace_id = "52001"
+simple = { limit = 3, period = 60 }
+[[durable_objects.bindings]]
+name = "ADMISSION"
+class_name = "DailyAdmission"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DailyAdmission"]
+[observability]
+enabled = false
