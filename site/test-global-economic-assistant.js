@@ -2792,3 +2792,30 @@ console.log("16 agent coordination checks passed");}
  }
  publicServerResearchChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ async function gatewaySynthesisChecks(){
+  const q="Инфляция",sources=[
+   {id:"hit-1",title:"Индекс цен",description:"Индекс цен и инфляция",href:"https://example.org/a",limit:"Фрагмент выдачи"},
+   {id:"hit-2",title:"Цены",description:"Динамика цен",href:"https://example.net/b",limit:"Фрагмент выдачи"},
+   {id:"hit-3",title:"Приватный файл",description:"PRIVATE",href:"file:///secret",limit:"Файл"}
+  ];
+  const context=C.gatewaySynthesisContext(q,sources);
+  A.equal(context.rows.length,2);A.equal(context.omitted,1);
+  A.ok(!JSON.stringify(context.messages).includes("PRIVATE"));
+  A.deepEqual(C.publicServerResearchPayload(context.messages,q,"gateway").titles,["Индекс цен","Цены"]);
+  const result={mode:"research",state:"search",answer:"Список ссылок",note:"Поиск.",sources:sources.slice(0,2)};
+  const good=await C.synthesizeGatewayResults(result,q,async()=>JSON.stringify([{type:"web_extract",text:"Индекс цен и инфляция",refs:["hit-1"]},{type:"limitation",text:"Требуется чтение страниц.",refs:[]}]));
+  A.equal(good.state,"search");A.ok(good.answer.includes("[hit-1]"));A.deepEqual(good.sources,result.sources);
+  A.ok(good.note.includes("не проверка фактов"));
+  const bad=await C.synthesizeGatewayResults(result,q,async()=>JSON.stringify([{type:"web_extract",text:"Индекс составляет 999 процентов",refs:["fake"]}]));
+  A.equal(bad.answer,result.answer);A.deepEqual(bad.sources,result.sources);
+  const denied=await C.synthesizeGatewayResults(result,q,async()=>{throw Error("Not approved");});
+  A.equal(denied.state,"search");A.deepEqual(denied.sources,result.sources);
+  A.deepEqual(await C.synthesizeGatewayResults(result,q,undefined),result);
+  console.log("Web gateway synthesis and source retention passed");
+ }
+ gatewaySynthesisChecks().catch(e=>{console.error(e);process.exitCode=1;});
+}
