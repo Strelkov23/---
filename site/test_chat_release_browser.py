@@ -342,6 +342,19 @@ def main():
         server_page.wait_for_function("document.querySelector('#gea-status').textContent.includes('Сервер занят') && !document.querySelector('#gea-question').disabled")
         assert requests[1]["messages"]==[{"role":"user","content":"Второй серверный вопрос"}]
         assert question.input_value()=="Второй серверный вопрос"
+        history_opt=server_page.get_by_role("checkbox",name="Учитывать предыдущие сообщения этого диалога (до 3 пар)")
+        assert not history_opt.is_checked()
+        history_opt.check()
+        question.fill("Третий серверный вопрос")
+        send.click()
+        server_page.wait_for_function("document.querySelector('#gea-status').textContent==='Готово' && !document.querySelector('#gea-question').disabled")
+        assert requests[2]["messages"][0]["role"]=="system"
+        assert requests[2]["messages"][1:]==[
+            {"role":"user","content":"Первый серверный вопрос"},
+            {"role":"assistant","content":"Ответ сервера"},
+            {"role":"user","content":"Третий серверный вопрос"}]
+        server_page.get_by_role("button",name="Новый чат",exact=True).click()
+        assert not history_opt.is_checked()
         assert not imports and not server_errors,(imports,server_errors)
         server_page.close()
         print("Server chat browser regression passed",flush=True)
