@@ -2819,3 +2819,14 @@ console.log("16 agent coordination checks passed");}
  }
  gatewaySynthesisChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js"),S=require("./economic-search.js");
+ const index={docs:[{kind:"external",title:"A study of policy",description:"Денежно кредитная политика",href:"https://example.org/a"},{kind:"external",title:"Policy study",description:"Денежно",href:"https://example.org/b"}],postings:{денежно:[[0,1],[1,1]],кредитн:[[0,1]],политик:[[0,1]]}};
+ A.equal(C.localKnowledgeQuestion("What is monetary policy?"),true);
+ A.equal(C.localKnowledgeQuestion("Что такое коэффициент Джини?"),false);
+ A.equal(C.localKnowledgeQuestion("Переведи monetary policy"),false);
+ const r=C.localKnowledgeLookup(index,"What is monetary policy?",S);
+ A.equal(r.hits.length,1);A.equal(r.hits[0].focusedMetadata,true);
+ A.equal(C.localKnowledgeCards(r.hits).length,1);
+ console.log("Bilingual assistant metadata retrieval checks passed");}
