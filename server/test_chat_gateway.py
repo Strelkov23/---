@@ -126,7 +126,7 @@ class ReadinessTests(unittest.TestCase):
                     g.env_int("TEST_LIMIT", 4, 1, 10)
 
 
-class HTTPTests(unittest.TestCase):
+class HTTPFixture(unittest.TestCase):
     def setUp(self):
         self.rate = patch.object(g, "RATE", g.RateGate())
         self.rate.start()
@@ -151,6 +151,7 @@ class HTTPTests(unittest.TestCase):
         finally:
             c.close()
 
+class HTTPTests(HTTPFixture):
     def test_success_and_no_cache(self):
         expected = {"choices": [{"message": {"role": "assistant", "content": "Ответ"}}]}
         with patch.object(g, "infer", return_value=expected) as mock:
@@ -246,6 +247,84 @@ class HTTPTests(unittest.TestCase):
                 self.server.connections.release()
         self.assertEqual(self.call("GET", "/healthz")[0], 200)
 
+
+    def test_knowledge_disabled(self):
+        with patch.object(g, "KNOWLEDGE_CONFIG", None), patch.object(g.rag, "retrieve") as retrieve:
+            self.assertEqual(self.call(path=g.KNOWLEDGE_PATH)[0], 404)
+            self.assertEqual(self.call("OPTIONS", g.KNOWLEDGE_PATH)[0], 403)
+            retrieve.assert_not_called()
+
+
+class KnowledgeHTTPTests(HTTPFixture):
+    def setUp(self):
+        super().setUp()
+        for name, value in (("KNOWLEDGE_CONFIG", (9380, ("public",), "server-secret")),
+                            ("KNOWLEDGE_RATE", g.RateGate(12)),
+                            ("KNOWLEDGE_SLOTS", threading.BoundedSemaphore(1))):
+            patcher = patch.object(g, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_knowledge_disabled(self):
+        with patch.object(g, "KNOWLEDGE_CONFIG", None), patch.object(g.rag, "retrieve") as retrieve:
+            self.assertEqual(self.search()[0], 404)
+            self.assertEqual(self.call("OPTIONS", g.KNOWLEDGE_PATH)[0], 403)
+            retrieve.assert_not_called()
+
+    def search(self, body=None, **kwargs):
+        return self.call(path=g.KNOWLEDGE_PATH,
+                         body={"question": "ВВП", "confirm_public_search": True} if body is None else body,
+                         **kwargs)
+
+    def test_knowledge_success_and_no_chat(self):
+        source = {"source_id": "R1", "excerpt": "ВВП"}
+        with patch.object(g.rag, "retrieve", return_value=[source]) as retrieve, patch.object(g, "infer") as infer:
+            status, headers, body = self.search()
+            self.assertEqual(status, 200)
+            self.assertEqual(body, {"sources": [source], "scope": "public_collection_excerpts"})
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertEqual(headers["Access-Control-Allow-Origin"], g.ORIGIN)
+            self.assertNotIn("server-secret", json.dumps(body))
+            retrieve.assert_called_once_with("ВВП", 9380, ("public",), "server-secret")
+            infer.assert_not_called()
+            self.assertEqual(self.call("OPTIONS", g.KNOWLEDGE_PATH)[0], 204)
+
+    def test_knowledge_invalid_and_no_origin(self):
+        with patch.object(g.rag, "retrieve") as retrieve:
+            for body in ({}, {"question": "x", "confirm_public_search": False},
+                         {"question": "x", "confirm_public_search": 1},
+                         {"question": "x", "confirm_public_search": True, "dataset_ids": ["private"]},
+                         {"question": "x", "confirm_public_search": True, "messages": []},
+                         {"question": "я"*1100, "confirm_public_search": True}):
+                self.assertEqual(self.search(body=body)[0], 400)
+            self.assertEqual(self.search(origin="https://invalid.example")[0], 403)
+            self.assertEqual(self.search(origin=None)[0], 403)
+            self.assertEqual(self.search(body={"question": "x"*9000, "confirm_public_search": True})[0], 413)
+            retrieve.assert_not_called()
+
+    def test_knowledge_limits_and_recovery(self):
+        with patch.object(g, "KNOWLEDGE_RATE", g.RateGate(0)):
+            self.assertEqual(self.search()[0], 429)
+        with patch.object(g, "KNOWLEDGE_SLOTS", threading.BoundedSemaphore(1)) as slots:
+            slots.acquire()
+            self.assertEqual(self.search()[0], 503)
+        with patch.object(g.rag, "retrieve", side_effect=ValueError("private upstream detail")):
+            self.assertEqual(self.search()[2], {"error": "knowledge_unavailable"})
+        with patch.object(g.rag, "retrieve", return_value=[]):
+            self.assertEqual(self.search()[0], 200)
+
+    def test_knowledge_config(self):
+        with patch.dict(g.os.environ, {"ECONOMIC_AI_KNOWLEDGE_ENABLED": "0"}):
+            self.assertIsNone(g.knowledge_config())
+        with patch.dict(g.os.environ, {"ECONOMIC_AI_KNOWLEDGE_ENABLED": "1",
+                                       "ECONOMIC_AI_RAGFLOW_PORT": "9380",
+                                       "ECONOMIC_AI_RAGFLOW_DATASETS": "public",
+                                       "ECONOMIC_AI_RAGFLOW_TOKEN": "secret"}):
+            self.assertEqual(g.knowledge_config(), (9380, ("public",), "secret"))
+        with patch.dict(g.os.environ, {"ECONOMIC_AI_KNOWLEDGE_ENABLED": "1",
+                                       "ECONOMIC_AI_RAGFLOW_TOKEN": ""}):
+            with self.assertRaises(ValueError):
+                g.knowledge_config()
 
 
 if __name__ == "__main__":
