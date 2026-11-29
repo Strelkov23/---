@@ -67,7 +67,7 @@ def build(out,stamp):
         if r["values"] and r["status"] in ("ok","error"):
             rows.append(record("discovered",r["title"],r["url"],r["definition"],"World Bank WDI",max(r["values"]),code))
     for key,r in read(out,"economic-external-research.json")["rows"].items():
-        rows.append(record("external",r["title"],r["url"],"Препринт; статус рецензирования не подтверждён. "+" · ".join(r["authors"]+r["categories"]),"arXiv",r["published"],key))
+        rows.append(record("external",r["title"],r["url"],"Препринт; статус рецензирования не подтверждён. "+" · ".join(r.get("topics",[])+r["categories"]+r["authors"]),"arXiv",r["published"],key))
     for href,r in read(out,"economic-web-crawl.json")["rows"].items():
         rows.append(record("web",r["title"],href,"Рабочее исследование FEDS; найдено "+r["first_seen"][:10]+". Дата публикации не извлечена.","Federal Reserve FEDS"))
     return compile_index(rows,stamp)
