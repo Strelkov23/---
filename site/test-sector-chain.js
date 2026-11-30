@@ -54,3 +54,19 @@ console.log('Sector momentum comparison tests passed');
  assert.equal(D.compare(industrial,passports,capital,2024,50)[1].known,0);
  console.log('Sector disparities tests passed');
 }
+
+{
+ const P=require('./sector-potential.js');
+ const p={target:100,capacityChange:0,laborChange:50,laborProductivity:0,materialChange:50,materialIntensity:0,demandChange:50};
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b);
+ let r=P.calculate(80,p);near(r.output,125);assert.deepEqual(r.binding,['capacity']);near(r.utilization,100);near(r.unmetDemand,25);
+ r=P.calculate(80,{...p,laborChange:0});near(r.output,100);assert.deepEqual(r.binding,['labor']);
+ r=P.calculate(80,{...p,materialIntensity:100});near(r.output,75);assert.deepEqual(r.binding,['material']);
+ r=P.calculate(80,{...p,demandChange:-20});near(r.output,80);assert.deepEqual(r.binding,['demand']);
+ r=P.calculate(80,{...p,capacityChange:-100});assert.equal(r.output,0);assert.equal(r.utilization,null);
+ r=P.calculate(80,{...p,target:80,laborChange:0,materialChange:0,demandChange:0});assert.equal(r.binding.length,4);
+ near(P.comparison(80,p,{...p,demandChange:10}).difference,-15);
+ assert.throws(()=>P.calculate(0,p));assert.throws(()=>P.calculate(101,p));assert.throws(()=>P.calculate(80,{...p,materialIntensity:-100}));
+ const a={code:'x',year:2024,utilization_pct:80};assert.equal(P.observation([a],'x',2024).state,'ready');assert.equal(P.observation([a,a],'x',2024).state,'ambiguous');assert.equal(P.observation([a],'x',2023).state,'missing');
+ console.log('Sector potential tests passed');
+}
