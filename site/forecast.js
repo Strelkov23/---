@@ -67,9 +67,29 @@ document.addEventListener('DOMContentLoaded',async()=>{
   table($('fm-sources'),['Ряд','Единица','Источник','Последняя проверка'],d.sources.map(s=>[s.title,s.unit,s.source,s.checked]));
   if(!d.results.length){status.textContent='Недостаточно совместных непрерывных наблюдений или отсутствуют исходные ряды.';return;}
   pick.replaceChildren(...d.results.map(r=>new Option(String(r.horizon)+' г.',String(r.horizon))));pick.disabled=false;
+  const agentBox=document.createElement('section');agentBox.id='forecast-agent-review';host.append(agentBox);
+  const el=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
+  const audit=entry.data.forecast_agent;
+  function showAudit(h){
+   agentBox.replaceChildren();el(agentBox,'h3','Агент прогнозирования: проверка качества');
+   const a=audit?.rows?.find(x=>x.horizon===h);
+   if(!a){el(agentBox,'p','Проверка для этого горизонта недоступна.');return;}
+   const q=a.comparison,labels={baseline_not_beaten:'Преимущество не подтверждено',fragile_advantage:'Преимущество неустойчиво к исключению одной точки',descriptive_advantage:'Описательное преимущество сохраняется'};
+   el(agentBox,'p',labels[q.status]||'Оценка недоступна');el(agentBox,'p',a.action);
+   el(agentBox,'p','Побед / равенств / проигрышей: '+q.wins+' / '+q.ties+' / '+q.losses+' из '+q.n+'. Разность MAE (база − модель): '+fmt(q.mae_advantage)+' п.п. При исключении одной точки: '+fmt(q.leave_one_out_min)+' … '+fmt(q.leave_one_out_max)+' п.п.');
+   el(agentBox,'p',a.limit);
+   const p=el(agentBox,'div','');p.className='table-scroll';
+   table(p,['Целевой год','Ошибка модели, п.п.','Ошибка базы, п.п.','Преимущество, п.п.'],q.pairs.map(r=>[r.target,fmt(r.model_error),fmt(r.baseline_error),fmt(r.advantage)]));
+   const e=a.early_range;
+   if(e){el(agentBox,'h4','Диапазон, зафиксированный до контрольных прогнозов');el(agentBox,'p','Ранних ошибок: '+e.development_n+' · последний целевой год ранней выборки: '+e.last_development_target+' · первое контрольное отсечение: '+e.first_control_origin+'. Радиус: '+fmt(e.radius)+' п.п. Попаданий: '+e.covered+'/'+e.folds.length+'. Это не вероятностная калибровка.');
+    const w=el(agentBox,'div','');w.className='table-scroll';table(w,['Год','Нижняя граница','Верхняя граница','Факт','Попадание'],e.folds.map(r=>[r.target,fmt(r.low),fmt(r.high),fmt(r.actual),r.covered?'Да':'Нет']));
+   }else el(agentBox,'p','Недостаточно ранних ошибок для независимой проверки диапазона.');
+   const b=el(agentBox,'button','Скачать протокол проверки JSON');b.type='button';b.onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify({schema:1,fingerprint:manifest.data_fingerprint,sha256:entry.sha256,review:a},null,2)],{type:'application/json'})),link=document.createElement('a');link.href=u;link.download='forecast-agent-review.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+  }
   const draw=()=>{
    exp.disabled=true;$('fm-result').replaceChildren();$('fm-folds').replaceChildren();$('fm-coefficients').replaceChildren();
    const r=d.results.find(a=>a.horizon===Number(pick.value));if(!r)return;
+   showAudit(r.horizon);
    status.textContent='Совместная история: '+d.first+'–'+d.last+' · целевой год '+r.target+' · обучающих примеров '+r.training_n+(r.target<Number(entry.data.built.slice(0,4))?' · завершённый период: оценка отсутствующего наблюдения.':'')+' · метод не выбирался на контрольной выборке.';
    table($('fm-result'),['Метод','Оценка роста, %','MAE, п.п.','RMSE, п.п.','Смещение, п.п.'],[['Ридж-регрессия',fmt(r.point),fmt(r.holdout.mae),fmt(r.holdout.rmse),fmt(r.holdout.bias)],['Последнее значение ВВП',fmt(d.history.at(-1).values[0]),fmt(r.baseline.mae),fmt(r.baseline.rmse),fmt(r.baseline.bias)]]);
    $('fm-range').textContent='Описательный диапазон: '+fmt(r.low)+' … '+fmt(r.high)+'% · улучшение MAE к наивному: '+(r.skill_vs_last_pct===null?'не определено':fmt(r.skill_vs_last_pct)+'%')+'.';

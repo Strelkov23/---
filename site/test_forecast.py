@@ -63,3 +63,42 @@ class ForecastTests(unittest.TestCase):
         point,model=f.ridge([([1,1],3) for _ in range(12)],[1,1])
         self.assertEqual(point,3)
         self.assertEqual(model["standardized_coefficients"],[0,0])
+
+
+    def test_paired_agent_review(self):
+        def folds(errors):
+            return [dict(origin=2000+i,target=2001+i,actual=0,prediction=e,error=e) for i,e in enumerate(errors)]
+        baseline=folds([2]*5)
+        stable=f.paired_review(folds([1]*5),baseline)
+        self.assertEqual(stable["status"],"descriptive_advantage")
+        self.assertEqual(stable["wins"],5)
+        self.assertEqual(stable["leave_one_out_min"],1)
+        fragile=f.paired_review(folds([0,2,2,2,2]),baseline)
+        self.assertEqual(fragile["status"],"fragile_advantage")
+        self.assertEqual(fragile["ties"],4)
+        self.assertEqual(fragile["leave_one_out_min"],0)
+        self.assertEqual(f.paired_review(folds([3]*5),baseline)["status"],"baseline_not_beaten")
+        bad=folds([1]*5);bad[0]["actual"]=1
+        with self.assertRaises(ValueError):f.paired_review(bad,baseline)
+        bad=folds([1]*5);bad[0]["error"]=99
+        with self.assertRaises(ValueError):f.paired_review(bad,baseline)
+    def test_agent_range_cutoff(self):
+        codes=f.MULTI_CODES
+        compare={c:dict(title=c,unit="%",values={str(1970+i):float((i*(j+1))%11+i/4) for i in range(55)}) for j,c in enumerate(codes)}
+        catalog={c:dict(source="https://example.org/"+c) for c in codes}
+        r=f.multivariate(compare,catalog,"2026-11-30")
+        a=f.forecast_agent(r,"2026-11-30")
+        self.assertEqual(a["status"],"reviewed")
+        self.assertEqual(len(a["rows"]),3)
+        for q in a["rows"]:
+            e=q["early_range"]
+            self.assertLessEqual(e["last_development_target"],e["first_control_origin"])
+            self.assertEqual(len(e["folds"]),5)
+            self.assertAlmostEqual(q["comparison"]["mae_advantage"],q["baseline_mae"]-q["model_mae"])
+        cutoff=a["rows"][0]["early_range"]["first_control_origin"]
+        for c in codes:
+            for t in range(cutoff+1,2025):
+                compare[c]["values"][str(t)]=99999.0
+        changed=f.forecast_agent(f.multivariate(compare,catalog,"2026-11-30"),"2026-11-30")
+        self.assertEqual(a["rows"][0]["early_range"]["radius"],changed["rows"][0]["early_range"]["radius"])
+        self.assertEqual(f.forecast_agent({"results":[]},"2026-11-30")["status"],"insufficient")
