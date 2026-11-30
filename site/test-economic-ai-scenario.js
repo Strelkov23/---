@@ -66,3 +66,23 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentCapacity({capacity:[]},plan,2024));
  console.log("Verified product capacity coverage, revision sensitivity and ambiguous observations checked");
 }
+
+{
+ const T=require("./territorial-plan.js"),M=require("./regional-manufacturing.js"),S=require("./regional-disparities.js");
+ const groups=[{id:"total",title:"Обработка",section:"C"}];
+ let id=0;
+ const row=(region,value,opts={})=>({region,value,group:"total",year:2024,level:region==="Российская Федерация"?"Страна":"Регион",okato:region,oktmo:region,edition:"2025",version:"v1",row:++id,...opts});
+ const rows=[row("Российская Федерация",1000),row("Московская область",200),row("Свердловская область",300),row("Тюменская область",500),row("Ивановская область",200,{edition:"old"}),row("Курская область",20,{year:2025})];
+ const plan={years:1,variants:[{id:"central",title:"Базовый",params:{growth:10}},{id:"negative",title:"Спад",params:{growth:-1}}]};
+ const r=core.developmentRegional({groups,rows},plan,2024,M,S.sample,T);
+ const g=r.groups[0],v=g.variants[0];
+ assert.equal(g.state,"calculated");assert.equal(g.year,2024);assert.equal(g.regions,2);assert.equal(g.coverage,50);
+ assert.ok(Math.abs(v.target-100)<1e-8);assert.ok(Math.abs(v.achieved-50)<1e-8);assert.ok(Math.abs(v.shortfall-50)<1e-8);assert.equal(v.feasible,false);
+ assert.equal(g.variants[1].state,"unsupported");
+ const added=core.developmentRegional({groups,rows:[...rows,row("Томская область",100)]},plan,2024,M,S.sample,T).groups[0];
+ assert.equal(added.regions,3);assert.equal(added.coverage,60);assert.ok(Math.abs(added.variants[0].shortfall-40)<1e-8);
+ const ambiguous=core.developmentRegional({groups,rows:[...rows,row("Московская область",200)]},plan,2024,M,S.sample,T).groups[0];
+ assert.equal(ambiguous.regions,1);assert.equal(ambiguous.ambiguous,1);
+ assert.equal(core.developmentRegional({groups,rows:rows.slice(1)},plan,2024,M,S.sample,T).groups[0].state,"unavailable");
+ console.log("Regional development: coverage, closed years, duplicate exclusion, capped allocation and added observations checked");
+}
