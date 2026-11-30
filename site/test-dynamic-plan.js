@@ -74,3 +74,20 @@ if(fs.existsSync(balancePath)){
  assert.equal(test.rows.length,5);assert.ok(test.rows.every(r=>r.invest<=1000+1e-6&&r.alpha>=0&&r.alpha<=1&&r.groups.length===19));
 }
 console.log('Full capital reproduction: maintenance priority, stock identity, underfunding and actual balance passed');
+
+
+let capOpt=d.capitalMaximin([90,180],[100,200],15);
+near(capOpt.alpha,.95);near(capOpt.invest[0],5);near(capOpt.invest[1],10);
+capOpt=d.capitalMaximin([90,100],[100,200],20);
+near(capOpt.alpha,.6);near(capOpt.invest[0],0);near(capOpt.invest[1],20);
+capOpt=d.capitalMaximin([100,200],[100,200],100);
+near(capOpt.alpha,1);near(capOpt.used,0);
+capOpt=d.capitalMaximin([90,100],[100,200],0);
+near(capOpt.alpha,.5);near(capOpt.used,0);
+const asymmetricCapital={...capital,budget:10,depreciation:[0,20],growth:[20,0]};
+const maintained=d.capitalReproduction(m,asymmetricCapital),maximized=d.capitalReproduction(m,{...asymmetricCapital,strategy:'maximin'});
+assert.ok(maximized.rows[0].alpha>=maintained.rows[0].alpha-1e-8);
+for(const row of maximized.rows){near(row.alpha,row.localOptimum);assert.ok(row.invest<=10+1e-8);}
+assert.throws(()=>d.capitalReproduction(m,{...capital,strategy:'unknown'}));
+assert.throws(()=>d.capitalMaximin([1],[1],-1));
+console.log('Capital allocation: common fulfillment optimum, minimal funding and strategy validation passed');
