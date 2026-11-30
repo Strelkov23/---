@@ -89,10 +89,11 @@ const ResearchSynthesisReport=(()=>{
   const $=id=>document.getElementById(id);if(!$('rp-syn-experiment'))return;
   const exp=$('rp-syn-experiment'),bib=$('rp-syn-paper'),file=$('rp-syn-file'),series=$('rp-syn-series'),question=$('rp-syn-question'),status=$('rp-syn-status'),host=$('rp-syn-preview'),build=$('rp-syn-build'),ai=$('rp-syn-ai'),save=$('rp-syn-save'),check=$('rp-syn-check'),checkStatus=$('rp-syn-check-status');
   const experiments=project?.experiments||[],items=project?.items||[];let stat=null,latest=null,epoch=0;
+  const revoke=()=>document.dispatchEvent(new CustomEvent('economic-model-invalidate',{detail:{kind:'research-draft'}}));revoke();
   exp.replaceChildren(...experiments.map(x=>new Option(x.title,x.id)));bib.replaceChildren(...items.map((x,i)=>new Option(x.title,String(i))));
   file.value='';series.replaceChildren();question.value='';host.replaceChildren();checkStatus.textContent='';check.disabled=true;
   exp.disabled=!experiments.length;bib.disabled=!items.length;file.disabled=!project;question.disabled=!project;series.disabled=true;build.disabled=true;ai.disabled=save.disabled=true;
-  function invalidate(){latest=null;host.replaceChildren();checkStatus.textContent='';check.disabled=true;ai.disabled=save.disabled=true;build.disabled=!stat||!experiments.length||!items.length||!series.options.length;}
+  function invalidate(){revoke();latest=null;host.replaceChildren();checkStatus.textContent='';check.disabled=true;ai.disabled=save.disabled=true;build.disabled=!stat||!experiments.length||!items.length||!series.options.length;}
   exp.onchange=bib.onchange=series.onchange=question.oninput=invalidate;
   const readFile=async()=>{const f=file.files[0],id=++epoch;stat=null;series.replaceChildren();series.disabled=true;invalidate();if(!f)return;
    try{if(f.size>2_000_000)throw Error('Файл превышает 2 МБ');const raw=JSON.parse(await f.text());if(id!==epoch||file.onchange!==readFile||$('rp-select').value!==project?.id)return;if(!Array.isArray(raw.series)||raw.series.length>20)throw Error('Нет допустимых рядов.');
@@ -110,7 +111,7 @@ const ResearchSynthesisReport=(()=>{
    preview(latest.cards);status.textContent='Подготовлено 5 карточек. Выполняется сверка; заметки и полный протокол не передаются ИИ.';handler();
   }catch(e){status.textContent=e.message}};
   const handler=async()=>{
-   if(!latest)return;const current=latest,raw=stat,index=Number(series.value);
+   if(!latest)return;revoke();const current=latest,raw=stat,index=Number(series.value);
    check.disabled=ai.disabled=save.disabled=true;checkStatus.textContent='Сверка с опубликованным снимком…';
    try{
     const v=await verifySources(current.experiment,raw,index);
