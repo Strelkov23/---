@@ -21,3 +21,28 @@ const h=T.frontier(real,rp,rl,'laborCap');near(h.rows[0].changed,0);
 assert.throws(()=>T.frontier(real,{...rp,hours:null},rl,'laborCap'));
 r=T.calculate(real,rp);assert.ok(r.changed.totalOutput<r.base.totalOutput&&r.changed.totalImports<r.base.totalImports&&r.changed.totalLabor<r.base.totalLabor);
 if(process.argv.includes('--reference'))process.stdout.write(JSON.stringify(cases));else console.log('Technology: balance, resource savings, shadow estimates and 4 real LPs passed');
+
+
+const sp={growth:0,spare:100,importLimit:1e6,routes:[]};
+let sub=T.substitute(m,sp);
+near(sub.base.totalOutput,sub.changed.totalOutput);
+near(sub.base.totalImports,sub.changed.totalImports);
+near(sub.base.basket,100);
+sub=T.substitute(m,{...sp,routes:[{buyer:0,supplier:1,share:50,costRatio:1}]});
+near(sub.imp[0],.1);near(sub.A[1][0],.2);
+near(sub.flows[0].removed,.1);near(sub.flows[0].added,.1);
+near(sub.changed.basket,100);
+assert.ok(sub.changed.totalOutput>sub.base.totalOutput);
+assert.ok(sub.changed.totalImports<sub.base.totalImports);
+near(sub.changed.finalDemand,sub.base.finalDemand);
+const limited=T.substitute(m,{...sp,importLimit:0,routes:[{buyer:0,supplier:1,share:50,costRatio:1}]});
+near(limited.changed.alpha,0);
+const allDomestic=T.substitute(m,{...sp,importLimit:0,routes:[{buyer:0,supplier:1,share:100,costRatio:1},{buyer:1,supplier:0,share:100,costRatio:1}]});
+near(allDomestic.changed.totalImports,0);assert.ok(allDomestic.changed.alpha>0);
+assert.throws(()=>T.substitute(m,{...sp,routes:[{buyer:0,supplier:1,share:101,costRatio:1}]}));
+assert.throws(()=>T.substitute(m,{...sp,routes:[{buyer:0,supplier:1,share:50,costRatio:1},{buyer:0,supplier:0,share:25,costRatio:1}]}));
+const singular={names:['A'],A:[[.5]],imported:[.4],residual:[.1],demand:[100],output:[200],compatible:true};
+assert.throws(()=>T.substitute(singular,{...sp,routes:[{buyer:0,supplier:0,share:100,costRatio:3}]}));
+const sr=T.substitute(real,{growth:3,spare:10,importLimit:1e6,routes:[{buyer:0,supplier:1,share:10,costRatio:1}]});
+assert.equal(sr.rows.length,19);assert.ok(sr.changed.residual<1e-5);near(sr.base.finalDemand,sr.changed.finalDemand);
+if(!process.argv.includes('--reference'))console.log('Domestic substitution: exact coefficients, feedback, costs, bounds and real balance verified');
