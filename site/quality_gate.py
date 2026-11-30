@@ -274,6 +274,11 @@ def check(out,previous,stamp):
     except (ValueError,KeyError,TypeError,AttributeError) as e:
         issues.append("Пересмотры статистики: "+str(e))
     try:
+        import automatic_signals
+        counts.update(automatic_signals.quality(out,automatic_signals.read(out,"automatic-signals.json"),automatic_signals.read(out,"weekly-signals.json")))
+    except (OSError,ValueError,KeyError,TypeError,AttributeError) as e:
+        issues.append("Автоматический статистический мониторинг: "+str(e))
+    try:
         import consistency
         d=data["consistency.json"]
         if d!=consistency.create(nat,cbr,data["sme-regions.json"],d["built"],consistency.budget_observations(out)):raise ValueError("Результаты не воспроизводятся")
