@@ -424,6 +424,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    }catch(e){stressStatus.textContent='Проверка недоступна: '+e.message;}
   };
   stressExport.onclick=()=>{if(!tested)return;csv('capital-stress-2021.csv',[['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['SHA-256 импорта',optimized.p.fullImports?importEntry.sha256:''],['Цель',tested.objective],...Object.entries(tested.shock),['Сценарий','Параметры JSON','Оптимум','Верхняя оценка','Невязка','Потеря','Потеря, %','Фиксированный календарь','Фиксированная цель','Выигрыш адаптации'],...tested.results.map(r=>[r.id,JSON.stringify(r.params),r.score,r.upper,r.gap,r.loss,r.lossPct,r.fixed.status,r.fixed.score,r.adaptationGain]),['Сценарий','Период','Доля выпуска','Предел капитала','Предел труда','Предел импорта','Выпуск','Инвестиции'],...tested.results.flatMap(r=>r.rows.map(a=>[r.id,a.year,a.alpha,a.capacityUpper,a.laborUpper,a.importUpper,a.output,a.investment]))]);};
+  EconomicModelEvidence.attach(optExport,()=>optimized?EconomicModelEvidence.packet('capital',optimized.r,optimized.p,{fingerprint:manifest.data_fingerprint,sha256:entry.sha256,importSha256:optimized.p.fullImports?importEntry.sha256:null}):null,optStatus);
   run.disabled=false;run.onclick();
  }catch(e){status.textContent='Баланс недоступен: '+e.message}
 });
