@@ -675,6 +675,33 @@ with sync_playwright() as p:
         assert page.locator("#ma-model option").count()==2
         assert page.locator("#ma-export").is_disabled()
         assert page.locator("#ma-assumptions").input_value()==""
+        page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
+        page.locator("#mx-run").click()
+        assert "Явно задайте" in page.locator("#mx-status").inner_text()
+        assert page.locator("#mx-export").is_disabled()
+        page.locator("#mx-group").select_option("0")
+        page.locator("#mx-amount").fill("10")
+        page.locator("#mx-run").click()
+        assert "Расчёт выполнен" in page.locator("#mx-status").inner_text()
+        assert page.locator("#mx-result tbody tr").count()==19
+        with page.expect_download() as executed:
+            page.locator("#mx-export").click()
+        result=json.loads(executed.value.path().read_text(encoding="utf-8"))
+        assert result["kind"]=="executed_model" and result["model"]=="balance"
+        assert result["parameters"]["amount"]==10 and len(result["source"]["sha256"])==64
+        page.locator("#mx-model").select_option("price")
+        page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
+        assert page.locator("#mx-export").is_disabled()
+        page.locator("#mx-importShock").fill("10")
+        page.locator("#mx-residualShock").fill("10")
+        page.locator("#mx-passThrough").fill("100")
+        page.locator("#mx-run").click()
+        assert "Индекс корзины: 110" in page.locator("#mx-result").inner_text()
+        page.locator("#mx-passThrough").fill("101")
+        assert page.locator("#mx-export").is_disabled()
+        page.locator("#mx-run").click()
+        assert "Расчёт отклонён" in page.locator("#mx-status").inner_text()
+
 
         page.goto("http://localhost:8765/forecast.html",wait_until="load")
         page.wait_for_function("document.querySelector('#fm-status').textContent!=='Загрузка…'",timeout=45000)
