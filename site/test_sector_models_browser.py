@@ -99,6 +99,34 @@ with sync_playwright() as p:
     page.locator("#sp-integrated-form button[type=submit]").click()
     d=export(page,"sp-integrated-export","capital-data.json")
     assert len(d["result"]["A"]["rows"])==3
+    # Export another genuine experiment on the same base with changed policy, not changed horizon.
+    page.locator("#sp-integrated-form input[type=number]").first.fill("8")
+    page.locator("#sp-integrated-form button[type=submit]").click()
+    first=export(page,"sp-integrated-export","capital-data.json")
+    policy=page.locator("#sp-integrated-fields input[aria-label='Грант Б']")
+    policy.fill("4")
+    page.locator("#sp-integrated-form button[type=submit]").click()
+    second=export(page,"sp-integrated-export","capital-data.json")
+    page.goto("http://localhost:8765/research-projects.html",wait_until="load")
+    page.locator("#rp-title").fill("Экономический эксперимент")
+    page.locator("#rp-create").click()
+    project=page.locator("#rp-select").input_value()
+    for i,record in enumerate((first,second)):
+        page.locator("#rp-exp-kind").select_option("integrated")
+        page.locator("#rp-exp-title").fill("Опыт "+str(i+1))
+        page.locator("#rp-exp-file").set_input_files({"name":"experiment.json","mimeType":"application/json","buffer":json.dumps(record).encode()})
+        page.wait_for_function("(n)=>document.querySelectorAll('#rp-exp-a option').length===n",arg=i+1)
+    page.locator("#rp-exp-compare").click()
+    assert page.locator("#rp-exp-results tbody tr").count()==10
+    with page.expect_download() as report:
+        page.locator("#rp-exp-report").click()
+    assert "Полный протокол второго эксперимента" in Path(report.value.path()).read_text()
+    page.reload(wait_until="load")
+    page.locator("#rp-select").select_option(project)
+    assert page.locator("#rp-exp-a option").count()==2
+    with page.expect_download() as backup:
+        page.locator("#rp-export").click()
+    assert len(json.loads(Path(backup.value.path()).read_text())["projects"][0]["experiments"])==2
     assert not errors,errors
 
     for route,section,button,source in (
