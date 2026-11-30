@@ -593,7 +593,7 @@ with sync_playwright() as p:
         page.locator("#registry-group").select_option("capital")
         page.locator("#registry-q").fill("износ")
         assert page.locator("#registry-list article").count()==20
-        page.locator("#registry-list article summary").first.click()
+        page.locator('#registry-list article details[data-registry-panel="method"] summary').first.click()
         assert "Формула или способ получения" in page.locator('#registry-list article details[data-registry-panel="method"]').first.inner_text()
         page.locator("#registry-list article button").first.click()
         page.locator("#registry-selected").check()
