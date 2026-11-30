@@ -675,6 +675,25 @@ with sync_playwright() as p:
         page.locator("#tech-run").click()
         page.wait_for_function("document.querySelector('#tech-status').textContent.includes('Рассчитано 19')")
         assert page.locator("#tech-frontier tbody tr").count()==6
+
+        page.goto("http://localhost:8765/planning-centre.html",wait_until="load")
+        page.wait_for_function("document.querySelectorAll('#ma-model option').length === 7",timeout=45000)
+        page.locator("#ma-model").select_option("balance")
+        page.locator("#ma-assumptions").fill("Прирост конечного спроса на 10 млрд рублей в оценке 2021 года; группа определяется отдельно.")
+        page.locator("#ma-prepare").click()
+        page.wait_for_function("!document.querySelector('#ma-export').disabled",timeout=45000)
+        assert "Постановка задачи готова" in page.locator("#ma-status").inner_text()
+        with page.expect_download() as model_spec:
+            page.locator("#ma-export").click()
+        assert model_spec.value.suggested_filename=="model-research-specification.json"
+        spec=json.loads(model_spec.value.path().read_text(encoding="utf-8"))
+        assert spec["status"]=="draft_not_executed" and spec["model"]=="balance"
+        assert len(spec["source_inputs"])==1 and len(spec["source_inputs"][0]["sha256"])==64
+        page.locator("#ma-task").select_option("trade")
+        assert page.locator("#ma-model option").count()==2
+        assert page.locator("#ma-export").is_disabled()
+        assert page.locator("#ma-assumptions").input_value()==""
+
         page.goto("http://localhost:8765/forecast.html",wait_until="load")
         page.wait_for_function("document.querySelector('#fm-status').textContent!=='Загрузка…'",timeout=45000)
         multivariate=json.loads(Path("forecast.json").read_text(encoding="utf-8"))["multivariate"]

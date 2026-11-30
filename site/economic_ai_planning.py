@@ -42,6 +42,71 @@ def build(diag,stamp):
     order={"investigate":0,"refresh_first":1,"data_required":2,"history_required":3,"monitor":4}
     rows.sort(key=lambda r:(order[r["priority"]],r["id"]))
     return dict(schema=1,built=stamp,note=NOTE,rows=rows,counts={k:sum(r["priority"]==k for r in rows) for k in order})
+# Typed research specifications, not automatically selected policy parameters.
+MODELS={
+ "balance":dict(title="Межотраслевой спрос и выпуск",href="atlas.html#aggregate-leontief",files=["sectors.json"],purpose="Оценка прямых и косвенных изменений выпуска при заданном конечном спросе.",
+    assumptions=["Группа или вектор спроса, млрд ₽ 2021","Изменение технологического коэффициента при необходимости"],checks=["Сходимость и невязка системы","Сопоставимость базовой и изменённой технологии"],limit="Баланс 2021; валовой выпуск не ВВП, мощности не ограничены."),
+ "feasibility":dict(title="Допустимость ресурсного плана",href="plan-feasibility.html",files=["sectors.json"],purpose="Проверка достижимости обязательных целей при ограниченных ресурсах.",
+    assumptions=["Минимальный и максимальный спрос по группам, млрд ₽","Бюджет, импортный лимит, резерв мощности и приоритеты","Физические ресурсы и труд — при наличии коэффициентов"],checks=["Допустимость всех лимитов","Дефициты и единицы измерения","Проверка оптимальности альтернатив"],limit="Фиксированные коэффициенты; не оценка стоимости строительства мощностей."),
+ "capital":dict(title="Воспроизводство капитала и труд",href="scenario.html#cr-horizon",files=["sectors.json","price-data.json"],purpose="Сравнение инвестиционных календарей и ограничений на горизонте.",
+    assumptions=["Горизонт до 10 периодов и бюджет за период, млрд ₽","Капиталоёмкость, амортизация и рост спроса по группам","Трудоёмкость, производительность и импортный лимит при включении"],checks=["Баланс запасов капитала","Ресурсные ограничения","Двойственная оценка и стресс-тест"],limit="Условный запас капитала; не наблюдаемые основные фонды и не прогноз ВВП."),
+ "substitution":dict(title="Замещение импортных ресурсов",href="technology.html#domestic-substitution",files=["price-data.json"],purpose="Пересчёт отечественных цепочек при заданном замещении промежуточного импорта.",
+    assumptions=["Покупатель, отечественный поставщик, доля и коэффициент стоимости замены","Резерв выпуска, прирост спроса и лимит импорта"],checks=["Продуктивность новой матрицы","Невязка и лимиты выпуска","Отдельная проверка физической взаимозаменяемости"],limit="Условное замещение в ценах 2021; не учитывает стоимость перехода."),
+ "price":dict(title="Распространение изменения затрат",href="prices.html#price-transmission",files=["price-data.json"],purpose="Разложение изменения условной корзины отечественного спроса.",
+    assumptions=["Отраслевые шоки импортных и остаточных затрат, %","Степень переноса изменения затрат, %"],checks=["Тождество исходных цен","Разложение прямых и косвенных эффектов","Сумма вкладов в корзину"],limit="Не ИПЦ и не прогноз инфляции; доля переноса задана пользователем."),
+ "labor":dict(title="Исследование рынка труда",href="labor.html",files=["compare.json"],purpose="Сначала сверить наблюдения занятости и безработицы; затем формулировать сценарий труда.",
+    assumptions=["Год, возрастная группа и определения занятости","Независимые данные о доступных трудовых ресурсах"],checks=["Совместимость определений и единиц","Наличие фактов за один период"],limit="Не считать безработных готовым резервом труда."),
+ "forecast":dict(title="Историческая проверка прогнозов",href="forecast.html#forecast-multivariate",files=["forecast.json"],purpose="Проверка многофакторной оценки роста ВВП на исторических данных.",
+    assumptions=["Выбор горизонта 1–3 года"],checks=["Одинаковые контрольные даты для моделей","Отсутствие будущих целевых наблюдений в обучении","Сравнение с последним значением"],limit="Последние редакции статистики; описательный диапазон, не вероятность.")
+}
+MODEL_ROUTES={
+ "manufacturing":["balance","feasibility"],"industry-services":["balance"],"manufacturing-share":["balance"],
+ "trade":["substitution","feasibility"],"export-cover":["substitution","feasibility"],
+ "saving":["capital"],"investment-growth":["capital","forecast"],"fixed-savings":["capital"],
+ "productivity-ind":["capital","labor"],"productivity-agr":["capital","labor"],
+ "employment-youth":["labor"],"age-dependency":["labor","capital"],"price-gap":["price"]
+}
+def model_passports(out,planning,stamp):
+    import provenance
+    if set(MODEL_ROUTES)!=set(RULES):raise ValueError("Incomplete model routes")
+    data={};files={}
+    for name in sorted({f for m in MODELS.values() for f in m["files"]}):
+        try:
+            v=json.loads((out/name).read_text(encoding="utf-8"))
+            if not isinstance(v,dict):raise ValueError("Expected object")
+            data[name]=v
+            files[name]=dict(name=name,status="readable",**provenance.file_info(out/name))
+        except (OSError,ValueError,TypeError):
+            files[name]=dict(name=name,status="unavailable",sha256=None,bytes=None)
+    def base_ok(v):
+        return isinstance(v.get("names"),list) and len(v["names"])==19 and all(isinstance(n,str) and n for n in v["names"]) and len(set(v["names"]))==19 and isinstance(v.get("output"),list) and len(v["output"])==19 and all(finite(x) and x>0 for x in v["output"])
+    def matrix_ok(v,k):
+        a=v.get(k)
+        return isinstance(a,list) and len(a)==19 and all(isinstance(r,list) and len(r)==19 and all(finite(x) for x in r) for r in a)
+    sectors=data.get("sectors.json",{});prices=data.get("price-data.json",{});forecast=data.get("forecast.json",{})
+    compatible=base_ok(sectors) and base_ok(prices) and sectors["names"]==prices["names"] and sectors["output"]==prices["output"]
+    def vector(v,k):
+        x=v.get(k)
+        return isinstance(x,list) and len(x)==19 and all(finite(a) for a in x)
+    sector_ok=base_ok(sectors) and matrix_ok(sectors,"flows") and matrix_ok(sectors,"effects") and vector(sectors,"demand")
+    price_ok=base_ok(prices) and prices.get("year")==2021 and prices.get("compatible") is True and matrix_ok(prices,"A") and all(vector(prices,k) for k in ("imported","residual","demand"))
+    multi=forecast.get("multivariate") or {}
+    readiness={"balance":sector_ok,"feasibility":sector_ok,"capital":sector_ok and price_ok and compatible,
+       "substitution":price_ok,"price":price_ok,"labor":bool(data.get("compare.json")),
+       "forecast":isinstance(multi,dict) and bool(multi.get("results"))}
+    models=[]
+    for ident,m in MODELS.items():
+        inputs=[files[k] for k in m["files"]]
+        state="missing_inputs" if any(f["status"]!="readable" for f in inputs) else "review_inputs" if not readiness[ident] else "needs_assumptions"
+        models.append(dict(id=ident,**m,state=state,inputs=inputs))
+    lookup={r["id"]:r for r in models}
+    tasks=[]
+    for r in planning["rows"]:
+        ids=MODEL_ROUTES[r["id"]]
+        state="verify_diagnostic" if r["priority"] in ("refresh_first","data_required","history_required") else "verify_model_inputs" if any(lookup[k]["state"]!="needs_assumptions" for k in ids) else "prepare_assumptions"
+        tasks.append(dict(id=r["id"],diagnostic=r["diagnostic"],year=r["year"],priority=r["priority"],state=state,models=ids,source_codes=r["inputs"],question=r["action"],limit=r["limit"]))
+    return dict(schema=1,built=stamp,note="Паспорта расчёта — предварительная проверка входных файлов и постановка задачи. Читаемость и хеш не подтверждают достоверность статистики. Никакие численные допущения не выводятся из сигнала автоматически.",models=models,tasks=tasks)
 def publish(out,stamp):
     data=build(json.loads((out/"economic-ai-diagnostics.json").read_text(encoding="utf-8")),stamp)
+    data["model_passports"]=model_passports(out,data,stamp)
     (out/FILE).write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
