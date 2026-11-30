@@ -16,3 +16,19 @@ for(const side of [n.inputs,n.outputs])assert.ok(Math.abs(side.topShare+side.rem
 assert.equal(S.network({names:['A'],flows:[[0]]},0).inputs,null);
 assert.equal(S.network(m,1,false,1).inputs.total,10);
 for(let i=0;i<real.names.length;i++){const n=S.network(real,i,true,5);for(const side of [n.inputs,n.outputs])if(side)assert.ok(Math.abs(side.topShare+side.remainingShare-1)<1e-9);}
+
+const M=require('./sector-momentum.js');
+const fixture=(code,values,extra={})=>({id:code,title:code,code,classification:'ОКВЭД2',kind:'Индекс производства г/г',unit:'% к тому же месяцу прошлого года',frequency:'месячная',definition:'база 2023',source:'https://example.org/a.xlsx',sheet:'A',values:values.map(([period,value])=>({period,value})),...extra});
+const data=[fixture('B',[['2025-01',98],['2025-02',103]]),fixture('C',[['2025-01',105],['2025-02',102]]),fixture('D',[['2025-02',100]]),fixture('E',[['2025-01',100],['2025-02',100]]),fixture('10',[['2025-01',0],['2025-02',100]])];
+let result=M.compare(data,'2025-01','2025-02','section');
+assert.deepEqual([result.paired,result.up,result.down,result.flat],[3,1,1,1]);
+assert.equal(result.rows[0].growthEarlier,-2);assert.equal(result.rows[0].delta,5);
+assert.equal(result.rows.find(r=>r.code==='D').delta,null);
+assert.equal(M.compare(data,'2025-01','2025-02','class').rows[0].growthEarlier,-100);
+assert.equal(M.compare([...data,data[0]],'2025-01','2025-02','section').rows[0].state,'ambiguous');
+assert.equal(M.compare([fixture('B',[['2025-01',100],['2025-01',102],['2025-02',103]])],'2025-01','2025-02','section').rows[0].state,'missing');
+assert.throws(()=>M.compare(data,'2025-02','2025-01','section'));
+assert.throws(()=>M.compare([...data,fixture('B',[],{sheet:'B'})],'2025-01','2025-02','section'));
+assert.equal(M.groups([...data,fixture('B',[],{kind:'Отгрузка'})]).length,1);
+assert.deepEqual(M.periods(data),['2025-01','2025-02']);
+console.log('Sector momentum comparison tests passed');
