@@ -49,6 +49,8 @@ def coordinate(planning,agents,audit,catalog,hashes):
             routes.append(dict(model=ident,title=m["title"],href=m["href"],state=state,blockers=blockers,arithmetic=arithmetic,limit=m["limit"]))
         rows.append(dict(id=t["id"],title=t["diagnostic"],year=t["year"],question=t["question"],source_codes=t["source_codes"],signals=signals,routes=routes))
     if len({r["id"] for r in rows})!=len(rows):raise ValueError("Duplicate research tasks")
+    # An empty route must not be presented as a completed task.
+    if any(not t["routes"] for t in rows):raise ValueError("Missing research route")
     counts=Counter(r["state"] for t in rows for r in t["routes"])
     return dict(schema=1,note=NOTE,hashes=hashes,rows=rows,counts={k:counts[k] for k in STATES})
 def publish(out,stamp):
