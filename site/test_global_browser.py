@@ -635,6 +635,15 @@ with sync_playwright() as p:
         page.wait_for_function("!document.querySelector('#registry-signal-export').disabled")
         assert page.locator("#registry-signal-results article").count()==1
         assert "Снимок" in page.locator("#registry-signal-status").inner_text()
+        assert "Одновременные статистические сигналы" in page.locator("#registry-signal-clusters").inner_text()
+        assert "Не включено в сравнение" in page.locator("#registry-signal-clusters").inner_text()
+        if page.locator("#registry-cluster-export").is_enabled():
+            with page.expect_download() as clusters:
+                page.locator("#registry-cluster-export").click()
+            assert clusters.value.suggested_filename=="statistical-signal-clusters.csv"
+            cluster_content=clusters.value.path().read_text(encoding="utf-8-sig")
+            assert "eligible" in cluster_content and manifest["data_fingerprint"] in cluster_content
+
         with page.expect_download() as signals:
             page.locator("#registry-signal-export").click()
         assert signals.value.suggested_filename=="statistical-signals.csv"
