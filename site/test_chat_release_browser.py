@@ -360,14 +360,20 @@ def main():
         server_page.once("dialog",lambda dialog: dialog.dismiss())
         send.click()
         assert not requests and question.input_value()=="Первый серверный вопрос"
-        server_page.on("dialog",lambda dialog: dialog.accept())
+        dialogs=[]
+        def accept_chat_dialog(dialog):
+            dialogs.append(dialog.message)
+            dialog.accept()
+        server_page.on("dialog",accept_chat_dialog)
         send.click()
         server_page.wait_for_function("document.querySelector('.gea-chat-scroll').textContent.includes('Ответ сервера') && !document.querySelector('#gea-question').disabled")
+        assert len(dialogs)==1 and server_page.locator("#gea-consent-general").is_checked()
         assert requests[0]["stream"] is True
         assert requests[0]["messages"]==[{"role":"user","content":"Первый серверный вопрос"}]
         question.fill("Второй серверный вопрос")
         send.click()
         server_page.wait_for_function("document.querySelector('#gea-status').textContent.includes('Сервер занят') && !document.querySelector('#gea-question').disabled")
+        assert len(dialogs)==1,dialogs
         assert requests[1]["messages"]==[{"role":"user","content":"Второй серверный вопрос"}]
         assert question.input_value()=="Второй серверный вопрос"
         history_opt=server_page.get_by_role("checkbox",name="Учитывать предыдущие сообщения этого диалога (до 3 пар)")
@@ -376,6 +382,7 @@ def main():
         question.fill("Третий серверный вопрос")
         send.click()
         server_page.wait_for_function("document.querySelector('#gea-status').textContent==='Готово' && !document.querySelector('#gea-question').disabled")
+        assert len(dialogs)==2,dialogs
         assert requests[2]["messages"][0]["role"]=="system"
         assert requests[2]["messages"][1:]==[
             {"role":"user","content":"Первый серверный вопрос"},
@@ -386,8 +393,23 @@ def main():
         question.fill("Проверка прерывания потока")
         send.click()
         server_page.wait_for_function("document.querySelector('#gea-status').textContent==='Ответ требует проверки.' && !document.querySelector('#gea-question').disabled")
+        assert len(dialogs)==2,dialogs
         assert "Частичный текст" in server_page.locator(".gea-chat-scroll").text_content()
         assert "Передача прервалась" in server_page.locator(".gea-chat-scroll").text_content()
+        server_page.reload(wait_until="domcontentloaded")
+        server_page.locator("#gea-toggle").click()
+        server_page.get_by_text("Серверный режим ИИ",exact=True).click()
+        address=server_page.get_by_role("textbox",name="HTTPS-адрес сервера ИИ")
+        address.fill("https://ai.example.org/v1/chat")
+        assert server_page.locator("#gea-consent-general").is_checked()
+        assert not server_page.locator("#gea-consent-archive").is_checked()
+        address.fill("https://other.example.org/v1/chat")
+        assert not server_page.locator("#gea-consent-general").is_checked()
+        address.fill("https://ai.example.org/v1/chat")
+        assert server_page.locator("#gea-consent-general").is_checked()
+        server_page.locator("#gea-consent-general").uncheck()
+        assert not server_page.locator("#gea-consent-general").is_checked()
+        assert server_page.evaluate("localStorage.getItem('economics-ai-chat-consent-v1')===null")
         assert not imports and not server_errors,(imports,server_errors)
         server_page.close()
         print("Server chat browser regression passed",flush=True)

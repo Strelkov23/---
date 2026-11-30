@@ -4044,7 +4044,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  function refreshConsent(){serverConsentGeneral.checked=consent("general");serverConsentArchive.checked=consent("archive");}
  function toggleConsent(scope,control){
   if(control.checked&&!confirm("Разрешить "+(scope==="general"?"обычные вопросы и публичные карточки текущего запроса":"вопросы и публичные карточки архивных расчётов")+" без повторных подтверждений на "+serverChatAddress.value+"? Сервер может хранить запросы. История, файлы и личные исследовательские материалы требуют отдельного согласия. Разрешение можно отозвать здесь.")){refreshConsent();return}
-  const wanted=control.checked,result=consent(scope,wanted);refreshConsent();consentStatus.textContent=wanted?(result?"Разрешение сохранено для этого адреса.":"Не удалось сохранить разрешение. Подтверждения остаются."):"Разрешение отключено.";
+  const wanted=control.checked,result=consent(scope,wanted);refreshConsent();consentStatus.textContent=wanted?(result?"Разрешение сохранено для этого адреса.":"Не удалось сохранить разрешение. Подтверждения остаются."):(control.checked?"Не удалось отозвать разрешение. Очистите данные сайта.":"Разрешение отключено.");
  }
  serverConsentGeneral.onchange=()=>toggleConsent("general",serverConsentGeneral);serverConsentArchive.onchange=()=>toggleConsent("archive",serverConsentArchive);refreshConsent();
  window.addEventListener("storage",e=>{if(e.key===C.CHAT_CONSENT_KEY||e.key===null)refreshConsent()});
