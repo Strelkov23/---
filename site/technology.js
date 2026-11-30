@@ -82,7 +82,39 @@ const Technology=(()=>{
   for(let i=1;i<rows.length;i++)for(const key of ['base','changed'])if(rows[i][key]+1e-6*Math.max(1,rows[i-1][key])<rows[i-1][key])throw Error('Нарушена монотонность оптимальной цели');
   return {axis,rows};
  }
- return {structure,calculate,allocate,frontier};
+ // Replace selected imported intermediate inputs by explicit domestic suppliers.
+ // Fixed 2021 valuation; the replacement cost ratio is a scenario assumption.
+ function substitute(m,p){
+  P.matrix(m);
+  const n=m.names.length;
+  if(!m.compatible||!Array.isArray(m.output)||m.output.length!==n||m.output.some(v=>!finite(v)||v<=0)||m.demand.some(v=>!finite(v)||v<0)||m.imported.some(v=>v<0)||m.residual.some(v=>v< -1e-9))throw Error('Несовместимый баланс');
+  if(!Array.isArray(p.routes)||p.routes.length>n||!within(p.growth,0,20)||!within(p.spare,0,100)||!within(p.importLimit,0,1e7))throw Error('Некорректные параметры замещения');
+  const A=m.A.map(r=>[...r]),imp=[...m.imported],seen=new Set(),routes=[];
+  for(const r of p.routes){
+   if(![r.buyer,r.supplier].every(i=>Number.isInteger(i)&&i>=0&&i<n)||seen.has(r.buyer)||!within(r.share,0,100)||!within(r.costRatio,.1,3))throw Error('Некорректный маршрут замещения');
+   seen.add(r.buyer);const removed=imp[r.buyer]*r.share/100,added=removed*r.costRatio;
+   imp[r.buyer]-=removed;A[r.supplier][r.buyer]+=added;
+   routes.push({...r,removed,added});
+  }
+  const demand=m.demand.map(v=>v/1000*(1+p.growth/100));
+  const evaluate=(a,q)=>{
+   const M=a.map((r,i)=>r.map((v,j)=>(i===j?1:0)-v)),w=P.linear(M,Array(n).fill(1));
+   if(w.some(v=>!finite(v)||v<=0))throw Error('Новая технология не продуктивна');
+   const output=P.linear(M,demand),domestic=a.map(r=>dot(r,output));
+   const residual=Math.max(...output.map((v,i)=>Math.abs(v-domestic[i]-demand[i])));
+   if(output.some(v=>!finite(v)||v< -1e-8)||residual>1e-7*Math.max(1,...output))throw Error('Невязка баланса');
+   const cost=P.linear(M.map((_,i)=>M.map(r=>r[i])),q.map((v,i)=>v+m.residual[i]));
+   if(cost.some(v=>!finite(v)||v<0))throw Error('Некорректный индекс затрат');
+   const imports=output.map((v,i)=>v*q[i]),totalImports=sum(imports),capacity=m.output.map(v=>v/1000*(1+p.spare/100));
+   const capacityUpper=Math.min(1,...output.map((v,i)=>v>0?capacity[i]/v:1));
+   const importUpper=totalImports>0?Math.min(1,p.importLimit/totalImports):1,alpha=Math.min(capacityUpper,importUpper);
+   return {output,domestic,imports,cost,capacity,capacityUpper,importUpper,alpha,totalImports,totalOutput:sum(output),finalDemand:sum(demand),feasibleDemand:alpha*sum(demand),basket:sum(demand)>0?100*dot(cost,demand)/sum(demand):null,residual};
+  };
+  const base=evaluate(m.A,m.imported),changed=evaluate(A,imp);
+  const flows=routes.map(r=>({...r,removedAtChangedOutput:r.removed*changed.output[r.buyer],addedAtChangedOutput:r.added*changed.output[r.buyer]}));
+  return {base,changed,flows,A,imp,demand,rows:m.names.map((name,i)=>({name,outputBase:base.output[i],outputChanged:changed.output[i],importsBase:base.imports[i],importsChanged:changed.imports[i],capacity:changed.capacity[i],shortfall:Math.max(0,changed.output[i]-changed.capacity[i]),costIndex:100*changed.cost[i]}))};
+ }
+ return {structure,calculate,allocate,frontier,substitute};
 })();
 if(typeof module!=='undefined')module.exports=Technology;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -127,4 +159,40 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   $('tech-example').onclick=()=>{fields.material.forEach(e=>e.value=10);fields.imported.forEach(e=>e.value=5);fields.productivity.forEach(e=>e.value=15);clear()};
   $('tech-reset').onclick=()=>{$('tech-form').reset();keys.forEach(([k,v])=>fields[k].forEach(e=>e.value=v));laborState();clear()};clear();
  }catch(err){console.error(err);$('tech-status').textContent='Не удалось загрузить баланс.'}
+});
+
+if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
+ const $=id=>document.getElementById(id),host=$('tech-form');if(!host)return;
+ const section=document.createElement('section');section.id='domestic-substitution';
+ const make=(tag,txt,parent=section)=>{const e=document.createElement(tag);e.textContent=txt;parent.append(e);return e;};
+ make('h2','Замещение импортных ресурсов отечественными поставками');
+ make('p','Для каждой группы-покупателя выберите отечественного поставщика и долю заменяемых прямых импортных затрат. Коэффициент стоимости определяет, сколько рублей отечественных промежуточных затрат приходится на рубль снятого импорта в оценке 2021 года. Решается новая межотраслевая система при одинаковом конечном спросе. Это условная схема, не проверка взаимозаменяемости конкретных товаров.');
+ const controls=make('div','');controls.className='project-controls';
+ const field=(parent,label,id,v,min,max)=>{const l=make('label',label,parent),e=make('input','',l);e.id=id;e.type='number';e.value=String(v);e.min=String(min);e.max=String(max);e.step='any';return e;};
+ const growth=field(controls,'Прирост конечного спроса, %','sub-growth',0,0,20),spare=field(controls,'Резерв выпуска относительно базы, %','sub-spare',10,0,100),cap=field(controls,'Лимит промежуточного импорта, млрд ₽','sub-cap',100000,0,1e7);
+ const inputs=make('div','');inputs.className='table-scroll';
+ const status=make('p','Проверка данных…');status.id='sub-status';status.setAttribute('role','status');
+ const run=make('button','Рассчитать замещение'),exp=make('button','Скачать расчёт CSV');run.type=exp.type='button';run.id='sub-run';exp.id='sub-export';run.disabled=exp.disabled=true;
+ const summary=make('div',''),detail=make('div','');summary.id='sub-summary';detail.id='sub-results';summary.className=detail.className='table-scroll';
+ make('p','Валовой выпуск не равен ВВП. Рост отечественных промежуточных затрат может увеличить валовой выпуск без роста конечного спроса. Индекс затрат не является ИПЦ. Лимиты мощности и импорта условны; инвестиционная стоимость перехода, труд и логистика не включены.');
+ host.closest('section').after(section);
+ const fmt=v=>Number.isFinite(v)?v.toLocaleString('ru-RU',{maximumFractionDigits:4}):'—';
+ const table=(parent,heads,rows)=>{const t=document.createElement('table'),h=t.createTHead().insertRow(),b=t.createTBody();for(const name of heads){const th=document.createElement('th');th.textContent=name;th.scope='col';h.append(th);}for(const r of rows){const tr=b.insertRow();for(const v of r){const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v;}}parent.replaceChildren(t);};
+ try{
+  const manifest=await Provenance.validateManifest(await load('data-manifest.json')),entry=await Provenance.get(manifest,'price-data.json',root),m=entry.data;
+  const routes=m.names.map((name,i)=>{const parent=document.createElement('div'),select=make('select','',parent);select.id='sub-supplier-'+i;select.setAttribute('aria-label','Поставщик для '+name);select.replaceChildren(...m.names.map((n,j)=>new Option(n,String(j))));select.value=String(i);return {select,share:field(parent,'Доля: '+name,'sub-share-'+i,0,0,100),ratio:field(parent,'Стоимость: '+name,'sub-ratio-'+i,1,.1,3)};});
+  table(inputs,['Покупатель','Прямой импорт, % выпуска','Отечественный поставщик','Доля замещения, %','Коэффициент стоимости'],m.names.map((name,i)=>[name,fmt(100*m.imported[i]),routes[i].select,routes[i].share,routes[i].ratio]));
+  let latest=null;const clear=()=>{latest=null;exp.disabled=true;summary.replaceChildren();detail.replaceChildren();status.textContent='Параметры изменены. Запустите расчёт.';};
+  for(const e of [growth,spare,cap,...routes.flatMap(r=>[r.select,r.share,r.ratio])]){e.addEventListener('input',clear);e.addEventListener('change',clear);}
+  run.onclick=()=>{clear();try{
+   if([growth,spare,cap,...routes.flatMap(r=>[r.share,r.ratio])].some(e=>e.value===''||!e.validity.valid))throw Error('Проверьте параметры');
+   const p={growth:growth.valueAsNumber,spare:spare.valueAsNumber,importLimit:cap.valueAsNumber,routes:routes.map((r,i)=>({buyer:i,supplier:Number(r.select.value),share:r.share.valueAsNumber,costRatio:r.ratio.valueAsNumber}))},r=Technology.substitute(m,p);latest={p,r};
+   status.textContent='Баланс пересчитан. Изменение промежуточного импорта: '+fmt(r.changed.totalImports-r.base.totalImports)+' млрд ₽ · общая достижимая доля спроса: '+fmt(100*r.changed.alpha)+'%.';
+   const metrics=[['Конечный спрос','finalDemand'],['Валовой выпуск','totalOutput'],['Промежуточный импорт','totalImports'],['Достижимый конечный спрос','feasibleDemand'],['Индекс затрат','basket']];
+   table(summary,['Показатель','Исходная технология','Замещение','Изменение'],metrics.map(([name,k])=>[name,fmt(r.base[k]),fmt(r.changed[k]),fmt(r.base[k]===null||r.changed[k]===null?null:r.changed[k]-r.base[k])]));
+   table(detail,['Группа','Выпуск до','Выпуск после','Импорт до','Импорт после','Лимит выпуска','Разрыв выпуска','Индекс затрат'],r.rows.map(a=>[a.name,...[a.outputBase,a.outputChanged,a.importsBase,a.importsChanged,a.capacity,a.shortfall,a.costIndex].map(fmt)]));exp.disabled=false;
+  }catch(e){status.textContent='Расчёт недоступен: '+e.message;}};
+  exp.onclick=()=>{if(!latest)return;const {r,p}=latest;csv('domestic-import-substitution.csv',[['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Прирост спроса, %',p.growth],['Резерв выпуска, %',p.spare],['Лимит импорта, млрд ₽',p.importLimit],['Доля исполнения базы',r.base.alpha],['Доля исполнения сценария',r.changed.alpha],['Покупатель','Поставщик','Доля замещения','Коэффициент стоимости','Снятый импортный коэффициент','Добавленный отечественный коэффициент','Снятый импорт при новом выпуске','Добавленная поставка при новом выпуске'],...r.flows.map(a=>[m.names[a.buyer],m.names[a.supplier],a.share,a.costRatio,a.removed,a.added,a.removedAtChangedOutput,a.addedAtChangedOutput]),['Группа','Выпуск до','Выпуск после','Импорт до','Импорт после','Лимит выпуска','Разрыв','Индекс затрат'],...r.rows.map(a=>[a.name,a.outputBase,a.outputChanged,a.importsBase,a.importsChanged,a.capacity,a.shortfall,a.costIndex])]);};
+  run.disabled=false;run.onclick();
+ }catch(e){status.textContent='Проверенные данные недоступны: '+e.message;}
 });
