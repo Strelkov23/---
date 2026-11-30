@@ -72,6 +72,18 @@ const ResearchSynthesisReport=(()=>{
   cards.push({id:'knowledge-5',title:clip(bib.title,220),description:[clip(bib.authors,180),clip(bib.source,160),clip(bib.date,40),clip(bib.doi,120)].filter(Boolean).join(' · ')||'Библиографическая запись без дополнительных метаданных.',limit:'Только библиографические сведения. Полный текст не анализировался; нельзя приписывать авторам выводы или цитаты.',href:bib.url});
   return {kind:'research-draft',fingerprint:model.fingerprint,cards,total:5,eligible:5,question:q,experiment:exp,statistic:s,bibliography:bib};
  }
+ function canDraft(v){return v?.statistics?.state==='reproduced'&&['reproduced','unsupported'].includes(v?.model?.state);}
+ function verifiedCards(cards,v){
+  if(!canDraft(v))throw Error('Сначала завершите сверку источников без расхождений.');
+  return cards.map((c,i)=>{
+   if(i<3){
+    const status=v.model.state==='reproduced'?'Повторный расчёт совпал; не независимая валидация. ':'Модель не поддерживает повторный расчёт; результат импортирован. ';
+    return {...c,limit:clip(status+c.limit.replace(' Импортированный протокол, не пересчитан независимо.',''),300)};
+   }
+   if(i===3)return {...c,limit:'Значения сверены с опубликованным снимком и паспортом. Пропуски не заполнены. Не причинная оценка.'};
+   return {...c};
+  });
+ }
  function report(d){return ['Научно-аналитический материал — исследовательский протокол','Вопрос: '+d.question,'Общий заявленный отпечаток: '+d.fingerprint,'Импортированные источники и расчёты не прошли независимую проверку. Сопоставимость редакции не доказывает причинной связи.','',...d.cards.flatMap(c=>['['+c.id+'] '+c.title,c.description,c.limit,c.href,'']),...(d.verification?['Сверка с опубликованными данными:',verificationText(d.verification),'']:[]),'Полный протокол эксперимента:',JSON.stringify(d.experiment.data,null,2),'','Статистические наблюдения:',JSON.stringify(d.statistic,null,2),'','Библиографическая запись:',P.reference(d.bibliography,0),'','Следующие шаги: проверить первоисточники, методику, альтернативные объяснения и устойчивость результатов.'].join('\n')}
  function draw(project){
   const $=id=>document.getElementById(id);if(!$('rp-syn-experiment'))return;
@@ -82,13 +94,21 @@ const ResearchSynthesisReport=(()=>{
   exp.disabled=!experiments.length;bib.disabled=!items.length;file.disabled=!project;question.disabled=!project;series.disabled=true;build.disabled=true;ai.disabled=save.disabled=true;
   function invalidate(){latest=null;host.replaceChildren();checkStatus.textContent='';check.disabled=true;ai.disabled=save.disabled=true;build.disabled=!stat||!experiments.length||!items.length||!series.options.length;}
   exp.onchange=bib.onchange=series.onchange=question.oninput=invalidate;
-  file.onchange=async()=>{const f=file.files[0],id=++epoch;stat=null;series.replaceChildren();series.disabled=true;invalidate();if(!f)return;
-   try{if(f.size>2_000_000)throw Error('Файл превышает 2 МБ');const raw=JSON.parse(await f.text());if(id!==epoch||$('rp-select').value!==project?.id)return;if(!Array.isArray(raw.series)||raw.series.length>20)throw Error('Нет допустимых рядов.');
+  const readFile=async()=>{const f=file.files[0],id=++epoch;stat=null;series.replaceChildren();series.disabled=true;invalidate();if(!f)return;
+   try{if(f.size>2_000_000)throw Error('Файл превышает 2 МБ');const raw=JSON.parse(await f.text());if(id!==epoch||file.onchange!==readFile||$('rp-select').value!==project?.id)return;if(!Array.isArray(raw.series)||raw.series.length>20)throw Error('Нет допустимых рядов.');
     const options=[];for(let i=0;i<raw.series.length;i++){try{const s=statistical(raw,i);options.push(new Option(s.title+' · '+s.unit,String(i)))}catch{}}
     if(!options.length)throw Error('Нет сопоставимых рядов.');stat=raw;series.replaceChildren(...options);series.disabled=false;invalidate();status.textContent='Выберите ряд и сформируйте материал.';
-   }catch(e){if(id===epoch)status.textContent='Импорт отклонён: '+e.message}
+   }catch(e){if(id===epoch&&file.onchange===readFile)status.textContent='Импорт отклонён: '+e.message}
   };
-  build.onclick=()=>{invalidate();try{latest=prepare(experiments.find(x=>x.id===exp.value),stat,Number(series.value),items[Number(bib.value)],question.value);for(const c of latest.cards){const art=document.createElement('article');for(const [tag,value] of [['h3','['+c.id+'] '+c.title],['p',c.description],['p',c.limit]]){const el=document.createElement(tag);el.textContent=value;art.append(el)}host.append(art)}ai.disabled=save.disabled=check.disabled=false;status.textContent='Подготовлено 5 карточек. Заметки проекта и полный протокол не передаются ИИ.'}catch(e){status.textContent=e.message}};
+  file.onchange=readFile;
+  function preview(cards){
+   host.replaceChildren();
+   for(const c of cards){const art=document.createElement('article');for(const [tag,value] of [['h3','['+c.id+'] '+c.title],['p',c.description],['p',c.limit]]){const el=document.createElement(tag);el.textContent=value;art.append(el)}host.append(art)}
+  }
+  build.onclick=()=>{invalidate();try{
+   latest=prepare(experiments.find(x=>x.id===exp.value),stat,Number(series.value),items[Number(bib.value)],question.value);
+   preview(latest.cards);status.textContent='Подготовлено 5 карточек. Выполняется сверка; заметки и полный протокол не передаются ИИ.';handler();
+  }catch(e){status.textContent=e.message}};
   const handler=async()=>{
    if(!latest)return;const current=latest,raw=stat,index=Number(series.value);
    check.disabled=ai.disabled=save.disabled=true;checkStatus.textContent='Сверка с опубликованным снимком…';
@@ -96,17 +116,18 @@ const ResearchSynthesisReport=(()=>{
     const v=await verifySources(current.experiment,raw,index);
     if(latest!==current||check.onclick!==handler)return;
     current.verification=v;checkStatus.textContent=verificationText(v);
-    // Keep the conservative evidence limits even on successful replay.
-    ai.disabled=v.statistics.state!=='reproduced'||!['reproduced','unsupported'].includes(v.model.state);
+    ai.disabled=!canDraft(v);
+    preview(canDraft(v)?verifiedCards(current.cards,v):current.cards);
+    status.textContent=canDraft(v)?(v.model.state==='unsupported'?'Статистика сверена. Модель не проверена повторно; ИИ получит это ограничение.':'Статистика и эксперимент сверены. Можно подготовить черновик.'):'Обнаружено препятствие для передачи ИИ. Скачайте локальный протокол для проверки.';
     save.disabled=false;
-   }catch(e){if(latest!==current||check.onclick!==handler)return;delete current.verification;checkStatus.textContent='Сверка недоступна: '+e.message;ai.disabled=true;save.disabled=false;}
+   }catch(e){if(latest!==current||check.onclick!==handler)return;delete current.verification;checkStatus.textContent='Сверка недоступна: '+e.message;status.textContent='Повторите сверку или скачайте локальный протокол. Передача ИИ недоступна.';preview(current.cards);ai.disabled=true;save.disabled=false;}
    finally{if(latest===current&&check.onclick===handler)check.disabled=false;}
   };
   check.onclick=handler;
-  ai.onclick=()=>{if(!latest)return;const {kind,fingerprint,cards,total,eligible,question}=latest;if(document.dispatchEvent(new CustomEvent('economic-model-evidence',{detail:{kind,fingerprint,cards,total,eligible,question},cancelable:true})))status.textContent='Панель ИИ недоступна.'};
+  ai.onclick=()=>{if(!latest||ai.disabled||!canDraft(latest.verification))return;const {kind,fingerprint,total,eligible,question}=latest,cards=verifiedCards(latest.cards,latest.verification);if(document.dispatchEvent(new CustomEvent('economic-model-evidence',{detail:{kind,fingerprint,cards,total,eligible,question},cancelable:true})))status.textContent='Панель ИИ недоступна.'};
   save.onclick=()=>{if(!latest)return;const url=URL.createObjectURL(new Blob([report(latest)],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='research-synthesis.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)};
   status.textContent=project?'Выберите эксперимент, библиографическую запись и импортируйте статистический доклад.':'Выберите или создайте проект.';
  }
- return {statistical,identify,verifyStatistical,verifySources,verificationText,prepare,report,draw};
+ return {statistical,identify,verifyStatistical,verifySources,verificationText,canDraft,verifiedCards,prepare,report,draw};
 })();
 if(typeof module!=='undefined')module.exports=ResearchSynthesisReport;

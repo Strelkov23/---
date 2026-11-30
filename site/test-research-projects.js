@@ -113,3 +113,21 @@ console.log('Research projects: validation, DOI deduplication and non-destructiv
  assert.equal(S.verifyStatistical(report,0,manifest,registry,{...entry,sha256:'d'.repeat(64)}).state,'snapshot_mismatch');
  console.log('Scientific synthesis: exact source levels, passport and snapshot verification passed');
 }
+
+{
+ const S=require('./research-synthesis-report.js');
+ const cards=Array.from({length:5},(_,i)=>({id:'knowledge-'+(i+1),limit:i===4?'Только библиография.':'Ограничение. Импортированный протокол, не пересчитан независимо.'}));
+ const state=(statistics,model)=>({statistics:{state:statistics},model:{state:model}});
+ assert.equal(S.canDraft(undefined),false);
+ for(const s of ['mismatch','passport_mismatch','snapshot_mismatch','unavailable'])assert.equal(S.canDraft(state(s,'reproduced')),false);
+ for(const s of ['mismatch','observation_mismatch','snapshot_mismatch','unavailable'])assert.equal(S.canDraft(state('reproduced',s)),false);
+ const verified=state('reproduced','reproduced'),partial=state('reproduced','unsupported');
+ assert.equal(S.canDraft(verified),true);assert.equal(S.canDraft(partial),true);
+ assert.match(S.verifiedCards(cards,verified)[0].limit,/Повторный расчёт совпал/);
+ assert.match(S.verifiedCards(cards,partial)[0].limit,/не поддерживает повторный расчёт/);
+ assert.match(S.verifiedCards(cards,verified)[3].limit,/сверены с опубликованным снимком/);
+ assert.deepEqual(S.verifiedCards(cards,verified)[4],cards[4]);
+ assert.throws(()=>S.verifiedCards(cards,state('mismatch','reproduced')));
+ assert.match(cards[0].limit,/Импортированный протокол/);
+ console.log('Scientific AI handoff: mandatory verification, partial-model disclosure and fail-closed gate passed');
+}
