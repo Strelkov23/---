@@ -3,6 +3,8 @@ No model download, external research requests, or WebGPU quality claim.
 Run against the existing offline-build HTTP server on port 8765.
 """
 import os
+import json
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 MODEL = """export const prebuiltAppConfig={model_list:[{model_id:'Qwen2.5-1.5B-Instruct-q4f16_1-MLC'}]};
@@ -415,6 +417,42 @@ def main():
         assert not imports and not server_errors,(imports,server_errors)
         server_page.close()
         print("Server chat browser regression passed",flush=True)
+        research=browser.new_page(viewport={"width":390,"height":844},accept_downloads=True)
+        mock_status(research)
+        research_errors, research_requests=[],[]
+        research.on("pageerror",lambda e:research_errors.append(str(e)))
+        research.on("dialog",lambda d:d.accept())
+        def serve_evidence(route):
+            headers={"Access-Control-Allow-Origin":"http://localhost:8765","Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type"}
+            if route.request.method=="OPTIONS":
+                route.fulfill(status=204,headers=headers)
+                return
+            research_requests.append(route.request.post_data_json)
+            body={"choices":[{"message":{"content":"Выпуск 100 млн руб. [knowledge-1]"},"finish_reason":"length"}]}
+            route.fulfill(status=200,content_type="application/json",headers=headers,body=json.dumps(body))
+        research.route("https://ai.example.org/v1/chat",serve_evidence)
+        research.goto("http://localhost:8765/research-projects.html",wait_until="load")
+        research.locator("#gea-toggle").click()
+        research.get_by_text("Серверный режим ИИ",exact=True).click()
+        research.get_by_role("textbox",name="HTTPS-адрес сервера ИИ").fill("https://ai.example.org/v1/chat")
+        packet={"kind":"research-draft","fingerprint":"a"*64,"cards":[{"id":"knowledge-1","title":"Выпуск","description":"100 млн руб.","limit":"Сценарий","href":"scenario.html"}],"total":1,"eligible":1,"question":"Проверка выпуска"}
+        research.evaluate("(p)=>document.dispatchEvent(new CustomEvent('economic-model-evidence',{detail:p,cancelable:true}))",packet)
+        research.locator("#gea-model-send").click()
+        research.wait_for_function("document.querySelector('#gea-model-audit')?.textContent.includes('Ответ неполный')")
+        assert research.locator("#gea-model-audit").get_attribute("open") is not None
+        with research.expect_download() as downloaded:
+            research.locator("#gea-model-download").click()
+        exported=Path(downloaded.value.path()).read_text()
+        assert "Ответ неполный" in exported and "Требуется проверка" in exported and packet["fingerprint"] in exported and "[knowledge-1]" in exported
+        assert len(research_requests)==1
+        research.evaluate("document.dispatchEvent(new CustomEvent('economic-model-invalidate',{detail:{kind:'research-draft'}}))")
+        assert not research.locator("#gea-model-evidence").is_visible()
+        assert research.locator("#gea-model-download").count()==0
+        research.locator("#gea-model-send").evaluate("(el)=>el.click()")
+        assert len(research_requests)==1
+        assert not research_errors,research_errors
+        research.close()
+        print("Scientific draft audit, export and invalidation browser regression passed",flush=True)
         browser.close()
 
 if __name__=="__main__":
