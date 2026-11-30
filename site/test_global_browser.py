@@ -637,6 +637,11 @@ with sync_playwright() as p:
         assert "Снимок" in page.locator("#registry-signal-status").inner_text()
         assert "Одновременные статистические сигналы" in page.locator("#registry-signal-clusters").inner_text()
         assert "Не включено в сравнение" in page.locator("#registry-signal-clusters").inner_text()
+        assert "Отраслевые предупреждения" in page.locator("#registry-sector-signals").inner_text()
+        assert "Отраслевой анализ недоступен" not in page.locator("#registry-sector-signals").inner_text()
+        assert "Без точной отраслевой привязки" in page.locator("#registry-sector-signals").inner_text()
+        assert page.locator("#registry-sector-export").is_disabled()
+
         if page.locator("#registry-cluster-export").is_enabled():
             with page.expect_download() as clusters:
                 page.locator("#registry-cluster-export").click()
