@@ -85,3 +85,19 @@ console.log('Sector momentum comparison tests passed');
  assert.throws(()=>I.assess(0,p));assert.throws(()=>I.assess(80,{...p,capitalCost:0}));assert.throws(()=>I.assess(80,{...p,lag:1.5}));
  console.log('Sector investment tests passed');
 }
+
+{
+ const P=require('./sector-policy.js');
+ const p={years:3,lag:1,retirement:0,demandGrowth:10,target:80,capitalCost:2,price:3,variableCost:1,discount:0};
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b);
+ const a=P.assess(80,p,0,20,100,1);
+ near(a.extraOutput,24);near(a.publicCost,60);near(a.resourceNPV,-12);near(a.privateNPV,48);near(a.costPerExtra,2.5);
+ const b=P.assess(80,p,0,20,0,.1);
+ near(b.extraOutput,0);near(b.publicCost,30);near(b.unused,30);near(b.privateNPV,30);near(b.resourceNPV,0);assert.equal(b.costPerExtra,null);
+ const c=P.assess(80,{...p,discount:10},5,20,50,1000);
+ assert.ok(c.rows.every(r=>r.spent<=20&&r.remaining>=0));
+ near(c.privateNPV-c.publicPV,c.resourceNPV);
+ const zero=P.assess(80,p,5,0,100,10);near(zero.extraOutput,0);near(zero.publicCost,0);near(zero.privateNPV,0);
+ assert.throws(()=>P.assess(80,p,0,20,101,1));assert.throws(()=>P.assess(80,p,-1,20,50,1));
+ console.log('Sector policy tests passed');
+}
