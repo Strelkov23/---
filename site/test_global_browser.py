@@ -630,6 +630,21 @@ with sync_playwright() as p:
         page.goto("http://localhost:8765/data-registry.html?id=wdi%3ASL.UEM.TOTL.ZS",wait_until="load")
         page.wait_for_function("document.querySelector('#registry-status').textContent.includes('Найдено: 1 из')")
         assert page.locator("#registry-list article").count()==1
+        page.locator("#registry-list article button").first.click()
+        page.locator("#registry-signal-run").click()
+        page.wait_for_function("!document.querySelector('#registry-signal-export').disabled")
+        assert page.locator("#registry-signal-results article").count()==1
+        assert "Снимок" in page.locator("#registry-signal-status").inner_text()
+        with page.expect_download() as signals:
+            page.locator("#registry-signal-export").click()
+        assert signals.value.suggested_filename=="statistical-signals.csv"
+        signal_content=signals.value.path().read_text(encoding="utf-8-sig")
+        assert "wdi:SL.UEM.TOTL.ZS" in signal_content and "source_sha256" in signal_content
+        assert manifest["data_fingerprint"] in signal_content
+        page.locator("#registry-clear").click()
+        page.locator("#registry-signal-export").click()
+        assert page.locator("#registry-signal-export").is_disabled()
+        assert "Подборка изменилась" in page.locator("#registry-signal-status").inner_text()
         historical=json.loads(Path("historical.json").read_text())
         debts=[s for s in historical["series"] if s["title"] in ("Кредиторская задолженность организаций: Всего","Кредиторская задолженность организаций: Просроченная") and s["source"].endswith("/data_11_socio_economic_102_v20260313.zip")]
         if len(debts)==2:
