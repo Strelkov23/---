@@ -1,5 +1,5 @@
 {
-  "built": "2026-11-30T11:42:19+00:00",
+  "built": "2026-11-30T12:02:44+00:00",
   "errors": [],
   "warnings": [
     "Исторические ряды: исключено служебных кодов пропусков и конфиденциальности 2261",
@@ -47,7 +47,7 @@
     "История · Инвестиции в основной капитал в фактически действовавших ценах · Ошибка: https://rosstat.gov.ru/storage/mediabank/Invest_sub_2000-2025.xlsx · HTTP Error 404: Not Found; https://rosstat.gov.ru/storage/mediabank/Inv_reg_kv_2020-2025.xlsx · HTTP Error 404: Not Found"
   ],
   "counts": {
-    "archive": 13287,
+    "archive": 13352,
     "papers": 10028,
     "indicators": 108,
     "indicators_with_data": 108,
@@ -210,7 +210,7 @@
     "normalized_sources": 5,
     "normalized_observations": 9114,
     "normalized_numeric": 9114,
-    "transport_events": 1255,
+    "transport_events": 1261,
     "transport_versions": 332,
     "transport_failed": 40,
     "pipeline_sources": 10,
@@ -232,11 +232,11 @@
   },
   "files": {
     "archive.json": {
-      "sha256": "646072138db1eaa65f06632c9286f48069cc7f0e9b80ae863f16b4781695a93c",
-      "bytes": 7221864
+      "sha256": "918970365aceb3a5e34077b301c4e8e74cebcf650336be36cf05f39ef4cd7183",
+      "bytes": 7267834
     },
     "literature.json": {
-      "sha256": "422decc1eaa0dd778c85aaaf4319f7654641d0d524bdf1f56210660f8e400fa0",
+      "sha256": "c4bc5d495ac2269a18983bef6eb5e12e57d0a12f44805dd042cc72f2ef2e21bd",
       "bytes": 6867041
     },
     "compare.json": {
@@ -252,11 +252,11 @@
       "bytes": 13787
     },
     "industry.json": {
-      "sha256": "5f1e54d54d9d9dead49c6c73a95e579c4419ecbc2e892548877952d948520294",
+      "sha256": "99f601d2ad90f9744173a1799e51536b82ca6954220e7d3214850633a2f8aa65",
       "bytes": 14385
     },
     "cbr.json": {
-      "sha256": "b1ba8832861c0bec199d3474bd9840d76b5f7bc3cdb3ee8792abea9de1a41535",
+      "sha256": "c65c17ae3f4b4dea12f64e28451b4a68baef94c49862fb1b83c5d408f44c76ff",
       "bytes": 55829
     },
     "sectors.json": {
@@ -264,27 +264,27 @@
       "bytes": 10783
     },
     "status.json": {
-      "sha256": "d17b8c92f41c2e1f432cf38e2dde7a73edd1a4256f993900d37b08d4c7459adc",
+      "sha256": "e8f8e9f339b71557fe493d2e5f05eca6a241c4b28b5dba6c60f5a1846acad659",
       "bytes": 40501
     },
     "links.json": {
-      "sha256": "31a705fc88c7e9d41ecd9da9e1a4f9b528162696f038c02206e7be0ba782079a",
-      "bytes": 2450571
+      "sha256": "2a16fc084cedcb8cf285253ba38d8dbe0dc1132a3e53b85f9f7f31fadbd3bc86",
+      "bytes": 2460368
     },
     "national.json": {
-      "sha256": "92eb4b80d4faa7b23a8297ba11162af682e792a8f9866bb0651ca4e0f3e7fccf",
+      "sha256": "a87be7e15da2941bbf3fafaaa4f46e27f7ad73ab229f9cdcc02483878aa04989",
       "bytes": 773411
     },
     "historical.json": {
-      "sha256": "830e9653360f6936c9a35e341f4188390a382e96b488d8a6d15b9cb7a49d73f9",
+      "sha256": "d930061223a0cd2c3fc8d89e7b17f2b0adf7cf20a9719540021dbedf28840778",
       "bytes": 279197
     },
     "industrial.json": {
-      "sha256": "ff3a4ae113fd09761d83be8db51f5bf0688c8f2ebcade417b5d7d4dce94e6902",
+      "sha256": "4b8ed97c3e19af3566862929ff190298c039e29919b75e6b5ee4d49b5b3495e4",
       "bytes": 6051460
     },
     "sector-passports.json": {
-      "sha256": "2fd3d7e0838ac704e75abbb763a690bcfdd2451a9732ebdec5090d1bdc1be8be",
+      "sha256": "30bf3d6f401da1fe7ce1ba56b375a1771380ff0b2d48d5fd1ebe3535f1d1ba56",
       "bytes": 845011
     },
     "regional-boundaries.json": {
@@ -312,43 +312,43 @@
       "bytes": 584
     },
     "freshness.json": {
-      "sha256": "2ebdfc9a7d59558ee7c378745e7d11231b19db880ef3be9e0d5a68a028db1485",
+      "sha256": "b8e94e9b615dc67ecc565eaca8fe6a37458cc2ef16fe674027f0474c0e05d96c",
       "bytes": 211048
     },
     "stat-revisions.json": {
-      "sha256": "1197b550feb1988bfaa52c530a19fefed4af22bc7d56b9972e2184a18a9939eb",
+      "sha256": "8851f2f59f48597036f334b44a075667fae98c3d4d3e38602d05749d9954f258",
       "bytes": 24025
     },
     "consistency.json": {
-      "sha256": "803596080b7940b7b23fe45b7219eaf74378f2feeb915f52176ac4d49039254c",
+      "sha256": "68b17bc5cccd3c0a826b777d78ec145b56ae52d7c6ed0add589cc47ac9b1d490",
       "bytes": 312499
     },
     "finance-workbooks.json": {
-      "sha256": "2cd4db188a08259f65cf0e5e4736206e899e24085d94807091041ccb83ad8e82",
+      "sha256": "7fdf42316c5f041351f084a10696a922f4bcd1440f242214173c860282cb60b3",
       "bytes": 683539
     },
     "rosstat-workbooks.json": {
-      "sha256": "159ade2218a58e1aa254ebd21c716b1dad99ae7bdef75677e999fbe912e421eb",
+      "sha256": "46a7223b8533fe151225c7c82b8d0c2d82d0ab04fe9c50beadf576a8555cab26",
       "bytes": 1184935
     },
     "federal-budget.json": {
-      "sha256": "4491d7b1f2855e91b6454d4200d9d5bb4473d3a76ecd9abefeae417c2cae966b",
+      "sha256": "ea9845d74e96602bab657726785fed830bd2cbae0c8663fd4c7d0b98d9b557a7",
       "bytes": 7354
     },
     "regional-manufacturing.json": {
-      "sha256": "6395c9cd94eff3f2c2a03655cdd1066eeeeb0659a9a55fe376756a1dff13a658",
+      "sha256": "da6cff60469999b93594b78db7a3c745710e0c4d7846fe081c1a6838fd9406b9",
       "bytes": 1519527
     },
     "regional-mining-energy.json": {
-      "sha256": "9fc4a373c98372849b6523c9242fa333ca03c51e4e45bf70b6f6561ff5e4cbc1",
+      "sha256": "8134f8cc558e7ff94a88a31f1db63f5dfceaadad97ca0da55fa18a20dd20d7c6",
       "bytes": 1115210
     },
     "industrial-parks.json": {
-      "sha256": "ba1d7860b7e7023937e0ca62a919fe2a3372148dc8ad22b010c0a33b690c92df",
+      "sha256": "4c4d783d1ba86a25a6afa84848f551afa3739ad725d7314b78ce36713b6b2266",
       "bytes": 132614
     },
     "park-certificates.json": {
-      "sha256": "23747e36d2a5695229bb844f0f2aa7fec56ca063f23fa6e5c596869fd97dd215",
+      "sha256": "cab80543aba01408b26998e4c09bd52e046a303529a887ad267985ddb1d6d7db",
       "bytes": 5100
     },
     "frp-snapshot.json": {
@@ -356,23 +356,23 @@
       "bytes": 2761
     },
     "investment-projects.json": {
-      "sha256": "fc6478a9a06559f097bb9b6395d0335301bd066747ac2d99f4fa0b4513c97446",
+      "sha256": "ed2d9b8d72a391fd1de7fbf07130e798dd155d5f99107d729482227e6b959623",
       "bytes": 44385
     },
     "amur-projects.json": {
-      "sha256": "40f874d055e7a182cf002bafdd0a47d9752c97170a78b97bccdaa8746d3b2672",
+      "sha256": "c30432c9d115f70e95f779192bcd54275ceab5966ac0ed83f35c33e67cb62a9e",
       "bytes": 219269
     },
     "krasnodar-projects.json": {
-      "sha256": "010e0ce5b4f2c921f1d0a5357156c59cf1eba6b59d2a46bb0a3a25c22442b8c6",
+      "sha256": "809e9011fe5a19eedbe1f5bf4a9bb4d1d38e63fe568f2cd705f8243ad10517ae",
       "bytes": 94575
     },
     "project-coverage.json": {
-      "sha256": "2eb16c71c4692fc7322b72505a02e2305b960dd40316fe8f689970a7b34ea81c",
+      "sha256": "3242a17ccb60fd9e81f4e4e001787d3f26b46d1b213ea25c9f3ba4a68f3b1428",
       "bytes": 130003
     },
     "enterprise-sources.json": {
-      "sha256": "aa5af5b0b41a5a669abff5c1a01106386d1e29897e23d98686ce6661c90db597",
+      "sha256": "26ae68ceb9b27592edf20e5bc5bee2f54cb4d0f96c01d61adb50d4a8597e4017",
       "bytes": 950
     },
     "amur-enterprises.json": {
