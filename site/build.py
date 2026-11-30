@@ -346,6 +346,8 @@ agent_coordination.publish(out,m.now())
 import research_synthesis
 research_synthesis.publish(out,m.now())
 provenance.publish(page,out,m.now())
+import agent_release
+print('Research agent release gate: tasks',agent_release.validate(out))
 routes.publish(out)
 
 import link_audit
