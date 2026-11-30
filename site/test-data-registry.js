@@ -144,3 +144,19 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  assert.throws(()=>R.signalKnowledge({...report,snapshot:{fingerprint:"invalid"}}));
  console.log("Statistical AI handoff: bounded evidence, provenance, explicit omissions and no unsupported signals passed");
 }
+
+
+{
+ const meta={built:"2026-11-30",fingerprint:"a".repeat(64),registry_sha256:"b".repeat(64)};
+ const row=(id,extra={})=>({id,title:id,state:"within",period:"2025",comparison:"2024",frequency:"годовая",unit:"%",score:1,change:2,...extra});
+ const before=R.historyEntry(R.signalReport([row("a"),row("b"),row("c"),row("d"),row("e"),row("f"),row("g")],meta));
+ const after=R.historyEntry(R.signalReport([row("a",{state:"unusual",score:4}),row("b",{period:"2026",comparison:"2025"}),row("c",{unit:"руб."}),row("d",{state:"missing",score:null}),row("e",{score:2}),row("f"),row("h")],{...meta,fingerprint:"c".repeat(64)}));
+ const compared=R.compareHistory(before,after);
+ assert.deepEqual(compared.map(r=>[r.id,r.state]),[["a","state_changed"],["b","different_period"],["c","incompatible"],["d","unassessed"],["e","value_changed"],["f","unchanged"],["g","removed"],["h","added"]]);
+ assert.equal(compared[0].score_delta,3);assert.equal(compared[1].score_delta,null);assert.equal(compared[5].score_delta,0);
+ assert.equal(R.appendHistory([before],before).length,1);assert.equal(R.appendHistory([before],after).length,2);
+ const entries=Array.from({length:13},(_,i)=>({...before,fingerprint:String(i).padStart(64,"0")}));
+ assert.equal(R.appendHistory(entries,after).length,12);
+ assert.throws(()=>R.historyEntry(R.signalReport([row("a"),row("a")],meta)));
+ console.log("Local statistical history: bounded deduplication and same-period comparable changes passed");
+}
