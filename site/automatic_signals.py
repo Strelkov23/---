@@ -108,9 +108,11 @@ def history(batch, old):
     previous = old.get("builds", [])
     if previous and previous[0].get("input_fingerprint") == batch["input_fingerprint"]:
         batch = dict(batch, first_seen=previous[0].get("first_seen", previous[0]["built"]))
+        previous = previous[1:]
     else:
         batch = dict(batch, first_seen=batch["built"])
-    return [batch] + [b for b in previous if b.get("input_fingerprint") != batch["input_fingerprint"]][:MAX_BUILDS-1]
+    # Preserve A -> B -> A as three observations, not two unique hashes.
+    return [batch] + previous[:MAX_BUILDS-1]
 
 def timestamp(value):
     dt = datetime.fromisoformat(value)
@@ -165,6 +167,50 @@ def weekly_review(data):
                 scanned=latest["scanned"],states=latest["states"],events=events,recurring=recurring,
                 note="Сравнение с ближайшим сохранённым снимком не позднее границы семи дней; не точный недельный ряд. Повтор сигнала в разных отчётных периодах не доказывает непрерывность или структурный кризис.")
 
+def quality(out, data, review):
+    if data.get("schema") != 1 or data.get("method") != METHOD or data.get("groups") != sorted(GROUPS):
+        raise ValueError("Invalid automatic signal method or scope")
+    builds = data.get("builds")
+    if not isinstance(builds, list) or not 1 <= len(builds) <= MAX_BUILDS:
+        raise ValueError("Invalid diagnostic history size")
+    states = {"unusual","within","quality","missing","insufficient","no_scale"}
+    last = None
+    for b in builds:
+        stamp = timestamp(b["built"])
+        first = timestamp(b.get("first_seen",b["built"]))
+        if first > stamp or (last is not None and stamp > last):
+            raise ValueError("Diagnostic history order")
+        last = first
+        if not re.fullmatch(r"[a-f0-9]{64}",b["input_fingerprint"]):
+            raise ValueError("Invalid input fingerprint")
+        if type(b["scanned"]) is not int or b["scanned"] < 0 or set(b["states"])-states or any(type(n) is not int or n<0 for n in b["states"].values()) or sum(b["states"].values()) != b["scanned"]:
+            raise ValueError("Diagnostic counts do not reconcile")
+        warnings = b["warnings"]
+        if len(warnings) != b["states"].get("unusual",0) or len({r["id"] for r in warnings}) != len(warnings) or any(r["state"]!="unusual" or not number(r.get("score")) or abs(r["score"])<METHOD["threshold"] for r in warnings):
+            raise ValueError("Invalid warning set")
+        if "diagnostics" in b:
+            rows=b["diagnostics"]
+            if len(rows)!=b["scanned"] or len({r["id"] for r in rows})!=len(rows) or dict(Counter(r["state"] for r in rows))!=b["states"]:
+                raise ValueError("Diagnostic rows do not reconcile")
+            if {r["id"] for r in rows if r["state"]=="unusual"}!={r["id"] for r in warnings}:
+                raise ValueError("Warning identities do not reconcile")
+            for r in rows:
+                if not re.fullmatch(r"[a-f0-9]{64}",r["definition_fingerprint"]):
+                    raise ValueError("Invalid definition fingerprint")
+                if r["state"] in ("within","unusual"):
+                    if not number(r["score"]) or not number(r["change"]) or (abs(r["score"])>=METHOD["threshold"])!=(r["state"]=="unusual"):
+                        raise ValueError("Invalid scored diagnostic")
+    if data["built"] != builds[0]["built"]:
+        raise ValueError("Diagnostic build time mismatch")
+    expected = scan(out,data["built"])
+    if {k:v for k,v in builds[0].items() if k!="first_seen"} != expected:
+        raise ValueError("Current diagnostics do not reproduce")
+    if review != weekly_review(data):
+        raise ValueError("Weekly review does not reproduce")
+    return {"automatic_signal_builds":len(builds),"automatic_signal_scanned":expected["scanned"],
+            "automatic_signal_warnings":len(expected["warnings"]),"automatic_signal_scored":expected["states"].get("within",0)+expected["states"].get("unusual",0),
+            "weekly_signal_events":len(review["events"]),"weekly_signal_recurring":len(review["recurring"])}
+
 def review_html(review):
     esc = lambda v: html.escape(str(v),quote=True)
     names = {"coverage_changed":"Изменение охвата","incompatible":"Несопоставимые определения","unassessed":"Нет сопоставимой оценки","new_signal":"Порог превышен","below_threshold":"Порог больше не превышен","still_flagged":"Сигнал в обоих снимках"}
@@ -195,11 +241,11 @@ def publish(page, out, previous, stamp):
     batch = scan(out, stamp)
     old = read(previous, "automatic-signals.json") if (previous/"automatic-signals.json").is_file() else {}
     data = dict(schema=1, built=stamp, method=METHOD, groups=sorted(GROUPS), builds=history(batch,old),
-        note="Автоматическая диагностика опубликованных рядов WDI, российской макростатистики и промышленности; не все данные сайта. История до 12 различных входных снимков. Сигнал не прогноз и не доказательство кризиса; отсутствие сигнала не доказывает благополучие.")
+        note="Автоматическая диагностика опубликованных рядов WDI, российской макростатистики и промышленности; не все данные сайта. История до 12 последовательных изменившихся входных снимков. Сигнал не прогноз и не доказательство кризиса; отсутствие сигнала не доказывает благополучие.")
     (out/"automatic-signals.json").write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
     esc = lambda v: html.escape(str(v), quote=True)
     labels = {"unusual":"Необычное изменение","within":"Порог не достигнут","quality":"Проблема качества","missing":"Нет годового сравнения","insufficient":"Недостаточно истории","no_scale":"Не определён разброс"}
-    parts = ['<section class="mast"><h1>Автоматический мониторинг статистических сигналов</h1><p>Расчёт выполняется при сборке сайта на опубликованных наблюдениях. Охват: WDI, российская макростатистика и промышленность. Сигнал — диагностический повод для проверки, не прогноз кризиса. История содержит до 12 различных входных снимков.</p><p><a href="data-registry.html">Каталог и индивидуальная диагностика</a> · <a href="automatic-signals.json">Выгрузка JSON</a> · <a href="stat-revisions.html">Пересмотры статистики</a></p></section><section><h2>Состояние проверок</h2>']
+    parts = ['<section class="mast"><h1>Автоматический мониторинг статистических сигналов</h1><p>Расчёт выполняется при сборке сайта на опубликованных наблюдениях. Охват: WDI, российская макростатистика и промышленность. Сигнал — диагностический повод для проверки, не прогноз кризиса. История содержит до 12 последовательных изменившихся входных снимков.</p><p><a href="data-registry.html">Каталог и индивидуальная диагностика</a> · <a href="automatic-signals.json">Выгрузка JSON</a> · <a href="stat-revisions.html">Пересмотры статистики</a></p></section><section><h2>Состояние проверок</h2>']
     for i,b in enumerate(data["builds"]):
         parts.append('<details'+(' open' if i == 0 else '')+'><summary>'+esc(b["built"])+' · '+esc(b["scanned"])+' рядов · '+esc(len(b["warnings"]))+' сигналов</summary>')
         parts.append('<p>'+esc(" · ".join(labels.get(k,k)+": "+str(v) for k,v in sorted(b["states"].items())))+'</p><p>Отпечаток входных наблюдений: <code>'+esc(b["input_fingerprint"])+'</code></p>')
