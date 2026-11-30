@@ -32,3 +32,25 @@ assert.throws(()=>M.compare([...data,fixture('B',[],{sheet:'B'})],'2025-01','202
 assert.equal(M.groups([...data,fixture('B',[],{kind:'Отгрузка'})]).length,1);
 assert.deepEqual(M.periods(data),['2025-01','2025-02']);
 console.log('Sector momentum comparison tests passed');
+
+{
+ const D=require('./sector-disparities.js');
+ const industrial={series:[{code:'B',classification:'ОКВЭД2',kind:'Индекс производства с начала года',unit:'% к тому же периоду прошлого года',frequency:'месячная',definition:'база 2023',source:'https://example.org/a',values:[{period:'2024-12',value:97},{period:'2025-11',value:90}]}]};
+ const passports={profiles:[{id:'mining',finance:[{year:2024,local_code:'B',metric:'sales',sign:'negative_unspecified',value:null},{year:2024,local_code:'B',metric:'assets',sign:'numeric',value:0},{year:2025,local_code:'B',metric:'assets',sign:'numeric',value:10}]}]};
+ const capital={assets:[{year:2024,code:'B',wear_pct:50},{year:2023,code:'B',wear_pct:80}]};
+ const run=(y=2024,t=50)=>D.compare(industrial,passports,capital,y,t)[0];
+ assert.equal(run().production.value,-3);
+ assert.equal(run().sales.state,'negative_unspecified');
+ assert.equal(run().assets.value,0);
+ assert.equal(run().known,4);
+ assert.deepEqual(run().flags,['production_decline','sales_negative','wear_threshold']);
+ assert.deepEqual(run(2024,60).flags,['production_decline','sales_negative']);
+ assert.equal(run(2025).production.value,null);
+ assert.equal(run(2025).wear.value,null);
+ assert.deepEqual(D.years(industrial,passports,capital),[2025,2024,2023]);
+ assert.throws(()=>run(2024,101));
+ industrial.series.push({...industrial.series[0]});
+ assert.equal(run().production.state,'ambiguous');
+ assert.equal(D.compare(industrial,passports,capital,2024,50)[1].known,0);
+ console.log('Sector disparities tests passed');
+}
