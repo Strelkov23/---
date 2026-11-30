@@ -198,3 +198,18 @@ console.log('Sector momentum comparison tests passed');
  assert.throws(()=>C.assess(80,p,{...a,term:0}));assert.throws(()=>C.assess(80,p,{...a,rate:101}));
  console.log('Sector credit tests passed');
 }
+
+{
+ const T=require('./trade-exposure.js');
+ const m={year:2021,compatible:true,names:['A'],A:[[.2]],imported:[.3],residual:[.5],output:[100000],demand:[80000]};
+ const p={fx:0,foreignImportPrice:0,foreignExportPrice:0,domesticPrice:0,exportGrowth:0,capacity:100};
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,a+' != '+b);
+ const a=T.assess(m,0,40,p);near(a.exported,40);near(a.domestic,60);near(a.netPriceEffect,0);
+ const b=T.assess(m,0,40,{...p,fx:20});near(b.exportRevenue,48);near(b.costIndex,107.5);near(b.directPressure,6);near(b.indirectPressure,1.5);near(b.netPriceEffect,.5);
+ const c=T.assess(m,0,40,{...p,capacity:70});near(c.exported,10);near(c.unmetExport,30);near(c.netPriceEffect,0);
+ const d=T.assess(m,0,40,{...p,capacity:50});near(d.exported,0);near(d.unmetDomestic,10);
+ const e=T.assess(m,0,40,{...p,exportGrowth:100,capacity:120});near(e.exported,60);near(e.unmetExport,20);
+ const f=T.assess(m,0,40,{...p,fx:100,foreignImportPrice:100});near(f.importPriceIndex,400);
+ assert.throws(()=>T.assess(m,0,101,p));assert.throws(()=>T.assess(m,0,40,{...p,fx:-100}));
+ console.log('Trade exposure tests passed');
+}
