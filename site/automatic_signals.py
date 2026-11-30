@@ -95,16 +95,21 @@ def scan(out, stamp):
             pairs = list(values.items()) if r["group"] == "wdi" else [(str(v.get("period") or v.get("date")), v.get("value")) for v in values]
             row = diagnostic(r, pairs, stamp)
         inputs.append({"id":r["id"],"definition":r.get("method_definition"),"method_version":r.get("method_version"),"source":r["source"],"title":r["title"],"unit":r["unit"],"frequency":r["frequency"],"count":r["count"],"pairs":pairs,"state":row["state"]})
-        row.update(source_file=source_file, source_sha256=hashes[source_file])
+        row.update(source_file=source_file, source_sha256=hashes[source_file], definition_fingerprint=digest([r["title"],r["unit"],r["frequency"],r["source"],r.get("method_definition"),r.get("method_version")]))
         rows.append(row)
     counts = dict(Counter(r["state"] for r in rows))
     warnings = [r for r in rows if r["state"] == "unusual"]
-    return dict(built=stamp, input_fingerprint=digest(inputs), file_hashes=hashes, scanned=len(rows), states=counts, warnings=warnings)
+    return dict(built=stamp, input_fingerprint=digest(inputs), file_hashes=hashes, scanned=len(rows), states=counts, warnings=warnings, diagnostics=[{k:r.get(k) for k in ("id","state","period","comparison","frequency","unit","score","change","definition_fingerprint")} for r in rows])
 
 def history(batch, old):
     if old.get("schema") != 1 or old.get("method") != METHOD:
         return [batch]
-    return [batch] + [b for b in old.get("builds", []) if b.get("input_fingerprint") != batch["input_fingerprint"]][:MAX_BUILDS-1]
+    previous = old.get("builds", [])
+    if previous and previous[0].get("input_fingerprint") == batch["input_fingerprint"]:
+        batch = dict(batch, first_seen=previous[0].get("first_seen", previous[0]["built"]))
+    else:
+        batch = dict(batch, first_seen=batch["built"])
+    return [batch] + [b for b in previous if b.get("input_fingerprint") != batch["input_fingerprint"]][:MAX_BUILDS-1]
 
 def publish(page, out, previous, stamp):
     batch = scan(out, stamp)
