@@ -237,7 +237,7 @@ console.log('Sector momentum comparison tests passed');
  const packet=E.packet('integrated',base);
  assert.equal(packet.cards.length,3);assert.equal(packet.cards[1].id,'knowledge-2');assert.ok(packet.cards[2].description.includes('100'));
  assert.ok(packet.cards.every(c=>c.description.length<=800&&c.limit.length<=300));
- assert.equal(Object.keys(E.defs).length,10);
+ assert.equal(Object.keys(E.defs).length,12);
  assert.throws(()=>E.packet('integrated',{...base,source_sha256:'invalid'}));
  assert.throws(()=>E.packet('integrated',{...base,result:{A:{output:1}}}));
  assert.throws(()=>E.packet('unknown',base));

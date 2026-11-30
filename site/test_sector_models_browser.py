@@ -42,6 +42,19 @@ def export(page,button,source):
     assert isinstance(d["result"],dict) and d["result"],button
     return d
 
+
+def preview_packet(page,button,data,source):
+    # Observe the actual button event before the assistant opens; no network call.
+    page.evaluate("""()=>{window.__sectorPacket=null;document.addEventListener('economic-model-evidence',e=>{window.__sectorPacket=e.detail;e.preventDefault();e.stopImmediatePropagation()},{capture:true,once:true});}""")
+    page.locator("#"+button+"-ai").click()
+    packet=page.evaluate("window.__sectorPacket")
+    assert packet and packet["fingerprint"]==data["fingerprint"],button
+    assert packet["total"]==packet["eligible"]==len(packet["cards"])==3,button
+    assert [c["id"] for c in packet["cards"]]==["knowledge-1","knowledge-2","knowledge-3"]
+    assert manifest["files"][source]["sha256"] in packet["cards"][0]["description"],button
+    assert all(c["limit"] and len(c["description"])<=800 and len(c["limit"])<=300 for c in packet["cards"])
+    assert page.locator("#gea-model-send").count()==1,button
+
 def finite_result(x):
     if isinstance(x,float):assert math.isfinite(x)
     elif isinstance(x,list):
@@ -65,6 +78,7 @@ with sync_playwright() as p:
         open_panel(page,section)
         data=export(page,button,source)
         finite_result(data["result"])
+        preview_packet(page,button,data,source)
         if section=="sp-integrated":
             page.locator("#"+button+"-ai").click()
             assert manifest["data_fingerprint"] in page.locator("#gea-model-preview").inner_text()
@@ -79,6 +93,9 @@ with sync_playwright() as p:
     field=page.locator("#sp-integrated-form input[type=number]").first
     field.fill("3")
     assert page.locator("#sp-integrated-export").is_disabled()
+    page.evaluate("""()=>{window.__staleSectorPacket=false;document.addEventListener("economic-model-evidence",()=>{window.__staleSectorPacket=true},{once:true,capture:true});}""")
+    page.locator("#sp-integrated-export-ai").evaluate("(el)=>el.click()")
+    assert not page.evaluate("window.__staleSectorPacket")
     page.locator("#sp-integrated-form button[type=submit]").click()
     d=export(page,"sp-integrated-export","capital-data.json")
     assert len(d["result"]["A"]["rows"])==3
@@ -97,6 +114,7 @@ with sync_playwright() as p:
             panel.locator("button[type=submit]").click()
         d=export(page,button,source)
         finite_result(d["result"])
+        preview_packet(page,button,d,source)
         assert not errors,errors
     page.close()
     mobile=browser.new_page(viewport={"width":390,"height":844},accept_downloads=True)
@@ -107,4 +125,4 @@ with sync_playwright() as p:
     ready(mobile,"sp-investment-export")
     assert mobile.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
     browser.close()
-print("Sector model browser acceptance: 12 reproducible exports, input invalidation, mobile navigation")
+print("Sector model browser acceptance: 12 reproducible exports and AI evidence packets, input invalidation, mobile navigation")
