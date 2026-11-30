@@ -36,3 +36,27 @@ assert.ok(actual.x.every(Number.isFinite));
 assert.ok(actual.bound<1&&actual.residual<1e-5);
 assert.ok(actual.detailed?.length===19);
 console.log('Aggregated Leontief model: independent solution, convergence, baseline, decomposition and actual balance passed');
+
+
+const mixed=L.multi(toy,[100,-100]);
+assert.equal(mixed.netDemand,0);assert.equal(mixed.grossDemand,200);
+assert.ok(Math.abs(mixed.x[0]-100/0.9)<1e-8);
+assert.ok(Math.abs(mixed.x[1]+100/0.9)<1e-8);
+assert.deepEqual(mixed.negativeOutput,[1]);
+for(let i=0;i<2;i++)assert.ok(Math.abs(mixed.contributions.reduce((s,c)=>s+c[i],0)-mixed.x[i])<1e-8);
+assert.throws(()=>L.multi(toy,[1]));
+assert.throws(()=>L.multi(toy,[NaN,0]));
+const unchanged=L.technology(toy,[100,0],0,1,0);
+assert.ok(unchanged.impact.every(v=>Math.abs(v)<1e-9));
+assert.ok(unchanged.interaction.every(v=>Math.abs(v)<1e-9));
+const lower=L.technology(toy,[100,0],0,0,-50);
+assert.equal(lower.original,0.2);assert.equal(lower.modified,0.1);
+assert.ok(lower.totalImpact<0&&lower.residual<1e-8);
+assert.ok(lower.impact.every((v,i)=>Math.abs(v-(lower.alternative[i]-lower.reference[i]))<1e-9));
+assert.throws(()=>L.technology(toy,[0,0],0,0,101));
+assert.throws(()=>L.technology({names:['A'],output:[100],demand:[40],flows:[[60]]},[0],0,0,100));
+const realShock=real.names.map((_,i)=>i===0?100000:i===1?-25000:0);
+const multiReal=L.multi(real,realShock),techReal=L.technology(real,realShock,0,0,-5);
+assert.equal(multiReal.x.length,19);assert.equal(multiReal.contributions.length,19);
+assert.ok(techReal.bound<1&&techReal.residual<1e-5);
+console.log('Multisector shocks and coefficient sensitivity: superposition, zero-net shocks, convergence and real balance passed');
