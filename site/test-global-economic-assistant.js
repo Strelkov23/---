@@ -3319,3 +3319,14 @@ console.log("16 agent coordination checks passed");}
  }
  scenarioTransportIntegration().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+{
+ const C=core;
+ const rows=core.allocationEvidence(core.allocationCommand("оптимизация: бюджет=1000; импорт=150"),mm,RP);
+ const result=C.serverResearchInput("Оптимизация ресурсов",rows);
+ A.ok(result.rows.some(x=>x.id==="allocation1"));
+ A.ok(rows[0].href.includes("opt-budget="));
+ A.ok(result.rows.every(x=>!x.href||x.href.length<=300||!C.internal(x.href)));
+ A.ok(result.rows.every(x=>!x.href||x.href.includes("#resource-plan")));
+ console.log("Cloud context retains key optimisation results and local reproducibility links");
+}

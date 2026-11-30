@@ -898,7 +898,11 @@ function chatPerformanceNote(m){
    const out={id:r.id,kind:r.kind,title:r.title.slice(0,400),description:r.description.slice(0,1000),limit:String(r.limit??"").slice(0,500)};
    for(const key of ["period","unit","registryId"])if(typeof r[key]==="string")out[key]=r[key].slice(0,200);
    if(Number.isFinite(r.value))out.value=r.value;
-   if(typeof r.href==="string"&&(internal(r.href)||external(r.href)))out.href=r.href;
+   if(typeof r.href==="string"&&(internal(r.href)||external(r.href))){
+    // Long scenario URLs repeat parameter vectors for every card. The model
+    // receives the route, while the original result cards retain exact links.
+    out.href=internal(r.href)&&r.href.length>300&&researchCardClass(r)==="scenario"?r.href.replace(/\?[^#]*/u,""):r.href;
+   }
    return out;
   });
   const context={description:"Только текущие карточки экономического архива. Параметры страницы и история не переданы. Часть типов карточек может быть исключена из серверного объяснения.",excluded_cards:rows.length-safe.length};
@@ -1629,7 +1633,7 @@ function chatPerformanceNote(m){
   const base=size([]),selected=[],seen=new Set();
   if(base>budget)return {rows:[],omitted:rows.length,bytes:base,budget,blocked:true};
   const groups=new Map();
-  const priority=r=>r.kind==="Статус расчёта"||r.kind==="Статус проверки"?0:Number.isFinite(r.value)?1:/^(?:s[1-3]-)?(?:shock-total|horizon-total|allocation[1-3]|balance-total|invest-compare)$/u.test(r.id)&&["scenario","calculation"].includes(researchCardClass(r))?2:r.kind==="Условные параметры"?2:r.kind==="Лицензированная аннотация"?3:4;
+  const priority=r=>r.kind==="Статус расчёта"||r.kind==="Статус проверки"?0:Number.isFinite(r.value)?1:/^(?:s[1-3]-)?(?:shock-total|horizon-total|allocation[1-3]|balance-total|invest-compare)$/u.test(r.id)&&["scenario","calculation"].includes(researchCardClass(r))?2:r.kind==="Условные параметры"?3:r.kind==="Лицензированная аннотация"?4:5;
   for(const [i,row] of rows.entries()){
    if(!row||typeof row.id!=="string"||seen.has(row.id))throw Error("Invalid evidence identity");
    seen.add(row.id);

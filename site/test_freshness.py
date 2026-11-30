@@ -61,3 +61,11 @@ class FreshnessTests(unittest.TestCase):
         self.assertEqual(f.bank_progress(dict(checked=now,rows=[]))["state"],"unavailable")
         self.assertEqual(f.bank_progress(dict(cohort=["1"],rows=[dict(registration_number="1")]))["state"],"ok")
         self.assertEqual(f.iso(f.next_run(f.dt(now),f.dt(now).replace(hour=0,minute=0)+timedelta(days=1))),"2026-11-26T03:17:00+00:00")
+
+    def test_calendar_period_validity(self):
+        for p in ("0000","2025-00","2025-13","2025-02-29","2024-04-31","2024-01-00","2024-1","2024-01-01T00:00:00"):
+            self.assertIsNone(f.valid_period(p),p)
+        for p in ("2024","2024-02","2024-02-29","2000-02-29"):
+            self.assertEqual(f.valid_period(p),p)
+        self.assertEqual(f.latest(["2025-13","2025-02-29","2024-02-29"]),"2024-02-29")
+        self.assertIsNone(f.latest([None,"2025-13"]))

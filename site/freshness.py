@@ -17,8 +17,19 @@ def next_run(now,not_before=None):
     if run<=now or run<base:run+=timedelta(days=1)
     return run
 
+def valid_period(value):
+    """Validate a year, month or day without inventing finer precision."""
+    if value is None:return None
+    s=str(value)
+    if not re.fullmatch(r"\d{4}(?:-\d{2}(?:-\d{2})?)?",s):return None
+    try:
+        parts=list(map(int,s.split("-")))
+        date(*(parts+[1]*(3-len(parts))))
+    except ValueError:return None
+    return s
+
 def latest(values):
-    return max((str(x) for x in values if x is not None and re.fullmatch(r"\d{4}(?:-\d{2}(?:-\d{2})?)?",str(x))),default=None)
+    return max((p for x in values if (p:=valid_period(x)) is not None),default=None)
 
 def state(checked,success,status,now,days,archive=False,available=True):
     if archive:return "archive" if available else "unavailable"
