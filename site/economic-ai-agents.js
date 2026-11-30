@@ -69,6 +69,28 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
   select.onchange=draw;draw();
   const exp=add(section,"button","Скачать досье JSON");exp.type="button";exp.id="eaia-statistical-export";exp.onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify({fingerprint:m.data_fingerprint,...stats},null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="statistical-agent-dossiers.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
  }
+ const sector=d.sector_dossiers;
+ if(sector?.schema===1&&Array.isArray(sector.rows)&&Array.isArray(sector.names)){
+  const section=add($("cards"),"article","");section.className="ac-panel";section.id="eaia-sector-dossiers";
+  add(section,"h3","Отраслевой агент: производственные цепочки");add(section,"p",sector.note);
+  const label=add(section,"label","Группа продукции ");const pick=add(label,"select","");pick.id="eaia-sector-pick";pick.style.cssText="display:block;width:100%;max-width:100%;min-width:0";
+  pick.replaceChildren(...sector.names.map((name,i)=>new Option(name,String(i))));
+  const result=add(section,"div","");result.id="eaia-sector-result";result.style.overflowWrap="anywhere";
+  const fmt=v=>Number.isFinite(v)?v.toLocaleString("ru-RU",{maximumSignificantDigits:6}):"—";
+  const table=(parent,heads,rows)=>{const wrap=add(parent,"div","");wrap.className="table-scroll";const t=add(wrap,"table",""),h=t.createTHead().insertRow(),b=t.createTBody();for(const name of heads){const th=add(h,"th",name);th.scope="col";}for(const r of rows){const tr=b.insertRow();for(const v of r)tr.insertCell().textContent=v;}};
+  let active=null;
+  function draw(){
+   result.replaceChildren();active=sector.rows[Number(pick.value)];if(!active)return;
+   const r=active;add(result,"h4",r.name);add(result,"p","Выпуск в базе: "+fmt(r.output_million/1000)+" млрд ₽. Отечественные затраты на рубль конечного спроса: первый раунд "+fmt(r.domestic_first)+", второй раунд "+fmt(r.domestic_second)+".");
+   add(result,"p","Прямые импортные затраты: "+fmt(r.import_direct)+" руб./руб.; импорт для выпуска первого раунда: "+fmt(r.import_via_first_round)+" руб./руб. Это не полный импортный эффект.");
+   add(result,"h4","Прямые поставщики");table(result,["Группа","Коэффициент","Доля закупок, %"],r.suppliers.map(a=>[sector.names[a.group],fmt(a.coefficient),fmt(a.share*100)]));
+   add(result,"h4","Покупатели промежуточной продукции");table(result,["Группа","Поставка, млрд ₽","Доля поставок, %"],r.buyers.map(a=>[sector.names[a.group],fmt(a.flow/1000),fmt(a.share*100)]));
+   add(result,"h4","Косвенные связи второго раунда");table(result,["Поставщик","Прямая связь","Второй раунд","Три крупнейших пути через группы","Прочие пути"],r.upstream.map(a=>[sector.names[a.group],fmt(a.direct),fmt(a.second_round),a.top_paths.map(p=>sector.names[p.group]+": "+fmt(p.value)).join("; "),fmt(a.other_paths)]));
+   add(result,"h4","Следующие проверки");const list=add(result,"ol","");r.checks.forEach(c=>add(list,"li",c));const link=add(result,"a","Проверить ресурсный сценарий");link.href="plan-feasibility.html";
+  }
+  pick.onchange=draw;draw();
+  const exp=add(section,"button","Скачать отраслевое досье JSON");exp.type="button";exp.id="eaia-sector-export";exp.onclick=()=>{if(!active)return;const u=URL.createObjectURL(new Blob([JSON.stringify({schema:1,year:sector.year,names:sector.names,fingerprint:m.data_fingerprint,hashes:sector.hashes,note:sector.note,row:active},null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="sector-agent-dossier.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+ }
  const queue=d.research_queue;
  if(queue?.schema===1&&queue.mode==="recommendations_only"&&Array.isArray(queue.tasks)){
   const section=add($("cards"),"article","");section.className="ac-panel";add(section,"h3","Очередь исследовательских задач");
