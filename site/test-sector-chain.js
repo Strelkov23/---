@@ -156,3 +156,18 @@ console.log('Sector momentum comparison tests passed');
  assert.throws(()=>T.compare(m,0,p,{...p,scope:50}));assert.throws(()=>T.assess(m,0,{...p,laborShare:101}));
  console.log('Technology appraisal tests passed');
 }
+
+{
+ const T=require('./territorial-placement.js');
+ const rows=[{key:'a',base:100,cap:50,cost:1,weight:1},{key:'b',base:100,cap:50,cost:2,weight:5}];
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,a+' != '+b);
+ const r=T.solve(rows,100,60);
+ near(r.volume.achieved,55);near(r.volume.spent,60);near(r.priority.achieved,30);near(r.priority.score,150);near(r.priority.spent,60);
+ near(r.rows[0].volume,50);near(r.rows[1].volume,5);near(r.rows[1].priority,30);
+ const limited=T.solve(rows,20,100);near(limited.volume.achieved,20);near(limited.volume.spent,20);near(limited.priority.achieved,20);near(limited.priority.spent,40);
+ const zero=T.solve(rows,100,0);near(zero.volume.achieved,0);near(zero.priority.achieved,0);
+ const no=T.solve(rows,0,100);near(no.priority.spent,0);
+ assert.throws(()=>T.solve([rows[0],rows[0]],100,60));
+ assert.throws(()=>T.solve([{...rows[0],cost:0}],100,60));
+ console.log('Territorial placement tests passed');
+}
