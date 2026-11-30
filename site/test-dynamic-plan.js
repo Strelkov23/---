@@ -91,3 +91,31 @@ for(const row of maximized.rows){near(row.alpha,row.localOptimum);assert.ok(row.
 assert.throws(()=>d.capitalReproduction(m,{...capital,strategy:'unknown'}));
 assert.throws(()=>d.capitalMaximin([1],[1],-1));
 console.log('Capital allocation: common fulfillment optimum, minimal funding and strategy validation passed');
+
+
+const lpSolver=require('./resource-plan.js').solve;
+const horizonParams={years:2,budget:10,ratio:[1,2],depreciation:[0,20],growth:[20,0]};
+for(const objective of ['cumulative','terminal']){
+ const opt=d.capitalHorizon(m,horizonParams,objective,lpSolver);
+ assert.equal(opt.rows.length,2);
+ assert.ok(opt.score>=Math.max(...opt.comparison.map(a=>a.score))-opt.tolerance);
+ assert.ok(Math.abs(opt.score-opt.upper)<=opt.tolerance);
+ assert.ok(opt.rows.every(r=>r.investment<=10+1e-6&&r.alpha>=0&&r.alpha<=1));
+ for(const row of opt.rows)for(const g of row.groups)near(g.end,g.start-g.replacement+g.investment);
+}
+const one=d.capitalHorizon(m,{...horizonParams,years:1},'terminal',lpSolver);
+near(one.rows[0].alpha,d.capitalReproduction(m,{...horizonParams,years:1,strategy:'maximin'}).rows[0].alpha);
+const noInvest=d.capitalHorizon(m,{...horizonParams,budget:0},'cumulative',lpSolver);
+near(noInvest.totalInvestment,0);
+near(noInvest.rows[1].groups[1].end,128);
+const enough=d.capitalHorizon(m,{...horizonParams,budget:10000},'cumulative',lpSolver);
+assert.ok(enough.rows.every(r=>Math.abs(r.alpha-1)<1e-8));
+assert.throws(()=>d.capitalHorizon(m,{...horizonParams,years:11},'terminal',lpSolver));
+assert.throws(()=>d.capitalHorizon(m,horizonParams,'unknown',lpSolver));
+if(fs.existsSync(balancePath)){
+ const real=JSON.parse(fs.readFileSync(balancePath,'utf8')),n=real.names.length;
+ const opt=d.capitalHorizon(real,{years:3,budget:1000,ratio:Array(n).fill(3),depreciation:Array(n).fill(5),growth:Array(n).fill(3)},'cumulative',lpSolver);
+ assert.equal(opt.rows.length,3);assert.ok(opt.rows.every(r=>r.groups.length===19&&r.investment<=1000+1e-3));
+ assert.ok(opt.score>=Math.max(...opt.comparison.map(a=>a.score))-opt.tolerance);
+}
+console.log('Full capital horizon: primal-dual verification, reference strategies and capital recurrence passed');
