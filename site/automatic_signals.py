@@ -103,7 +103,7 @@ def scan(out, stamp):
 
 def history(batch, old):
     if old.get("schema") != 1 or old.get("method") != METHOD:
-        return [batch]
+        return [dict(batch, first_seen=batch["built"])]
     previous = old.get("builds", [])
     if previous and previous[0].get("input_fingerprint") == batch["input_fingerprint"]:
         batch = dict(batch, first_seen=previous[0].get("first_seen", previous[0]["built"]))
