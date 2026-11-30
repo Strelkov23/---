@@ -48,3 +48,29 @@ assert.ok(lr.every(x=>x.actualLabor<=100+1e-8));
 near(d.laborNeed([10,10],{...labor,productivity:10},1),300/1.1);
 assert.throws(()=>d.calculate(m,{...p,labor:{...labor,intensity:[10]}}));
 assert.throws(()=>d.calculate(m,{...p,labor:{...labor,intensity:[10,NaN]}}));
+
+
+const capital={years:2,budget:10,ratio:[1,2],depreciation:[10,5],growth:[0,0]};
+let cr=d.capitalReproduction(m,capital);
+assert.deepEqual(cr.initial,[100,200]);
+near(cr.rows[0].replacement,20);near(cr.rows[0].invest,10);near(cr.rows[0].baselineGap,10);
+near(cr.rows[0].groups[0].end,95);near(cr.rows[0].groups[1].end,195);
+near(cr.rows[0].alpha,.95);near(cr.rows[1].replacement,19.25);
+near(cr.rows[1].required,29.25);near(cr.finalGap,19.25);
+cr=d.capitalReproduction(m,{...capital,budget:0});
+near(cr.rows[1].groups[0].end,81);near(cr.rows[1].groups[1].end,180.5);
+near(cr.rows[1].alpha,.81);
+cr=d.capitalReproduction(m,{...capital,budget:1000,growth:[10,5]});
+near(cr.rows[0].required,40);near(cr.rows[0].capitalGap,0);near(cr.rows[1].alpha,1);
+near(cr.totalInvestment,cr.totalIdealInvestment);
+cr=d.capitalReproduction(m,{...capital,budget:20,growth:[10,10]});
+near(cr.rows[0].groups[0].maintenanceFunded,10);near(cr.rows[0].groups[1].maintenanceFunded,10);
+near(cr.rows[0].groups[0].expansionFunded,0);near(cr.rows[0].baselineGap,0);
+assert.throws(()=>d.capitalReproduction(m,{...capital,ratio:[0,1]}));
+assert.throws(()=>d.capitalReproduction(m,{...capital,depreciation:[101,0]}));
+if(fs.existsSync(balancePath)){
+ const real=JSON.parse(fs.readFileSync(balancePath,'utf8')),n=real.names.length;
+ const test=d.capitalReproduction(real,{years:5,budget:1000,ratio:Array(n).fill(3),depreciation:Array(n).fill(5),growth:Array(n).fill(3)});
+ assert.equal(test.rows.length,5);assert.ok(test.rows.every(r=>r.invest<=1000+1e-6&&r.alpha>=0&&r.alpha<=1&&r.groups.length===19));
+}
+console.log('Full capital reproduction: maintenance priority, stock identity, underfunding and actual balance passed');
