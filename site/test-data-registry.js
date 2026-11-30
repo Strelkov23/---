@@ -53,7 +53,7 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
 {
  const series={...w,frequency:"годовая",mode:"auto"};
  const obs=(period,value)=>({id:series.id,period:String(period),value,unit:series.unit,territory:series.territory,kind:"Наблюдение"});
- const sample=[10,11,13,14,17,18,20,21,50].map((v,i)=>obs(2018+i,v));
+ const sample=[10,11,13,16,20,21,23,26,55].map((v,i)=>obs(2018+i,v));
  const signal=R.changeSignal(series,sample,"2026-11-30");
  assert.equal(signal.state,"unusual");assert.equal(signal.change,29);assert.equal(signal.n,7);assert.ok(signal.score>3.5);
  assert.equal(R.changeSignal(series,sample.slice(0,4),"2026-11-30").state,"insufficient");
@@ -61,6 +61,7 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  assert.equal(R.changeSignal(series,sample.filter(r=>r.period!=="2025"),"2026-11-30").state,"missing");
  assert.equal(R.changeSignal(series,Array.from({length:9},(_,i)=>obs(2018+i,i)),"2026-11-30").state,"no_scale");
  assert.equal(R.changeSignal(series,sample.slice(0,8),"2026-11-30").state,"within");
+ assert.equal(R.changeSignal(series,[10,11,13,14,17,18,20,21,50].map((v,i)=>obs(2018+i,v)),"2026-11-30").state,"no_scale");
  const monthly={...series,frequency:"месячная"};
  const data=sample.map(r=>({...r,period:r.period+"-03"}));
  assert.equal(R.changeSignal(monthly,[...data,obs("2025-02",999)],"2026-11-30").change,29);
@@ -72,7 +73,7 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  const row=(id,code,extra={})=>({...w,id,code,title:id,count:9,frequency:"годовая",mode:"auto",file:"wdi.json",...extra});
  const a=row("a","A"),b=row("b","B"),bad=row("bad","X",{file:"broken.json"}),other=row("regional","C",{territory:"Регионы"}),wrong=row("wrong","A",{count:8});
  const values=arr=>({values:Object.fromEntries(arr.map((value,i)=>[2018+i,value]))});
- const data={A:values([10,11,13,14,17,18,20,21,50]),B:values([10,11,13,14,17,18,20,21,23])};
+ const data={A:values([10,11,13,16,20,21,23,26,55]),B:values([10,11,13,16,20,21,23,26,28])};
  const calls=[];
  const load=async path=>{calls.push(path);if(path==="broken.json")throw Error("integrity failure");return {data,sha256:"abc"};};
  const result=await R.signalBoard([b,a,bad,other,wrong],load,"2026-11-30");
