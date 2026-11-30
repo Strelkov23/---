@@ -75,7 +75,77 @@ const DataRegistry=(()=>{
   if(!Number.isFinite(score))return {...base,state:"no_scale",median:center,mad};
   return {...base,median:center,mad,score,state:Math.abs(score)>=3.5?"unusual":"within"};
  }
- return {normalize,filter,observations,periodCoverage,changeSignal};
+ // Audit a bounded, explicit selection using one verified snapshot.
+ async function signalBoard(selection,loadSource,built){
+  if(!Array.isArray(selection)||!selection.length||selection.length>20)throw Error("Выберите от 1 до 20 рядов");
+  if(selection.some(r=>!Number.isSafeInteger(r.count)||r.count<0)||selection.reduce((n,r)=>n+r.count,0)>50000)throw Error("Недопустимый объём: максимум 50 000 наблюдений");
+  const cache=new Map(),out=[];
+  for(const r of selection){
+   const base={id:r.id,title:r.title,unit:r.unit,frequency:r.frequency,source:r.source};
+   if(!periodCoverage(r,[],built)){out.push({...base,state:"unsupported"});continue;}
+   const path=["capital","capacity"].includes(r.group)?"capital-data.json":r.file;
+   try{
+    if(!cache.has(path))cache.set(path,Promise.resolve().then(()=>loadSource(path)));
+    const verified=await cache.get(path),obs=observations(r,verified.data),audit=periodCoverage(r,obs,built),signal=changeSignal(r,obs,built);
+    out.push({...base,...signal,first:audit.first,last:audit.last,coverage:audit.coverage,gaps:audit.missing.length,duplicates:audit.duplicates.length,invalid:audit.invalid,future:audit.future,lag:audit.lag,lag_unit:audit.unit,source_file:path,source_sha256:verified.sha256});
+   }catch(e){out.push({...base,state:"error",source_file:path,error:String(e?.message||e)});}
+  }
+  const rank={unusual:0,error:1,quality:2,missing:3,insufficient:4,no_scale:5,unsupported:6,within:7};
+  return out.sort((a,b)=>rank[a.state]-rank[b.state]||a.id.localeCompare(b.id));
+ }
+ // Co-occurrence, not a weighted index: never combine different frequencies or periods.
+ function signalClusters(items){
+  const groups=new Map(),seen=new Set();let excluded=0;
+  for(const item of items){
+   if(seen.has(item.id))continue;
+   seen.add(item.id);
+   const monthly=item.frequency==="месячная",annual=item.frequency==="годовая";
+   if((!monthly&&!annual)||typeof item.period!=="string"||!(monthly?/^[0-9]{4}-(0[1-9]|1[0-2])$/:/^[0-9]{4}$/).test(item.period)||!["unusual","within"].includes(item.state)||!Number.isFinite(item.score)){
+    excluded++;continue;
+   }
+   const key=item.frequency+"|"+item.period;
+   if(!groups.has(key))groups.set(key,{frequency:item.frequency,period:item.period,eligible:0,unusual:0,above:0,below:0,within:0,ids:[]});
+   const g=groups.get(key);g.eligible++;
+   if(item.state==="unusual"){g.unusual++;if(item.score>0)g.above++;else g.below++;g.ids.push(item.id);}
+   else g.within++;
+  }
+  return {excluded,groups:[...groups.values()].sort((a,b)=>b.period.localeCompare(a.period)||a.frequency.localeCompare(b.frequency))};
+ }
+ // Use exact published sector links only; profiles overlap and are not additive.
+ function sectorSignals(items,profiles){
+  if(!Array.isArray(profiles))throw Error("Нет проверенного отраслевого справочника");
+  const byId=new Map(items.map(item=>[item.id,item])),matched=new Set(),results=[];
+  for(const p of profiles){
+   if(!p||typeof p.id!=="string"||typeof p.title!=="string"||!Array.isArray(p.rows))throw Error("Некорректный отраслевой паспорт");
+   const ids=new Set();
+   for(const r of p.rows){
+    const prefix=r.provider==="Всемирный банк, WDI"?"wdi:":r.provider==="Росстат"?"industry:":null;
+    if(prefix&&typeof r.id==="string"&&byId.has(prefix+r.id)){ids.add(prefix+r.id);matched.add(prefix+r.id);}
+   }
+   if(!ids.size)continue;
+   const rows=[...ids].map(id=>byId.get(id)),summary=signalClusters(rows);
+   results.push({id:p.id,title:p.title,note:p.note||"",selected:rows.length,excluded:summary.excluded,groups:summary.groups});
+  }
+  return {profiles:results,unmapped:items.filter(x=>!matched.has(x.id)).map(x=>x.id)};
+ }
+ // Portable evidence packet; no model request, no unsupported causal claims.
+ function signalReport(items,meta,profiles=null){
+  if(!Array.isArray(items)||!items.length||items.length>20)throw Error("Некорректная подборка");
+  if(!meta||typeof meta.built!=="string"||!["fingerprint","registry_sha256"].every(k=>typeof meta[k]==="string"&&/^[a-f0-9]{64}$/i.test(meta[k])))throw Error("Нет подтверждённого снимка");
+  const fields=["id","title","state","frequency","unit","period","comparison","change","n","median","mad","score","first","last","coverage","gaps","duplicates","invalid","future","lag","lag_unit","source","source_file","source_sha256","error"];
+  const rows=items.map(r=>Object.fromEntries(fields.map(k=>[k,r[k]??null])));
+  const counts={};for(const r of rows)counts[r.state]=(counts[r.state]||0)+1;
+  return {schema:"economic-signal-evidence-v1",snapshot:{built:meta.built,fingerprint:meta.fingerprint,registry_sha256:meta.registry_sha256,source_revision:meta.source_revision??null,sector_sha256:meta.sector_sha256??null},method:{type:"robust_yoy_difference",threshold:3.5,history_max:8,history_min:5,monthly:"same_calendar_month"},coverage:{selected:rows.length,states:counts},signals:rows,cooccurrence:signalClusters(rows),sector_analysis:profiles,limitations:["Подборка пользователя не репрезентативна для всей экономики.","Сигнал не является прогнозом, причинным объяснением или подтверждением кризиса.","Совпадение периода не доказывает корреляцию; пересекающиеся профили не суммируются.","Хеш подтверждает идентичность файла, а не истинность сведений.","Отсутствующее наблюдение не считается нулём."],research_questions:["Какие конкретные ряды и периоды требуют проверки первоисточника?","Могут ли пересмотры, изменение методики или пропуски влиять на наблюдаемые сигналы?","Какие дополнительные сопоставимые показатели нужны для проверки гипотез?"]};
+ }
+ // Bounded cards for the existing AI evidence interface; the full report stays local.
+ function signalKnowledge(packet){
+  if(packet?.schema!=="economic-signal-evidence-v1"||!Array.isArray(packet.signals)||!packet.signals.length||packet.signals.length>20||!(/^[a-f0-9]{64}$/i.test(packet.snapshot?.fingerprint||"")))throw Error("Некорректный доказательный отчёт");
+  const eligible=packet.signals.filter(r=>["unusual","within"].includes(r.state)&&Number.isFinite(r.score)&&Number.isFinite(r.change)&&typeof r.id==="string"&&typeof r.period==="string"&&/^[a-f0-9]{64}$/i.test(r.source_sha256||""));
+  const chosen=eligible.slice(0,5);
+  const cards=chosen.map((r,i)=>({id:"knowledge-"+(i+1),title:(r.title+" · "+r.id).slice(0,240),description:("Период: "+r.period+"; сравнение: "+r.comparison+"; годовая разность: "+r.change+" "+r.unit+"; робастная оценка: "+r.score+"; число исторических разностей: "+r.n+"; состояние: "+(r.state==="unusual"?"необычное изменение":"порог не достигнут")+"; SHA-256 файла: "+r.source_sha256).slice(0,800),href:"data-registry.html?id="+encodeURIComponent(r.id),limit:("Снимок "+packet.snapshot.fingerprint+". Порог |оценка| ≥ 3,5. Не прогноз, не причинность; выборка не репрезентативна.").slice(0,300)}));
+  return {cards,total:packet.signals.length,eligible:eligible.length,omitted:packet.signals.length-cards.length,fingerprint:packet.snapshot.fingerprint};
+ }
+ return {normalize,filter,observations,periodCoverage,changeSignal,signalBoard,signalClusters,sectorSignals,signalReport,signalKnowledge};
 })();
 if(typeof module!=='undefined')module.exports=DataRegistry;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -144,6 +214,92 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    $('registry-status').textContent='Найдено: '+filtered.length+' из '+rows.length+' · сборка '+data.built;
    $('registry-page').textContent='Страница '+(index+1)+' из '+pages;$('registry-prev').disabled=index===0;$('registry-next').disabled=index>=pages-1;$('registry-export').disabled=!filtered.length;selectedStatus();
   }
+  // Explicit on-demand scan: no automatic cloud calls or hidden ranking of industries.
+  const board=document.createElement("section"),boardTitle=document.createElement("h2"),boardHelp=document.createElement("p"),boardRun=document.createElement("button"),boardExport=document.createElement("button"),boardStatus=document.createElement("p"),boardResults=document.createElement("div"),clusterResults=document.createElement("div"),clusterExport=document.createElement("button"),sectorResults=document.createElement("div"),sectorExport=document.createElement("button"),reportExport=document.createElement("button"),aiPrepare=document.createElement("button");
+  board.id="registry-signal-board";boardTitle.textContent="Сводка статистических сигналов";
+  boardHelp.textContent="Сохраните до 20 рядов и запустите проверку. Сопоставляются годовые изменения внутри каждого ряда, а не значения разных показателей. Сигнал не является прогнозом или доказательством кризиса.";
+  boardRun.id="registry-signal-run";boardExport.id="registry-signal-export";boardStatus.id="registry-signal-status";boardResults.id="registry-signal-results";boardRun.type=boardExport.type="button";boardRun.textContent="Проверить сохранённые ряды";boardExport.textContent="Скачать сводку CSV";boardExport.disabled=true;
+  clusterResults.id="registry-signal-clusters";clusterExport.id="registry-cluster-export";clusterExport.type="button";clusterExport.textContent="Скачать совпадения сигналов CSV";clusterExport.disabled=true;
+  sectorResults.id="registry-sector-signals";sectorExport.id="registry-sector-export";sectorExport.type="button";sectorExport.textContent="Скачать отраслевые предупреждения CSV";sectorExport.disabled=true;
+  reportExport.id="registry-signal-report";reportExport.type="button";reportExport.textContent="Скачать доказательный отчёт JSON";reportExport.disabled=true;
+  aiPrepare.id="registry-signal-ai";aiPrepare.type="button";aiPrepare.textContent="Подготовить анализ с ИИ";aiPrepare.disabled=true;
+  boardStatus.setAttribute("role","status");board.append(boardTitle,boardHelp,boardRun," ",boardExport," ",clusterExport," ",sectorExport," ",reportExport," ",aiPrepare,boardStatus,clusterResults,sectorResults,boardResults);list.before(board);
+  let boardRows=[],boardSelection="",clusters=null,sectors=null,sectorHash=null;
+  const signalLabels={unusual:"Необычное изменение",error:"Ошибка проверки",quality:"Проблема качества",missing:"Нет годового сравнения",insufficient:"Недостаточно истории",no_scale:"Не определён разброс",unsupported:"Не поддерживается",within:"Порог не достигнут"};
+  boardRun.onclick=async()=>{
+   const selection=rows.filter(r=>saved.has(r.id));
+   boardRun.disabled=true;aiPrepare.disabled=reportExport.disabled=boardExport.disabled=true;boardRows=[];clusters=null;sectors=null;sectorHash=null;sectorExport.disabled=clusterExport.disabled=true;sectorResults.replaceChildren();clusterResults.replaceChildren();boardResults.replaceChildren();boardStatus.textContent="Проверка выбранных рядов…";
+   const selectedIds=selection.map(r=>r.id).sort().join("\n");
+   try{
+    boardRows=await DataRegistry.signalBoard(selection,path=>Provenance.get(manifest,path,root),data.built);
+    const counts={};for(const item of boardRows)counts[item.state]=(counts[item.state]||0)+1;
+    boardStatus.textContent="Снимок "+data.built+" · Проверенная подборка: "+boardRows.length+" · "+Object.entries(counts).map(([k,n])=>signalLabels[k]+": "+n).join(" · ")+". Изменение сохранённой подборки требует повторного запуска.";
+    clusters=DataRegistry.signalClusters(boardRows);
+    const clusterHeading=document.createElement("h3");clusterHeading.textContent="Одновременные статистические сигналы";clusterResults.append(clusterHeading,line("Не включено в сравнение",clusters.excluded));
+    for(const g of clusters.groups){
+     const block=document.createElement("div");block.append(line("Период",g.period+" · "+g.frequency),line("Рядов с оценкой",g.eligible),line("Необычные изменения",g.unusual+" из "+g.eligible),line("Выше / ниже исторической медианы",g.above+" / "+g.below),line("Без сигнала",g.within));clusterResults.append(block);
+    }
+    clusterResults.append(line("Интерпретация","Совпадение двух или более сигналов — повод для совместной проверки. Знаки относятся к исторической медиане изменения каждого ряда, а не к улучшению или ухудшению экономики. Выборка не репрезентативна для всей экономики; корреляция и причинность не оцениваются."));
+    for(const item of boardRows){
+     const article=document.createElement("article"),heading=document.createElement("h3");heading.textContent=item.title;article.append(heading,line("Состояние",signalLabels[item.state]),line("Период",item.period||item.last),line("Годовое изменение",Number.isFinite(item.change)?item.change.toLocaleString("ru-RU",{maximumSignificantDigits:7})+" "+item.unit:"—"),line("Робастная оценка",Number.isFinite(item.score)?item.score.toFixed(3):"—"),line("Исторических изменений",item.n),line("Заполненность",Number.isFinite(item.coverage)?(100*item.coverage).toFixed(1)+"%":"—"),line("Пропуски / дубли",Number.isInteger(item.gaps)?item.gaps+" / "+item.duplicates:"—"));
+     if(item.error)article.append(line("Причина",item.error));
+     const target=new URL(location.href);target.searchParams.set("id",item.id);article.append(link("Открыть паспорт ряда",target.href));boardResults.append(article);
+    }
+    const sectorHeading=document.createElement("h3");sectorHeading.textContent="Отраслевые предупреждения";sectorResults.append(sectorHeading);
+    try{
+     const verified=await Provenance.get(manifest,"sector-passports.json",root);
+     sectors=DataRegistry.sectorSignals(boardRows,verified.data.profiles);sectorHash=verified.sha256;
+     sectorResults.append(line("Без точной отраслевой привязки",sectors.unmapped.length),line("Ограничение","Только точные связи WDI и промышленных рядов с паспортами. Профили пересекаются; их результаты нельзя складывать. Предупреждение означает необходимость проверки, а не прогноз кризиса."));
+     for(const p of sectors.profiles){
+      const section=document.createElement("details"),heading=document.createElement("summary");
+      heading.textContent=p.title+" · "+p.groups.reduce((n,g)=>n+g.unusual,0)+" необычных изменений";section.append(heading,line("Охват подборки / без оценки",p.selected+" / "+p.excluded),line("Границы профиля",p.note));
+      for(const g of p.groups)section.append(line(g.period+" · "+g.frequency,g.unusual+" из "+g.eligible+" · "+(g.unusual>=2?"Совместная проверка":"Отдельная диагностика")));
+      sectorResults.append(section);
+     }
+     if(!sectors.profiles.length)sectorResults.append(line("Результат","В подборке нет рядов с точной связью с отраслевыми паспортами."));
+    }catch(e){sectorResults.append(line("Отраслевой анализ недоступен",e.message));}
+    boardSelection=selectedIds;aiPrepare.disabled=reportExport.disabled=boardExport.disabled=false;clusterExport.disabled=!clusters.groups.length;sectorExport.disabled=!sectors?.profiles.some(p=>p.groups.length);
+   }catch(e){boardStatus.textContent="Проверка не завершена: "+e.message;}
+   finally{boardRun.disabled=false;}
+  };
+  aiPrepare.onclick=()=>{
+   if(!boardRows.length)return;
+   if(rows.filter(r=>saved.has(r.id)).map(r=>r.id).sort().join("\n")!==boardSelection){boardStatus.textContent="Подборка изменилась. Запустите проверку повторно.";aiPrepare.disabled=reportExport.disabled=sectorExport.disabled=clusterExport.disabled=boardExport.disabled=true;return;}
+   try{
+    const packet=DataRegistry.signalReport(boardRows,{built:data.built,fingerprint:manifest.data_fingerprint,registry_sha256:verifiedRegistry.sha256,source_revision:manifest.source_revision,sector_sha256:sectorHash},sectors);
+    const prepared=DataRegistry.signalKnowledge(packet);
+    if(!prepared.cards.length){boardStatus.textContent="Нет рассчитанных сигналов для анализа ИИ. Скачайте полный отчёт для ручной проверки.";return;}
+    const event=new CustomEvent("economic-signal-evidence",{detail:prepared,cancelable:true});
+    if(document.dispatchEvent(event))boardStatus.textContent="Интерфейс ИИ не принял отчёт. Используйте экспорт JSON.";
+   }catch(e){boardStatus.textContent="Не удалось подготовить анализ: "+e.message;}
+  };
+  reportExport.onclick=()=>{
+   if(!boardRows.length)return;
+   if(rows.filter(r=>saved.has(r.id)).map(r=>r.id).sort().join("\n")!==boardSelection){boardStatus.textContent="Подборка изменилась. Запустите проверку повторно перед экспортом.";aiPrepare.disabled=reportExport.disabled=sectorExport.disabled=clusterExport.disabled=boardExport.disabled=true;return;}
+   try{
+    const packet=DataRegistry.signalReport(boardRows,{built:data.built,fingerprint:manifest.data_fingerprint,registry_sha256:verifiedRegistry.sha256,source_revision:manifest.source_revision,sector_sha256:sectorHash},sectors);
+    const blob=new Blob([JSON.stringify(packet,null,2)],{type:"application/json;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+    a.href=url;a.download="economic-signal-evidence.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+   }catch(e){boardStatus.textContent="Отчёт не сформирован: "+e.message;}
+  };
+  sectorExport.onclick=()=>{
+   if(!sectors||!sectorHash)return;
+   if(rows.filter(r=>saved.has(r.id)).map(r=>r.id).sort().join("\n")!==boardSelection){boardStatus.textContent="Подборка изменилась. Запустите проверку повторно перед экспортом.";aiPrepare.disabled=reportExport.disabled=sectorExport.disabled=clusterExport.disabled=boardExport.disabled=true;return;}
+   const fields=["profile","title","frequency","period","selected","excluded","eligible","unusual","above","below","within","ids"];
+   csv("sector-statistical-warnings.csv",[["Сборка",data.built],["Отпечаток",manifest.data_fingerprint],["SHA-256 каталога",verifiedRegistry.sha256],["SHA-256 отраслевых паспортов",sectorHash],["Без отраслевой привязки",sectors.unmapped.join(" | ")],fields,...sectors.profiles.flatMap(p=>p.groups.map(g=>[p.id,p.title,g.frequency,g.period,p.selected,p.excluded,g.eligible,g.unusual,g.above,g.below,g.within,g.ids.join(" | ")]))]);
+  };
+  clusterExport.onclick=()=>{
+   if(!clusters?.groups.length)return;
+   if(rows.filter(r=>saved.has(r.id)).map(r=>r.id).sort().join("\n")!==boardSelection){boardStatus.textContent="Подборка изменилась. Запустите проверку повторно перед экспортом.";aiPrepare.disabled=reportExport.disabled=sectorExport.disabled=clusterExport.disabled=boardExport.disabled=true;return;}
+   const fields=["frequency","period","eligible","unusual","above","below","within","ids"];
+   csv("statistical-signal-clusters.csv",[["Сборка",data.built],["Отпечаток",manifest.data_fingerprint],["SHA-256 каталога",verifiedRegistry.sha256],["Исключено",clusters.excluded],fields,...clusters.groups.map(g=>fields.map(k=>k==="ids"?g.ids.join(" | "):g[k]))]);
+  };
+  boardExport.onclick=()=>{
+   if(!boardRows.length)return;
+   if(rows.filter(r=>saved.has(r.id)).map(r=>r.id).sort().join("\n")!==boardSelection){boardStatus.textContent="Подборка изменилась. Запустите проверку повторно перед экспортом.";aiPrepare.disabled=reportExport.disabled=sectorExport.disabled=boardExport.disabled=clusterExport.disabled=true;return;}
+   const fields=["id","title","state","frequency","unit","period","comparison","change","n","median","mad","score","first","last","coverage","gaps","duplicates","invalid","future","lag","lag_unit","source","source_file","source_sha256","error"];
+   csv("statistical-signals.csv",[["Сборка",data.built],["Отпечаток",manifest.data_fingerprint],["SHA-256 каталога",verifiedRegistry.sha256],["Метод","Годовые разности, MAD, порог 3,5; диагностический сигнал, не прогноз"],fields,...boardRows.map(r=>fields.map(k=>r[k]??""))]);
+  };
   $('registry-values').onclick=async()=>{
    const selection=rows.filter(r=>saved.has(r.id)),status=$('registry-values-status');
    if(!selection.length||selection.length>20)return;

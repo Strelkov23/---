@@ -4069,6 +4069,41 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    catalogEvidence=cards.slice(0,5).map((c,i)=>({...c,id:"knowledge-"+(i+1)}));catalogQuestion=question;catalogServer=endpoint;catalogAnalyze.hidden=!endpoint||!catalogEvidence.length;
   }catch{catalogOutput.textContent="Поиск не завершён.";}finally{publicChatAbort=null;lock(false);}
  };
+ // A detached, explicitly prepared statistical evidence selection, not chat history.
+ if(page==="data-registry.html"){
+  const evidenceBox=add(form,"details","");evidenceBox.id="gea-signal-evidence";evidenceBox.hidden=true;
+  add(evidenceBox,"summary","Статистические предупреждения");
+  const evidencePreview=add(evidenceBox,"div","");evidencePreview.id="gea-signal-preview";
+  const evidenceSend=add(evidenceBox,"button","Анализировать выбранные сигналы с облачным ИИ");evidenceSend.type="button";evidenceSend.id="gea-signal-send";attachmentButtons.push(evidenceSend);
+  const evidenceOutput=add(evidenceBox,"div","");evidenceOutput.id="gea-signal-output";evidenceOutput.setAttribute("aria-live","polite");
+  let evidence=null;
+  document.addEventListener("economic-signal-evidence",e=>{
+   if(busy)return;
+   const d=e.detail;if(!d||!Array.isArray(d.cards)||!d.cards.length||d.cards.length>5||!Number.isInteger(d.total)||d.total<d.cards.length||d.total>20||!Number.isInteger(d.eligible)||d.eligible<d.cards.length||d.eligible>d.total||!(/^[a-f0-9]{64}$/i.test(d.fingerprint||"")))return;
+   const cards=d.cards.map(c=>({id:c.id,title:c.title,description:c.description,limit:c.limit,href:c.href}));
+   const question="Проанализируй только эти статистические сигналы: какие ряды требуют проверки, какие возможные гипотезы следует проверять и каких данных не хватает? Не выдавай гипотезы за причины. Сигнал не прогноз и не доказательство кризиса. Охват: "+cards.length+" из "+d.total+" выбранных рядов.";
+   let planned;try{planned=C.serverKnowledgePlan(question,cards,[],false,true);}catch{return;}
+   if(!planned.sources.length)return;
+   evidence={question,cards:planned.sources.map(c=>({...c})),total:d.total,fingerprint:d.fingerprint};
+   e.preventDefault();evidencePreview.replaceChildren();evidenceOutput.replaceChildren();
+   add(evidencePreview,"p","Подготовлено к передаче: "+evidence.cards.length+" из "+evidence.total+" рядов. Остальные не передаются. Это отдельный снимок подборки; изменения в каталоге требуют повторной подготовки.");
+   add(evidencePreview,"p","Отпечаток: "+evidence.fingerprint);
+   for(const c of evidence.cards){const item=add(evidencePreview,"article","");add(item,"strong","["+c.id+"] "+c.title);add(item,"p",c.description);add(item,"small",c.limit);}
+   evidenceBox.hidden=false;evidenceBox.open=true;open();evidenceSend.focus();
+  });
+  evidenceSend.onclick=async()=>{
+   if(busy||!evidence)return;const prepared=evidence;
+   let endpoint;try{endpoint=C.serverChatEndpoint(serverChatAddress.value);}catch{evidenceOutput.textContent="Настройте адрес облачного ИИ.";return;}
+   const ac=new AbortController();publicChatAbort=ac;lock(true);evidenceOutput.textContent="Анализ…";
+   try{
+    const r=await C.requestServerChat(endpoint,prepared.question,{signal:ac.signal,knowledge:prepared.cards,requireKnowledge:true,maxTokens:620,approve:p=>confirm("Передать "+p.sources.length+" из "+prepared.total+" рядов на "+p.endpoint+"? История чата и полный отчёт не передаются. Сервер может хранить запрос.\n"+p.sources.map(x=>x.title).join("\n"))});
+    evidenceOutput.replaceChildren();
+    if(!["complete","notice"].includes(r.state)){add(evidenceOutput,"p",r.state==="cancelled"?"Анализ отменён.":"Анализ недоступен.");return;}
+    add(evidenceOutput,"strong","Черновик ИИ — требует независимой проверки");const result=add(evidenceOutput,"p",r.answer);result.style.whiteSpace="pre-wrap";
+    for(const c of r.sources||[]){const a=add(evidenceOutput,"a","["+c.id+"] "+c.title);a.href=localHref(c.href);add(evidenceOutput,"div","");}
+   }catch{evidenceOutput.textContent="Анализ недоступен.";}finally{publicChatAbort=null;lock(false);}
+  };
+ }
  const archiveButton=add(researchOptions,"button","Только накопленная база");archiveButton.type="button";attachmentButtons.push(archiveButton);
  archiveButton.onclick=async()=>{
   if(busy)return;const question=q.value.trim();if(!question||question.length>240){catalogOutput.textContent="Введите запрос до 240 символов.";return;}

@@ -593,7 +593,7 @@ with sync_playwright() as p:
         page.locator("#registry-group").select_option("capital")
         page.locator("#registry-q").fill("износ")
         assert page.locator("#registry-list article").count()==20
-        page.locator("#registry-list article summary").first.click()
+        page.locator('#registry-list article details[data-registry-panel="method"] summary').first.click()
         assert "Формула или способ получения" in page.locator('#registry-list article details[data-registry-panel="method"]').first.inner_text()
         page.locator("#registry-list article button").first.click()
         page.locator("#registry-selected").check()
@@ -630,6 +630,78 @@ with sync_playwright() as p:
         page.goto("http://localhost:8765/data-registry.html?id=wdi%3ASL.UEM.TOTL.ZS",wait_until="load")
         page.wait_for_function("document.querySelector('#registry-status').textContent.includes('Найдено: 1 из')")
         assert page.locator("#registry-list article").count()==1
+        page.locator("#registry-list article button").first.click()
+        page.locator("#registry-signal-run").click()
+        page.wait_for_function("!document.querySelector('#registry-signal-export').disabled")
+        assert page.locator("#registry-signal-results article").count()==1
+        assert "Снимок" in page.locator("#registry-signal-status").inner_text()
+        with page.expect_download() as evidence:
+            page.locator("#registry-signal-report").click()
+        assert evidence.value.suggested_filename=="economic-signal-evidence.json"
+        evidence_json=json.loads(evidence.value.path().read_text(encoding="utf-8"))
+        assert evidence_json["schema"]=="economic-signal-evidence-v1"
+        assert evidence_json["snapshot"]["fingerprint"]==manifest["data_fingerprint"]
+        assert evidence_json["signals"][0]["id"]=="wdi:SL.UEM.TOTL.ZS"
+        assert evidence_json["coverage"]["selected"]==1 and evidence_json["limitations"]
+        prepared=page.evaluate("(packet)=>DataRegistry.signalKnowledge(packet)",evidence_json)
+        if prepared["cards"]:
+            page.locator("#registry-signal-ai").click()
+            assert page.locator("#gea-signal-evidence").is_visible()
+            assert "1 из 1" in page.locator("#gea-signal-preview").inner_text()
+            page.locator("#gea-close").click()
+        else:
+            page.locator("#registry-signal-ai").click()
+            assert "Нет рассчитанных сигналов" in page.locator("#registry-signal-status").inner_text()
+        # A controlled fixture exercises the preview even when the real archive has insufficient history.
+        fixture={"cards":[{"id":"knowledge-1","title":"Тестовый статистический сигнал","description":"Период: 2025; годовая разность: 2; робастная оценка: 4","limit":"Не прогноз, не причинность.","href":"data-registry.html?id=wdi%3ASL.UEM.TOTL.ZS"}],"total":3,"eligible":1,"fingerprint":manifest["data_fingerprint"]}
+        accepted=page.evaluate("(detail)=>!document.dispatchEvent(new CustomEvent('economic-signal-evidence',{detail,cancelable:true}))",fixture)
+        assert accepted
+        assert page.locator("#gea-signal-evidence").is_visible()
+        assert "1 из 3" in page.locator("#gea-signal-preview").inner_text()
+        assert "Тестовый статистический сигнал" in page.locator("#gea-signal-preview").inner_text()
+        assert page.locator("#gea-signal-output").inner_text()==""
+        page.locator("#gea-close").click()
+
+
+        assert "Одновременные статистические сигналы" in page.locator("#registry-signal-clusters").inner_text()
+        assert "Не включено в сравнение" in page.locator("#registry-signal-clusters").inner_text()
+        assert "Отраслевые предупреждения" in page.locator("#registry-sector-signals").inner_text()
+        assert "Отраслевой анализ недоступен" not in page.locator("#registry-sector-signals").inner_text()
+        assert "Без точной отраслевой привязки" in page.locator("#registry-sector-signals").inner_text()
+        assert page.locator("#registry-sector-export").is_disabled()
+
+        if page.locator("#registry-cluster-export").is_enabled():
+            with page.expect_download() as clusters:
+                page.locator("#registry-cluster-export").click()
+            assert clusters.value.suggested_filename=="statistical-signal-clusters.csv"
+            cluster_content=clusters.value.path().read_text(encoding="utf-8-sig")
+            assert "eligible" in cluster_content and manifest["data_fingerprint"] in cluster_content
+
+        with page.expect_download() as signals:
+            page.locator("#registry-signal-export").click()
+        assert signals.value.suggested_filename=="statistical-signals.csv"
+        signal_content=signals.value.path().read_text(encoding="utf-8-sig")
+        assert "wdi:SL.UEM.TOTL.ZS" in signal_content and "source_sha256" in signal_content
+        assert manifest["data_fingerprint"] in signal_content
+        page.locator("#registry-clear").click()
+        page.locator("#registry-signal-export").click()
+        assert page.locator("#registry-signal-export").is_disabled()
+        assert "Подборка изменилась" in page.locator("#registry-signal-status").inner_text()
+        assert page.locator("#registry-signal-report").is_disabled()
+        assert page.locator("#registry-signal-ai").is_disabled()
+        page.goto("http://localhost:8765/data-registry.html?id=wdi%3ANV.AGR.TOTL.KD.ZG",wait_until="load")
+        page.wait_for_function("document.querySelector('#registry-status').textContent.includes('Найдено: 1 из')")
+        page.locator("#registry-list article button").first.click()
+        page.locator("#registry-signal-run").click()
+        page.wait_for_function("!document.querySelector('#registry-signal-export').disabled")
+        assert "Сельское, лесное хозяйство и рыболовство" in page.locator("#registry-sector-signals").inner_text()
+        if page.locator("#registry-sector-export").is_enabled():
+            with page.expect_download() as sector_csv:
+                page.locator("#registry-sector-export").click()
+            assert sector_csv.value.suggested_filename=="sector-statistical-warnings.csv"
+            sector_content=sector_csv.value.path().read_text(encoding="utf-8-sig")
+            assert "agriculture" in sector_content and manifest["files"]["sector-passports.json"]["sha256"] in sector_content
+        page.locator("#registry-clear").click()
         historical=json.loads(Path("historical.json").read_text())
         debts=[s for s in historical["series"] if s["title"] in ("Кредиторская задолженность организаций: Всего","Кредиторская задолженность организаций: Просроченная") and s["source"].endswith("/data_11_socio_economic_102_v20260313.zip")]
         if len(debts)==2:
