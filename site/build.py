@@ -341,6 +341,8 @@ import economic_ai_agents
 economic_ai_agents.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
 import agent_verification
 agent_verification.publish(out,m.now())
+import research_synthesis
+research_synthesis.publish(out,m.now())
 provenance.publish(page,out,m.now())
 routes.publish(out)
 
