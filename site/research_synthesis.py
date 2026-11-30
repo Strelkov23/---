@@ -37,11 +37,16 @@ def synthesize(diag,planning,agents,audit,forecast,catalog,hashes):
         if forecast.get("multivariate",{}).get("target") in codes:
             for a in reviews:
                 projections.append(dict(horizon=a["horizon"],target=a["target"],target_status=a["target_status"],point=a["model_point"],model_mae=a["model_mae"],baseline_mae=a["baseline_mae"],comparison=a["comparison"]["status"],audit=checks.get(("forecast",str(a["horizon"])),"unavailable"),limit=a["limit"]))
-        routes=[dict(id=k,title=models[k]["title"],href=models[k]["href"],state=models[k]["state"],limit=models[k]["limit"],assumptions=models[k]["assumptions"],checks=models[k]["checks"]) for k in t["models"]]
+        domains={"balance":"sector","feasibility":"sector","capital":"sector","substitution":"sector","price":"sector","forecast":"forecast","labor":None}
+        routes=[]
+        for k in t["models"]:
+            m=models[k];domain=domains[k];states=[v for (d,i),v in checks.items() if d==domain]
+            audit_state="not_covered" if domain is None else "mismatch" if "mismatch" in states else "reproduced" if states and all(v=="reproduced" for v in states) and any(d["domain"]==domain and d["state"]=="checked" for d in audit["domains"]) else "unavailable"
+            routes.append(dict(id=k,title=m["title"],href=m["href"],state=m["state"],arithmetic=audit_state,limit=m["limit"],assumptions=m["assumptions"],checks=m["checks"]))
         blockers=[]
         if t["state"]=="verify_diagnostic":blockers.append("diagnostic")
         if any(m["state"]!="needs_assumptions" for m in routes):blockers.append("inputs")
-        if any(s["audit"]!="reproduced" for s in evidence) or any(p["audit"]!="reproduced" for p in projections):blockers.append("arithmetic")
+        if any(s["audit"]!="reproduced" for s in evidence) or any(p["audit"]!="reproduced" for p in projections) or any(m["arithmetic"] in ("mismatch","unavailable") for m in routes):blockers.append("arithmetic")
         state="verify_first" if blockers else "research_draft"
         rows.append(dict(id=t["id"],title=r["title"],state=state,blockers=blockers,observation=dict(year=r["year"],value=r["value"],unit=r["unit"],status=r["status"],formula=r["formula"],codes=r["codes"],limit=r["note"]),signals=evidence,
             literature=literature,forecasts=projections,models=routes,question=t["question"],
