@@ -30,3 +30,21 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.notEqual(recalibrated.variants[3].summary.gdp,plan.variants[3].summary.gdp);
  console.log("Historical calibration, text requests, unsupported assumptions and data revision checks passed");
 }
+
+{
+ const D=require("./dynamic-plan.js");
+ const matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[10000,10000],effects:[[100000,0],[0,100000]]};
+ const plan={years:3,variants:[{id:"low",title:"Сдержанный",params:{growth:-1}},{id:"base",title:"Базовый",params:{growth:3}},{id:"target",title:"Целевой",params:{growth:10}}]};
+ const r=core.developmentSectorStress(matrix,plan,D.calculate);
+ assert.equal(r.variants[0].state,"unsupported");
+ for(const v of r.variants.slice(1)){
+  assert.equal(v.state,"calculated");
+  assert.equal(v.rows.length,3);
+  assert.ok(v.summary.fraction>=0&&v.summary.fraction<=1);
+  assert.ok(v.rows.every(x=>x.investment<=1000+1e-6&&x.actualImport<=500+1e-6));
+  assert.deepEqual(v.rows,D.calculate(matrix,v.params));
+ }
+ assert.equal(core.developmentSectorStress(matrix,plan,()=>{throw Error("bad")}).variants[1].state,"unavailable");
+ assert.throws(()=>core.developmentSectorStress({},plan,D.calculate));
+ console.log("Sector stress scenarios, bounded assumptions, unsupported contraction and fail-closed checks passed");
+}
