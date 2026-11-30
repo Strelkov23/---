@@ -66,10 +66,12 @@ jobs:
           python3 - <<'PY'
           import json, pathlib, re
           from urllib.request import Request, urlopen
+          from urllib.error import HTTPError
           result={}
           targets={
               "public_revision":"https://strelkov23.github.io/---/source-version.txt",
               "cloud_status":"https://economic-review-ai.talekseevic46.workers.dev/v1/status",
+              "cloud_health":"https://economic-review-ai.talekseevic46.workers.dev/healthz",
           }
           for key,url in targets.items():
               try:
@@ -84,7 +86,20 @@ jobs:
                       result[key]={"observed":revision}
                   else:
                       status=json.loads(raw)
-                      result[key]={"alive":status.get("status")=="alive","inference_enabled":status.get("inference") is True}
+                      result[key]={"alive":status.get("status")=="alive"}
+                      if key=="cloud_status": result[key]["inference_enabled"]=status.get("inference") is True
+              except HTTPError as exc:
+                  content_type=exc.headers.get("Content-Type","")
+                  raw=exc.read(2048)
+                  error_code=None
+                  if "application/json" in content_type:
+                      try:
+                          parsed=json.loads(raw)
+                          code=parsed.get("error")
+                          if isinstance(code,str) and re.fullmatch(r"[a-z_]{1,60}",code): error_code=code
+                      except (ValueError,AttributeError): pass
+                  result[key]={"http_status":exc.code,"content_type":content_type[:100],"worker_error":error_code,
+                               "cloudflare_ray_present":bool(exc.headers.get("CF-Ray"))}
               except Exception as exc:
                   result[key]={"error":type(exc).__name__+": "+str(exc)[:200]}
           result["limit"]="Read-only status. No actual inference, quota usage or exact deployment acceptance demonstrated."
