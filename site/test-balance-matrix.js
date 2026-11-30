@@ -60,3 +60,31 @@ const multiReal=L.multi(real,realShock),techReal=L.technology(real,realShock,0,0
 assert.equal(multiReal.x.length,19);assert.equal(multiReal.contributions.length,19);
 assert.ok(techReal.bound<1&&techReal.residual<1e-5);
 console.log('Multisector shocks and coefficient sensitivity: superposition, zero-net shocks, convergence and real balance passed');
+
+
+const cap=L.capacity(toy,[100,0],[10,10]);
+assert.ok(cap.feasible&&cap.baselineFeasible);
+assert.ok(Math.abs(cap.alpha-0.07875)<1e-10);
+assert.ok(Math.abs(cap.rows[0].actual-110)<1e-9);
+assert.ok(cap.binding.some(c=>c.kind==="capacity"&&c.i===0));
+assert.ok(Math.abs(cap.rows[0].gap-(scenario.x[0]-10))<1e-8);
+const budgetCap=L.capacity(toy,[100,0],[10,10],5);
+assert.ok(Math.abs(budgetCap.alpha-0.05)<1e-10);
+assert.ok(budgetCap.binding.some(c=>c.kind==="budget"));
+assert.ok(Math.abs(budgetCap.realizedGross-5)<1e-9);
+const down=L.capacity(toy,[-100,0],[100,100]);
+assert.ok(Math.abs(down.alpha-0.7875)<1e-10);
+assert.ok(down.binding.some(c=>c.kind==="nonnegative"&&c.i===0));
+const discrepancy={names:["A"],output:[100],demand:[90],flows:[[20]]};
+const repaired=L.capacity(discrepancy,[-20],[0]);
+assert.ok(repaired.feasible&&!repaired.baselineFeasible);
+assert.ok(Math.abs(repaired.lower-0.5)<1e-10);
+assert.equal(repaired.alpha,1);
+const impossible=L.capacity(discrepancy,[20],[0]);
+assert.equal(impossible.feasible,false);assert.equal(impossible.alpha,null);assert.equal(impossible.rows[0].actual,null);
+assert.throws(()=>L.capacity(toy,[100,0],[10,-1]));
+assert.throws(()=>L.capacity(toy,[100,0],[10,10],-1));
+const capReal=L.capacity(real,realShock,Array(19).fill(100),100000);
+assert.equal(capReal.rows.length,19);
+if(capReal.feasible)assert.ok(capReal.rows.every(r=>r.actual>=-1e-5&&r.actual<=r.upper+1e-5));
+console.log("Capacity diagnostics: upper and lower bounds, gross-demand limit, infeasible baseline and actual balance passed");
