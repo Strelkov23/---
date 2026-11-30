@@ -493,6 +493,20 @@ with sync_playwright() as p:
         assert "Общий трудовой лимит" in labor_horizon.value.path().read_text(encoding="utf-8-sig")
         page.locator("#cr-full-labor").uncheck()
         assert page.locator("#cr-horizon-export").is_disabled()
+        page.wait_for_function("!document.querySelector('#cr-full-import').disabled",timeout=30000)
+        page.locator("#cr-full-import").check()
+        page.locator("#cr-horizon-run").click()
+        assert "Введите импортный лимит" in page.locator("#cr-horizon-status").inner_text()
+        page.locator("#cr-full-import-cap").fill("0")
+        page.locator("#cr-import-reduction-0").fill("10")
+        page.locator("#cr-horizon-run").click()
+        assert "Оптимум проверен: 0" in page.locator("#cr-horizon-status").inner_text()
+        with page.expect_download() as import_horizon:
+            page.locator("#cr-horizon-export").click()
+        assert "SHA-256 импортных коэффициентов" in import_horizon.value.path().read_text(encoding="utf-8-sig")
+        page.locator("#cr-full-import").uncheck()
+        assert page.locator("#cr-horizon-export").is_disabled()
+
 
 
         page.locator("#dyn-years").fill("3")
