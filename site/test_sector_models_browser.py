@@ -173,7 +173,6 @@ with sync_playwright() as p:
     page.locator("#rp-syn-question").fill("Как связаны допущения и динамика выпуска?")
     page.locator("#rp-syn-build").click()
     assert page.locator("#rp-syn-preview article").count()==5
-    page.locator("#rp-syn-check").click()
     page.wait_for_function("document.querySelector('#rp-syn-check-status').textContent.includes('Статистический ряд: совпадает с повторным расчётом')",timeout=30000)
     assert "Эксперимент: совпадает с повторным расчётом" in page.locator("#rp-syn-check-status").inner_text()
     assert not page.locator("#rp-syn-ai").is_disabled()
@@ -184,6 +183,8 @@ with sync_playwright() as p:
     page.locator("#rp-syn-ai").click()
     assert page.locator("#gea-model-send").is_visible()
     assert "Как связаны допущения" in page.locator("#gea-model-preview").inner_text()
+    assert "Значения сверены с опубликованным снимком" in page.locator("#gea-model-preview").inner_text()
+    assert "Повторный расчёт совпал" in page.locator("#gea-model-preview").inner_text()
     # Do not send the materials to the external provider.
     page.locator("#rp-syn-question").evaluate("(el)=>{el.value='Новый вопрос';el.dispatchEvent(new Event('input',{bubbles:true}))}")
     assert page.locator("#rp-syn-ai").is_disabled()
@@ -193,7 +194,11 @@ with sync_playwright() as p:
     page.locator("#rp-syn-file").set_input_files({"name":"changed-report.json","mimeType":"application/json","buffer":json.dumps(modified).encode()})
     page.wait_for_function("!document.querySelector('#rp-syn-build').disabled")
     page.locator("#rp-syn-build").click()
-    page.locator("#rp-syn-check").click()
+    page.wait_for_function("document.querySelector('#rp-syn-check-status').textContent.includes('Статистический ряд: обнаружены расхождения')",timeout=30000)
+    assert page.locator("#rp-syn-ai").is_disabled()
+    assert not page.locator("#rp-syn-save").is_disabled()
+    page.locator("#rp-syn-question").fill("Изменённый вопрос")
+    page.locator("#rp-syn-build").click()
     page.wait_for_function("document.querySelector('#rp-syn-check-status').textContent.includes('Статистический ряд: обнаружены расхождения')",timeout=30000)
     assert page.locator("#rp-syn-ai").is_disabled()
     # User-supplied test passage is synthetic, not a quotation attributed to the actual article.
