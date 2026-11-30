@@ -47,7 +47,45 @@ const EconomicAIScenario=(function scenarioCore(){
  if(Object.values(delta).some(v=>!Number.isFinite(v)))throw Error("Некорректная разность");
  return {left,right,delta};
 }
- return {fields,parse,selectBase,summary,path,compare};
+ // A local, reproducible scenario planner, independent of the cloud model.
+ function developmentRequest(input){
+  if(typeof input!=="string"||input.length>240)throw Error("Введите короткий запрос о развитии России.");
+  const q=input.trim().toLowerCase().replace(/ё/g,"е").replace(/\s+/gu," ").replace(/[.!?]$/u,"");
+  const m=q.match(/^(?:(?:разработай|составь|построй|рассчитай|создай|покажи) )?(?:(?:сценарии?|план|варианты) )?(?:экономического )?развития россии (?:до (20\d{2})(?: года| г)?|на (\d{1,2}) (?:лет|год|года))(?: с ростом ввп ([+-]?\d{1,2}(?:[.,]\d)?)\s*%(?: в год)?)?$/u);
+  if(!m)throw Error("Поддерживается запрос о горизонте развития России и, необязательно, целевом росте ВВП. Например: Сценарии развития России до 2035 года с ростом ВВП 4%. Другие цели пока не рассчитываются.");
+  const years=m[2]?Number(m[2]):null,target=m[3]?Number(m[3].replace(",",".")):null;
+  if(years!==null&&(years<1||years>15)||target!==null&&(target< -10||target>20))throw Error("Горизонт 1–15 лет, целевой рост от −10 до 20%.");
+  return {endYear:m[1]?Number(m[1]):null,years,target};
+ }
+ function quantile(values,p){
+  const sorted=[...values].sort((a,b)=>a-b),i=(sorted.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);
+  return sorted[lo]+(sorted[hi]-sorted[lo])*(i-lo);
+ }
+ function developmentPlan(bases,request,closedYear,calculate){
+  const base=selectBase(bases,null,closedYear),years=request.endYear===null?request.years:request.endYear-base.year;
+  if(!Number.isInteger(years)||years<1||years>15)throw Error("Для доступной базы "+base.year+" допустим горизонт от 1 до 15 лет.");
+  const history=bases.filter(b=>b.year>=base.year-10&&b.year<=base.year).sort((a,b)=>a.year-b.year),changes=[];
+  for(let i=1;i<history.length;i++){
+   const a=history[i-1],b=history[i];
+   if(b.year!==a.year+1||![a.gdp,b.gdp,a.employment,b.employment].every(v=>Number.isFinite(v)&&v>0))continue;
+   changes.push({from:a.year,to:b.year,growth:100*(b.gdp/a.gdp-1),laborGrowth:100*(b.employment/a.employment-1),productivity:100*((b.gdp/b.employment)/(a.gdp/a.employment)-1)});
+  }
+  if(changes.length<3)throw Error("Недостаточно сопоставимых годовых наблюдений для исторической калибровки (минимум 3).");
+  const rounded=x=>Math.round(x*10)/10;
+  const estimate=(k,p)=>rounded(quantile(changes.map(r=>r[k]),p));
+  const common={years,productivity:estimate("productivity",.5),laborGrowth:estimate("laborGrowth",.5),capitalRatio:3,depreciation:5,budget:20};
+  const definitions=[["lower","Сдержанный",estimate("growth",.25)],["central","Базовый",estimate("growth",.5)],["upper","Ускоренный",estimate("growth",.75)]];
+  if(request.target!==null)definitions.push(["target","Целевой",request.target]);
+  const variants=definitions.map(([id,title,growth])=>{
+   const params={...common,growth};
+   for(const [k,label,lo,hi] of fields)if(!Number.isFinite(params[k])||params[k]<lo||params[k]>hi)throw Error("Историческая оценка вне границ модели: "+label);
+   const rows=calculate(base,params);
+   if(rows.length!==years||rows.at(-1).year!==base.year+years)throw Error("Несогласованный горизонт расчёта.");
+   return {id,title,params,rows,summary:summary(rows)};
+  });
+  return {base,years,changes,variants,assumptions:{capitalRatio:3,depreciation:5,budget:20},note:"Исторические квантили роста задают условные траектории, не вероятности и не прогноз. Производительность и занятость — исторические медианы. Капитал/ВВП, выбытие и инвестиционный бюджет — условные параметры."};
+ }
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -87,4 +125,38 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  apply.onclick=()=>{if(pending)location.assign(pending)};
  applySecond.onclick=()=>{if(pendingSecond)location.assign(pendingSecond)};
  exportButton.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="economic-scenario-comparison.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+});
+
+/* User-facing scenario comparison: one ordinary-language request, verified data, no model download. */
+if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
+ const host=document.getElementById("development-planner");if(!host)return;
+ const $=id=>document.getElementById("dev-plan-"+id),form=$("form"),q=$("question"),status=$("status"),result=$("result"),button=$("run"),download=$("download");
+ let serial=0,report=null;
+ const node=(tag,value,parent=result)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e;};
+ const clear=()=>{serial++;report=null;result.replaceChildren();download.disabled=true;};
+ q.oninput=()=>{clear();status.textContent="Запрос изменён. Выполните расчёт.";};
+ form.onsubmit=async e=>{
+  e.preventDefault();clear();const token=serial;button.disabled=true;status.textContent="Проверка статистики и построение вариантов…";
+  try{
+   const request=EconomicAIScenario.developmentRequest(q.value);
+   const m=await Provenance.validateManifest(await load("data-manifest.json"));
+   const entry=await Provenance.get(m,"compare.json",root);
+   const plan=EconomicAIScenario.developmentPlan(ReproductionPlan.baselines(entry.data),request,Number(m.built.slice(0,4))-1,ReproductionPlan.calculate);
+   if(token!==serial)return;
+   const fmt=v=>v.toLocaleString("ru-RU",{maximumFractionDigits:2});
+   node("h3","Сравнение сценариев до "+(plan.base.year+plan.years)+" года");
+   node("p","База: "+plan.base.year+" г. · "+plan.changes.length+" годовых изменений · "+plan.changes[0].from+"–"+plan.changes.at(-1).to+" гг.");
+   const wrap=node("div","");wrap.className="table-scroll";const table=node("table","",wrap),head=table.createTHead().insertRow();
+   for(const name of ["Вариант","Рост ВВП, %/год","Целевой ВВП, млрд долл. 2015 г.","Инвестиционный разрыв за период, млрд долл. 2015 г.","Разрыв занятости, млн чел."]){const th=node("th",name,head);th.scope="col";}
+   const body=table.createTBody();
+   for(const v of plan.variants){const row=body.insertRow(),cell=row.insertCell(),link=node("a",v.title,cell);const u=new URL(EconomicAIScenario.path(plan.base.year,v.params),location.href);if(typeof pinned!=="undefined"&&pinned)u.searchParams.set("snapshot",pinned);link.href=u.href;for(const value of [fmt(v.params.growth),fmt(v.summary.gdp/1e9),fmt(v.summary.gap/1e9),fmt(v.summary.laborGap/1e6)])row.insertCell().textContent=value;}
+   const details=node("details","");node("summary","Допущения и источники",details);
+   node("p",plan.note,details);node("p","Производительность: "+fmt(plan.variants[0].params.productivity)+"% в год; доступная занятость: "+fmt(plan.variants[0].params.laborGrowth)+"% в год; капитал/ВВП: 3; выбытие: 5%; инвестиционный бюджет: 20% предыдущего ВВП.",details);
+   for(const code of [ReproductionPlan.codes.gdp,ReproductionPlan.codes.labor,ReproductionPlan.codes.unemployment]){const p=node("p","",details);node("a",code,p).href="indicator-"+code+".html";}
+   node("p","Ограничение: пока рассчитываются только макроэкономические потребности в капитале и труде; отраслевые, бюджетные и региональные планы не сгенерированы.",result);
+   report={schema:1,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" условных сценария. Облачный ИИ для этого расчёта не требуется.";
+  }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
+  finally{button.disabled=false;}
+ };
+ download.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="russia-development-scenarios.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 });
