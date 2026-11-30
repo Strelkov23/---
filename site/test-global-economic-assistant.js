@@ -3360,3 +3360,21 @@ console.log("16 agent coordination checks passed");}
  A.equal(core.modelEvidenceAudit("Выпуск 100 млн руб. [knowledge-9]",rows).passed,false);
  console.log("Model evidence numeric, unit and citation checks passed");
 }
+
+{
+ const sources=[{id:"knowledge-1",title:"Выпуск",description:"100 млн руб.",limit:"Сценарий",href:"scenario.html"}];
+ const response={state:"complete",answer:"Выпуск 100 млн руб. [knowledge-1]",sources};
+ const prepared={question:"Проверка выпуска",fingerprint:"a".repeat(64),total:1};
+ A.equal(core.modelDraftReview(response).passed,true);
+ for(const flag of ["truncated","interrupted","formatMismatch"]){
+  const r={...response,[flag]:true};
+  A.equal(core.modelDraftReview(r).passed,false);
+  A.ok(core.modelDraftReview(r).warnings.length);
+ }
+ A.equal(core.modelDraftReview({...response,state:"notice"}).passed,false);
+ A.equal(core.modelDraftReview({...response,answer:"Выпуск 999 млн руб. [knowledge-1]"}).passed,false);
+ const exported=core.modelDraftReport(prepared,{...response,state:"notice",truncated:true});
+ A.ok(exported.includes("Требуется проверка")&&exported.includes("Ответ неполный")&&exported.includes(prepared.fingerprint)&&exported.includes(response.answer)&&exported.includes(sources[0].href));
+ A.throws(()=>core.modelDraftReport(prepared,{state:"cancelled"}));
+ console.log("Scientific AI draft completeness, audit and evidence export checks passed");
+}
