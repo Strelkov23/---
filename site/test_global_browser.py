@@ -635,6 +635,15 @@ with sync_playwright() as p:
         page.wait_for_function("!document.querySelector('#registry-signal-export').disabled")
         assert page.locator("#registry-signal-results article").count()==1
         assert "Снимок" in page.locator("#registry-signal-status").inner_text()
+        with page.expect_download() as evidence:
+            page.locator("#registry-signal-report").click()
+        assert evidence.value.suggested_filename=="economic-signal-evidence.json"
+        evidence_json=json.loads(evidence.value.path().read_text(encoding="utf-8"))
+        assert evidence_json["schema"]=="economic-signal-evidence-v1"
+        assert evidence_json["snapshot"]["fingerprint"]==manifest["data_fingerprint"]
+        assert evidence_json["signals"][0]["id"]=="wdi:SL.UEM.TOTL.ZS"
+        assert evidence_json["coverage"]["selected"]==1 and evidence_json["limitations"]
+
         assert "Одновременные статистические сигналы" in page.locator("#registry-signal-clusters").inner_text()
         assert "Не включено в сравнение" in page.locator("#registry-signal-clusters").inner_text()
         assert "Отраслевые предупреждения" in page.locator("#registry-sector-signals").inner_text()
@@ -659,6 +668,7 @@ with sync_playwright() as p:
         page.locator("#registry-signal-export").click()
         assert page.locator("#registry-signal-export").is_disabled()
         assert "Подборка изменилась" in page.locator("#registry-signal-status").inner_text()
+        assert page.locator("#registry-signal-report").is_disabled()
         page.goto("http://localhost:8765/data-registry.html?id=wdi%3ANV.AGR.TOTL.KD.ZG",wait_until="load")
         page.wait_for_function("document.querySelector('#registry-status').textContent.includes('Найдено: 1 из')")
         page.locator("#registry-list article button").first.click()
