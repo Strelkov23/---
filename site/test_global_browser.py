@@ -438,6 +438,32 @@ with sync_playwright() as p:
         assert page.locator("#global-investment-heat tbody tr").count()==0
         page.locator("#global-run").click()
         page.wait_for_function("document.querySelector('#global-status').textContent.includes('Оптимум проверен')",timeout=60000)
+        page.wait_for_function("!document.querySelector('#cr-export').disabled",timeout=45000)
+        page.locator("#cr-years").fill("2")
+        page.locator("#cr-budget").fill("0")
+        assert page.locator("#cr-export").is_disabled()
+        page.locator("#cr-run").click()
+        assert page.locator("#cr-results tbody tr").count()==2
+        assert page.locator("#cr-detail tbody tr").count()==19
+        page.locator("#cr-strategy").select_option("maximin")
+        assert page.locator("#cr-export").is_disabled()
+        page.locator("#cr-run").click()
+        assert page.locator("#cr-results tbody tr").count()==2
+        assert "Локальный максимум" in page.locator("#cr-results").inner_text()
+        assert "другая стратегия" in page.locator("#cr-status").inner_text()
+        page.locator("#cr-period").select_option("1")
+        assert "конечный дефицит капитала" in page.locator("#cr-status").inner_text()
+        with page.expect_download() as capital:
+            page.locator("#cr-export").click()
+        assert capital.value.suggested_filename=="sector-capital-reproduction.csv"
+        capital_csv=capital.value.path().read_text(encoding="utf-8-sig")
+        assert "SHA-256" in capital_csv and "maximin" in capital_csv
+        page.locator("#cr-ratio-0").fill("0")
+        page.locator("#cr-run").click()
+        assert page.locator("#cr-export").is_disabled()
+        assert "Расчёт недоступен" in page.locator("#cr-status").inner_text()
+        page.locator("#cr-ratio-0").fill("3")
+        page.locator("#cr-run").click()
         page.locator("#dyn-years").fill("3")
         assert page.locator("#global-csv").is_disabled()
         assert page.locator("#global-results tbody tr").count()==0
