@@ -67,6 +67,33 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={"width":1440,"height":900},accept_downloads=True)
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
+    # Ordinary-language planner must execute against real manifest-backed inputs.
+    page.goto("http://localhost:8765/scenario.html#development-planner",wait_until="load")
+    page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с ростом ВВП 4%")
+    page.locator("#dev-plan-run").click()
+    ready(page,"dev-plan-download")
+    assert page.locator("#dev-plan-result table").count()==2
+    assert "Отраслевой стресс-тест рассчитан" in page.locator("#dev-plan-status").inner_text()
+    with page.expect_download() as scenario_download:
+        page.locator("#dev-plan-download").click()
+    scenario=json.loads(Path(scenario_download.value.path()).read_text())
+    assert scenario["schema"]==2
+    assert scenario["fingerprint"]==manifest["data_fingerprint"]
+    assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
+    assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
+    assert len(scenario["variants"])==4
+    target=scenario["variants"][-1]
+    assert target["params"]["growth"]==4 and len(target["rows"])==5
+    stress=scenario["sector"]["variants"][-1]
+    assert stress["state"]=="calculated" and len(stress["rows"])==5
+    assert all(0<=r["alpha"]<=1 and r["actualImport"]<=500+1e-6 for r in stress["rows"])
+    finite_result(scenario)
+    page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
+    assert page.locator("#dev-plan-download").is_disabled()
+    page.locator("#dev-plan-run").click()
+    page.wait_for_function("!document.querySelector('#dev-plan-run').disabled")
+    assert page.locator("#dev-plan-download").is_disabled()
+    assert "Другие цели пока не рассчитываются" in page.locator("#dev-plan-status").inner_text()
     from urllib.parse import urlencode
     params={}
     for prefix in ("sp-potential","sp-investment","sp-policy","sp-fiscal","sp-credit","sp-integrated"):
