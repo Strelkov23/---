@@ -338,7 +338,7 @@ def main():
                 return
             requests.append(route.request.post_data_json)
             if len(requests)==2:
-                route.fulfill(status=503,content_type="application/json",headers=headers,body='{"error":"busy"}')
+                route.fulfill(status=429,content_type="application/json",headers=headers,body='{"error":"daily_limit"}')
             elif len(requests)==4:
                 route.fulfill(status=200,content_type="application/x-ndjson",headers=headers,
                               body='{"delta":"Частичный текст"}\n{"error":"model_unavailable"}\n')
@@ -376,7 +376,12 @@ def main():
         assert requests[0]["messages"]==[{"role":"user","content":"Первый серверный вопрос"}]
         question.fill("Второй серверный вопрос")
         send.click()
-        server_page.wait_for_function("document.querySelector('#gea-status').textContent.includes('Сервер занят') && !document.querySelector('#gea-question').disabled")
+        server_page.wait_for_function("document.querySelector('#gea-status').textContent.includes('Дневной лимит облачного ИИ исчерпан') && !document.querySelector('#gea-question').disabled")
+        fallback=server_page.locator("#gea-quota-search")
+        assert fallback.is_visible()
+        assert "economic-search.html?q=" in fallback.get_attribute("href")
+        assert len(requests)==2 # No silent retry or local model download.
+        assert not imports,imports
         assert len(dialogs)==1,dialogs
         assert requests[1]["messages"]==[{"role":"user","content":"Второй серверный вопрос"}]
         assert question.input_value()=="Второй серверный вопрос"
@@ -387,6 +392,7 @@ def main():
         send.click()
         server_page.wait_for_function("document.querySelector('#gea-status').textContent==='Готово' && !document.querySelector('#gea-question').disabled")
         assert len(dialogs)==2,dialogs
+        assert server_page.locator("#gea-quota-search").count()==0
         assert requests[2]["messages"][0]["role"]=="system"
         assert requests[2]["messages"][1:]==[
             {"role":"user","content":"Первый серверный вопрос"},

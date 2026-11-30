@@ -20,8 +20,11 @@ test("validation and fixed model",async()=>{
 test("disabled, forbidden, rate and daily rejection never invoke AI",async()=>{
  const e=env();assert.equal((await handle(request(payload,"https://other.example"),e)).status,403);
  assert.equal((await handle(request(),{...e,ENABLE_INFERENCE:"0"})).status,503);
- assert.equal((await handle(request(),{...e,IP_LIMIT:{limit:async()=>({success:false})}})).status,429);
- assert.equal((await handle(request(),{...e,ADMISSION:{idFromName:x=>x,get:()=>({fetch:async()=>new Response(null,{status:429})})}})).status,429);
+ const rate=await handle(request(),{...e,IP_LIMIT:{limit:async()=>({success:false})}});
+ assert.equal(rate.status,429);assert.deepEqual(await rate.json(),{error:"rate_limited",retry_after_seconds:60});
+ const daily=await handle(request(),{...e,ADMISSION:{idFromName:x=>x,get:()=>({fetch:async()=>new Response(null,{status:429})})}});
+ assert.equal(daily.status,429);const body=await daily.json();
+ assert.equal(body.error,"daily_limit");assert.match(body.reset_at,/T00:00:00\.000Z$/);assert.ok(Date.parse(body.reset_at)>Date.now());
  assert.equal(e.calls.length,0);
 });
 test("preflight and route isolation",async()=>{

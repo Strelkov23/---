@@ -2604,8 +2604,17 @@ console.log("16 agent coordination checks passed");}
   A.deepEqual(JSON.parse(options.body),{messages:[{role:"user",content:"Что такое ВВП?"}],max_tokens:420,temperature:0.1});
   for(const status of [429,503,502]){
    const r=await C.requestServerChat(url,"Вопрос",{fetcher:async()=>make({},status)});
-   A.equal(r.state,"error");A.equal(r.code,status===502?"unavailable":"busy");
+   A.equal(r.state,"error");A.equal(r.code,status===429?"busy":status===503?"model_unavailable":"unavailable");
   }
+  for(const error of ["daily_limit","rate_limited","unknown"]){
+   const r=await C.requestServerChat(url,"Вопрос",{fetcher:async()=>make({error},429)});
+   A.equal(r.code,error==="unknown"?"busy":error);
+   A.ok(C.serverChatFailureMessage(r.code).length>20);
+  }
+  A.equal((await C.requestServerChat(url,"Вопрос",{fetcher:async()=>new Response("plain rejection",{status:429})})).code,"busy");
+  A.equal((await C.requestServerChat(url,"Вопрос",{fetcher:async()=>make({error:"daily_limit",junk:"x".repeat(3000)},429)})).code,"busy");
+  A.match(C.serverChatFailureMessage("daily_limit"),/00:00 UTC/);
+  A.match(C.serverChatFailureMessage("rate_limited"),/минуту/);
   for(const body of [{},{choices:[{message:{content:"  "}}]}]){
    const r=await C.requestServerChat(url,"Вопрос",{fetcher:async()=>make(body)});
    A.equal(r.code,"invalid");

@@ -1,5 +1,8 @@
 name: Economic AI cloud deployment
 on:
+  pull_request:
+    branches: [main]
+    paths: ['cloud/economic-ai/**', '.github/workflows/economic-ai-cloud-deploy.yml']
   workflow_dispatch:
     inputs:
       deploy:
@@ -10,6 +13,11 @@ on:
         description: Enable AI only after confirming Workers Free and no paid overage
         type: boolean
         default: false
+      daily_request_limit:
+        description: "Daily attempts per deployment (not a financial cap; confirm free account quota first)"
+        type: choice
+        options: ['10', '20', '30', '40']
+        default: '10'
 permissions:
   contents: read
 concurrency:
@@ -30,7 +38,7 @@ jobs:
       - run: node --test *.test.mjs
       - run: npx --yes wrangler@4 deploy --dry-run
   deploy:
-    if: inputs.deploy && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -48,14 +56,16 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           ENABLE_INFERENCE: ${{ inputs.enable_inference && '1' || '0' }}
+          DAILY_REQUEST_LIMIT: ${{ inputs.daily_request_limit }}
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           set -o pipefail
+          case "$DAILY_REQUEST_LIMIT" in 10|20|30|40) ;; *) exit 1 ;; esac
           endpoint='https://economic-review-ai.talekseevic46.workers.dev'
           deploy_mode() {
             # Explicit TOML string bindings instead of CLI value coercion.
-            sed -E "s/^ENABLE_INFERENCE = .*/ENABLE_INFERENCE = \"$1\"/; s/^DAILY_REQUEST_LIMIT = .*/DAILY_REQUEST_LIMIT = \"10\"/" wrangler.toml > wrangler.deploy.toml
+            sed -E "s/^ENABLE_INFERENCE = .*/ENABLE_INFERENCE = \"$1\"/; s/^DAILY_REQUEST_LIMIT = .*/DAILY_REQUEST_LIMIT = \"$DAILY_REQUEST_LIMIT\"/" wrangler.toml > wrangler.deploy.toml
             npx --yes wrangler@4 deploy --config wrangler.deploy.toml
           }
           trap 'rm -f wrangler.deploy.toml' EXIT
