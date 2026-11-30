@@ -9,6 +9,8 @@ OUT.mkdir(parents=True,exist_ok=True)
 PAGES=["banks.html","company-atlas.html","index.html","monitoring.html","data-centre.html","sectors.html","analysis-centre.html","research-centre.html","quality-centre.html","freshness.html","stat-revisions.html","statistics.html","national.html","historical.html","economic-map.html","regional-manufacturing.html","news-map.html","facility-map.html","district-map.html","search.html","glossary.html","industrial.html","sector-passports.html","compare.html","diagnostics.html","scenario.html","atlas.html","papers.html","desk.html","methodology.html","links.html","laws.html","week.html","programmes.html","budget-diagnostics.html","programme-evidence.html","labor.html","prices.html","technology.html","forecast.html","capital.html","data-registry.html","method-passports.html","reproducibility.html","index-builder.html","report-builder.html","finance.html","financial-state.html","cost-structure.html","food-balance.html"]
 from navigation import search_entries
 PAGES=list(dict.fromkeys(PAGES+[r["href"].split("#",1)[0] for r in search_entries()]))
+from release_interface_gate import CRITICAL_ROUTES
+PAGES=list(dict.fromkeys(PAGES+sorted(CRITICAL_ROUTES)))
 AUDIT="""() => {
  const root=document.documentElement;
  const isVisible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'};
