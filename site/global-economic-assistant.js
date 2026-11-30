@@ -1629,7 +1629,7 @@ function chatPerformanceNote(m){
   const base=size([]),selected=[],seen=new Set();
   if(base>budget)return {rows:[],omitted:rows.length,bytes:base,budget,blocked:true};
   const groups=new Map();
-  const priority=r=>r.kind==="Статус расчёта"||r.kind==="Статус проверки"?0:Number.isFinite(r.value)?1:r.kind==="Лицензированная аннотация"?2:3;
+  const priority=r=>r.kind==="Статус расчёта"||r.kind==="Статус проверки"?0:Number.isFinite(r.value)?1:/^(?:s[1-3]-)?(?:shock-total|horizon-total|allocation[1-3]|balance-total|invest-compare)$/u.test(r.id)&&["scenario","calculation"].includes(researchCardClass(r))?2:r.kind==="Условные параметры"?2:r.kind==="Лицензированная аннотация"?3:4;
   for(const [i,row] of rows.entries()){
    if(!row||typeof row.id!=="string"||seen.has(row.id))throw Error("Invalid evidence identity");
    seen.add(row.id);
@@ -1658,7 +1658,10 @@ function chatPerformanceNote(m){
   if(k==="Лицензированная аннотация")return "abstract";
   if(["Научная статья · только метаданные","paper","Внешний препринт","Внешнее рабочее исследование"].includes(k))return "metadata";
   if(["Статус расчёта","Статус проверки","Статус модуля","Статус поиска предприятия","Статус отраслевого анализа","Статус","Паспорт охвата"].includes(k))return "status";
-  if(["Условный расчёт","Условные допущения","Проверенный условный расчёт","Условные параметры","Условный расчёт МРБ","Оптимизированная альтернатива","Проверенный условный оптимум","Проверенный сценарий","Условный период","Условное сочетание","Условная мера","Сравнение условных оптимумов","Сравнение проверенных оптимумов"].includes(k))return "scenario";
+  if(["Условный расчёт","Условные допущения","Проверенный условный расчёт","Условные параметры","Условный расчёт МРБ","Оптимизированная альтернатива","Проверенный условный оптимум","Проверенный сценарий","Условный период","Условное сочетание","Условная мера","Сравнение условных оптимумов","Сравнение проверенных оптимумов","Период инвестиционного плана","Сравнение стратегий","Сравнение периодов"].includes(k))return "scenario";
+  // Sector impacts of a demand shock are scenarios, not measured output.
+  if(k==="Расчёт изменения выпуска"&&/^(?:s[1-3]-)?shock[1-5]$/u.test(r?.id||""))return "scenario";
+  if(["Межотраслевой баланс","Поставщик группы","Покупатель группы"].includes(k)&&/^(?:s[1-3]-)?(?:balance-total|input[1-3]|output[1-3])$/u.test(r?.id||""))return "calculation";
   if(["Расчёт WDI","Расчёт по сопоставимым месяцам","Расчёт динамики выпуска","Расчёт индекса","Расчёт изменения выпуска","Расчётный показатель WDI","Расчёт и внутренний контроль Eurostat","Историческая проверка","Сравнение методов","Вклад сектора","Доля занятости WDI","Доля источника генерации","Компонент индекса"].includes(k))return "calculation";
   return "other";
  }

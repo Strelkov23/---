@@ -3283,3 +3283,39 @@ console.log("16 agent coordination checks passed");}
  A.equal(C.chatModeRoute("многолетний план: горизонт=3; инвестиции=500; импорт=200",[],false),"archive");
  console.log("Validated natural-language scenario routes passed");
 }
+
+{
+ const C=core;
+ async function scenarioTransportIntegration(){
+  const qs=[
+   ["Рассчитай шок конечного спроса для группы № 9 на +5% при пределе роста выпуска 10%",c=>C.balanceEvidence(C.balanceCommand(c),mm,BM,CS),"shock-total"],
+   ["Оптимизируй распределение ресурсов при лимите конечного спроса 1000 млрд рублей и лимите импортных затрат 200 млрд рублей",c=>C.allocationEvidence(C.allocationCommand(c),mm,RP),"allocation1"],
+   ["Смоделируй многолетний план на 3 года с ежегодным лимитом инвестиций 500 млрд рублей и лимитом импортных затрат 200 млрд рублей",c=>{const p=C.horizonCommand(c);return C.horizonEvidence(p,mm,GP.solve(mm,p.p,p.objective));},"horizon-total"]
+  ];
+  for(const [q,compute,required] of qs){
+   A.equal(C.chatActionPlan(q).kind,"archive");
+   const route=C.expandedNaturalRoute(q),rows=compute(route.command);
+   const input=C.serverResearchInput(q,rows,0,false);
+   A.equal(input.blocked,false);A.ok(input.rows.some(r=>r.id===required),required);
+   A.equal(C.researchCardClass(rows.find(r=>r.id===required)),"scenario");
+   A.ok(input.rows.every(r=>!["observation","routing"].includes(C.researchCardClass(r))));
+   let captured;
+   const reply=await C.requestServerResearch("https://ai.example.org/v1/chat",q,rows,{fetcher:async(_url,opts)=>{
+    captured=JSON.parse(opts.body);
+    return new Response(JSON.stringify({choices:[{message:{content:"Условный расчёт ["+required+"]."},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}});
+   }});
+   A.deepEqual(captured.messages,input.messages);
+   A.ok(["complete","notice"].includes(reply.state));
+   const wrong=await C.requestServerResearch("https://ai.example.org/v1/chat",q,rows,{fetcher:async()=>new Response(JSON.stringify({choices:[{message:{content:"ВВП составил 987654321 млрд руб. [fake]."},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}})});
+   A.equal(wrong.state,"notice");A.ok(wrong.check.flags.includes("unsupported_numbers"));
+  }
+  A.equal(C.researchCardClass({id:"shock1",kind:"Расчёт изменения выпуска"}),"scenario");
+  A.equal(C.researchCardClass({id:"s2-shock1",kind:"Расчёт изменения выпуска"}),"scenario");
+  A.equal(C.researchCardClass({id:"other",kind:"Расчёт изменения выпуска"}),"calculation");
+  A.equal(C.researchCardClass({id:"horizon1",kind:"Период инвестиционного плана"}),"scenario");
+  A.equal(C.researchCardClass({id:"balance-total",kind:"Межотраслевой баланс"}),"calculation");
+  A.equal(C.serverResearchInput("Межотраслевой баланс",bal).blocked,false);
+  console.log("Scenario routing, solver, cloud payload and unsupported-number integration checks passed");
+ }
+ scenarioTransportIntegration().catch(e=>{console.error(e);process.exitCode=1;});
+}
