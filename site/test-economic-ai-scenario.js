@@ -86,3 +86,24 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(core.developmentRegional({groups,rows:rows.slice(1)},plan,2024,M,S.sample,T).groups[0].state,"unavailable");
  console.log("Regional development: coverage, closed years, duplicate exclusion, capped allocation and added observations checked");
 }
+
+{
+ const budget={unit:"млрд руб.",scope:"Федеральный бюджет РФ",rows:[{year:2024,values:{revenue:100,expenditure:120,balance:-20},source:"law",law_number:"1-ФЗ"},{year:2025,values:{revenue:900,expenditure:900,balance:0},source:"future"}]};
+ const plan={years:2,variants:[{id:"central",title:"Базовый",params:{growth:0}},{id:"target",title:"Целевой",params:{growth:10}}]};
+ const r=core.developmentFiscal(budget,plan,2024);
+ assert.equal(r.year,2024);assert.equal(r.variants[0].cumulativeDeficit,40);
+ assert.ok(Math.abs(r.variants[1].last.expenditure-145.2)<1e-8);
+ assert.ok(Math.abs(r.variants[1].cumulativeDeficit-77.2)<1e-8);
+ for(const v of r.variants)for(const row of v.rows)assert.ok(Math.abs(row.revenue-row.expenditure-row.balance)<1e-8);
+ assert.throws(()=>core.developmentFiscal({...budget,rows:[{...budget.rows[0],values:{revenue:100,expenditure:120,balance:0}}]},plan,2024));
+ assert.throws(()=>core.developmentFiscal({...budget,rows:[budget.rows[0],budget.rows[0]]},plan,2024));
+ const pg=(id,actual,opts={})=>({id,title:id,actual,appropriation:12000,actual_source:"document",scope:"Отдельная госпрограмма, федеральный бюджет",year:2024,unit:"млн руб.",...opts});
+ const d={rows:[pg("a",10000),pg("dup",1000),pg("dup",1000),pg("total",120000,{scope:"Федеральный бюджет, итог"}),pg("old",1000,{year:2023})]};
+ const p=core.developmentProgrammes(d,r);
+ assert.equal(p.programmes.length,1);assert.equal(p.excluded.length,2);
+ assert.equal(p.programmes[0].actual,10);
+ assert.ok(Math.abs(p.programmes[0].variants[1].terminal-12.1)<1e-8);
+ const expanded=core.developmentProgrammes({rows:[...d.rows,pg("new",5000)]},r);
+ assert.equal(expanded.programmes.length,2);
+ console.log("Fiscal scenario: budget identity, closed year, programme scope, units, duplication and data expansion checked");
+}
