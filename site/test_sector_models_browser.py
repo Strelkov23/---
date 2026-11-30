@@ -77,7 +77,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==5
+    assert scenario["schema"]==6
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -117,6 +117,16 @@ with sync_playwright() as p:
             assert math.isclose(row["revenue"]-row["expenditure"],row["balance"],rel_tol=1e-8,abs_tol=1e-6)
         assert math.isclose(sum(row["deficit"] for row in variant["rows"]),variant["cumulativeDeficit"],rel_tol=1e-8,abs_tol=1e-6)
     assert all(0<=row["share"]<=1 for row in fiscal["programmes"]["programmes"])
+    enterprises=scenario["enterprises"]
+    assert enterprises["state"]=="calculated" and enterprises["rows"]
+    assert enterprises["source"]["sha256"]==manifest["files"]["economic-ai-physical.json"]["sha256"]
+    physical=json.loads(Path("economic-ai-physical.json").read_text())
+    for row in enterprises["rows"]:
+        observed=next(r for r in physical["rows"] if r["id"]==row["id"])
+        assert observed["verification"]=="document_rechecked" and observed["origin"]!="external_compilation"
+        assert observed["value"]==row["base"] and observed["unit"]==row["unit"]
+        target=next(v for v in row["scenarios"] if v["id"]=="target")
+        assert math.isclose(target["terminal"],row["base"]*1.04**5,rel_tol=1e-8,abs_tol=1e-8)
     finite_result(scenario)
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
     assert page.locator("#dev-plan-download").is_disabled()
