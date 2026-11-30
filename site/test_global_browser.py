@@ -306,6 +306,19 @@ with sync_playwright() as p:
         with open(feasibility.value.path(),encoding="utf-8-sig",newline="") as f:
             feasibility_rows=list(csv.reader(f,delimiter=";"))
         assert len(feasibility_rows)==60 and len({len(r) for r in feasibility_rows})==1
+        assert "Общая гарантированная доля целей: 0%" in page.locator("#pf-recovery-status").inner_text()
+        assert page.locator("#pf-recovery-allocation tbody tr").count()==19
+        assert page.locator("#pf-recovery-relief tbody tr").count()>0
+        with page.expect_download() as shortage:
+            page.locator("#pf-recovery-export").click()
+        assert shortage.value.suggested_filename=="plan-shortage-recovery-2021.csv"
+        shortage_text=shortage.value.path().read_text(encoding="utf-8-sig")
+        assert "Невязка оптимума" in shortage_text and "Манифест" in shortage_text
+        page.locator("#pf-budget").fill("")
+        assert page.locator("#pf-recovery-export").is_disabled()
+        assert page.locator("#pf-recovery-allocation tbody tr").count()==0
+        page.locator("#pf-budget").fill("0")
+
         page.locator("#pf-add-resource").click()
         assert "Заполните все поля" in page.locator("#pf-status").inner_text()
         assert page.locator("#pf-export").is_disabled()
@@ -316,6 +329,7 @@ with sync_playwright() as p:
         card.get_by_label("Доступный дополнительный ресурс").fill("0")
         for field in card.locator("tbody input").all(): field.fill("1")
         assert "недопустим" in page.locator("#pf-status").inner_text()
+        assert "МВт·ч" in page.locator("#pf-recovery-relief").inner_text()
         assert page.locator("#pf-checks tbody tr").count()==41
         with page.expect_download() as package:
             page.locator("#pf-resource-package").click()
