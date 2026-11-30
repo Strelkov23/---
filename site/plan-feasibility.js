@@ -48,7 +48,35 @@ const PlanFeasibility=(()=>{
   }
   return {feasible,alpha,checks,lower,upper,chosen,alternative:chosen,alternativeUse:A.map(row=>dot(row,chosen)),optimum,coeff,imp,resourceRows};
  }
- return {calculate};
+ // Lexicographic shortage allocation: maximize the common fulfillment floor,
+ // then maximize the weighted fulfilled targets without exceeding any target.
+ function recovery(m,p,solve,base=null){
+  const r=base||calculate(m,p,solve),n=m.names.length;
+  const target=r.lower,scale=Math.max(0,Math.min(1,r.alpha));
+  const rows=r.checks;
+  const tolerance=1e-8;
+  const relief=rows.map((c,i)=>{
+   const others=rows.filter((_,j)=>i!==j);
+   const otherScale=Math.min(1,...others.map(v=>v.required>0?v.limit/v.required:1));
+   const revisedLimit=Math.max(c.limit,c.required);
+   const revisedScale=Math.min(otherScale,c.required>0?revisedLimit/c.required:1);
+   return {index:i,label:c.label,unit:c.unit,source:c.source,limit:c.limit,required:c.required,
+    expansion:Math.max(0,c.required-c.limit),scaleWithoutShortage:revisedScale,gain:Math.max(0,revisedScale-scale),binding:c.required>0&&Math.abs(c.limit/c.required-scale)<=tolerance&&scale<1-tolerance};
+  });
+  // Keep the original upper ceilings: a target above its ceiling cannot be fully delivered.
+  const floor=p.minimum.map(v=>v*scale);
+  const ceiling=p.maximum.map((v,i)=>Math.min(v,p.minimum[i]));
+  const partial=calculate(m,{...p,minimum:floor,maximum:ceiling},solve);
+  if(!partial.feasible||!partial.optimum)throw Error('Не удалось подтвердить допустимость распределения дефицита');
+  const achieved=partial.optimum.x,proportional=target.map(v=>v*scale);
+  const targetTotal=sum(target),weighted=dot(p.priority,achieved),proportionalWeighted=dot(p.priority,proportional);
+  const allocation=m.names.map((name,i)=>({name,target:target[i],proportional:proportional[i],achieved:achieved[i],unmet:Math.max(0,target[i]-achieved[i]),fulfillment:target[i]>0?achieved[i]/target[i]:null,priority:p.priority[i]}));
+  if(allocation.some(a=>a.achieved<a.proportional-tol(a.target)||a.achieved>a.target+tol(a.target)))throw Error('Нарушена общая доля исполнения');
+  return {scale,allocation,relief,weighted,proportionalWeighted,targetTotal,achievedTotal:sum(achieved),
+    totalUnmet:sum(allocation.map(a=>a.unmet)),objectiveGap:partial.optimum.gap,used:partial.optimum.usage,
+    positiveTargets:target.filter(v=>v>0).length};
+ }
+ return {calculate,recovery};
 })();
 if(typeof module!=='undefined')module.exports=PlanFeasibility;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -61,6 +89,16 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   const minimum=m.names.map(v=>field(1,20,'Минимум: '+v)),maximum=m.names.map(v=>field(10,20,'Максимум: '+v)),capacity=m.names.map(v=>field(10,100,'Мощность: '+v)),priority=m.names.map(v=>field(1,10,'Вес: '+v));
   table($('pf-input'),['Группа','Минимум спроса, %','Максимум спроса, %','Предел выпуска, %','Вес цели'],m.names.map((v,i)=>[v,minimum[i],maximum[i],capacity[i],priority[i]]));
   const exp=$('pf-export'),budget=$('pf-budget'),importLimit=$('pf-import'),all=[budget,importLimit,...minimum,...maximum,...capacity,...priority];
+  const recoverySection=node('section','');recoverySection.id='pf-recovery';
+  const recoveryTitle=node('h2','Распределение дефицита и снятие ограничений');
+  const recoveryHelp=node('p','Сначала сохраняется максимально возможная общая доля исполнения обязательных целей; затем оставшиеся ресурсы распределяются по весам, не превышая цели. Отдельно показан эффект устранения дефицита каждого ограничения при неизменных остальных. Это не инвестиционный план: стоимость расширения не оценена, эффекты отдельных мер не суммируются.');
+  const recoveryStatus=node('p','');recoveryStatus.id='pf-recovery-status';recoveryStatus.setAttribute('role','status');
+  const recoveryTable=node('div',''),reliefTable=node('div','');recoveryTable.id='pf-recovery-allocation';reliefTable.id='pf-recovery-relief';
+  for(const [host,label] of [[recoveryTable,'Распределение обязательных целей'],[reliefTable,'Дефициты ограничений']]){host.className='table-scroll';host.tabIndex=0;host.setAttribute('role','region');host.setAttribute('aria-label',label);}
+  const recoveryExport=node('button','Скачать расчёт дефицита CSV');recoveryExport.id='pf-recovery-export';recoveryExport.type='button';recoveryExport.disabled=true;
+  recoverySection.append(recoveryTitle,recoveryHelp,recoveryStatus,recoveryExport,recoveryTable,reliefTable);
+  $('pf-result').after(recoverySection);
+
   const resourceFields=[];
   let laborRecords=null,laborRead=0;
   const laborFile=$('pf-labor-file'),laborEnabled=$('pf-labor-enabled'),laborLimit=$('pf-labor-limit'),laborProd=$('pf-labor-productivity'),laborStatus=$('pf-labor-status');
@@ -88,7 +126,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   }
   $('pf-add-resource').onclick=resourceCard;
   function draw(){
-   exp.disabled=true;$('pf-resource-package').disabled=true;$('pf-checks').replaceChildren();$('pf-result').replaceChildren();$('pf-labor-summary').replaceChildren();
+   exp.disabled=true;$('pf-resource-package').disabled=true;recoveryExport.disabled=true;recoveryExport.onclick=null;recoveryTable.replaceChildren();reliefTable.replaceChildren();recoveryStatus.textContent='';$('pf-checks').replaceChildren();$('pf-result').replaceChildren();$('pf-labor-summary').replaceChildren();
    if(all.some(x=>!x.value||!x.validity.valid||!Number.isFinite(x.valueAsNumber))){status.textContent='Проверьте числовые параметры.';return}
    const vals=a=>a.map(x=>x.valueAsNumber),p={budget:budget.valueAsNumber,importLimit:importLimit.valueAsNumber,minimum:vals(minimum),maximum:vals(maximum),capacity:vals(capacity),priority:vals(priority)};
    if(resourceFields.some(r=>[r.name,r.unit,r.source].some(x=>!x.value.trim())||[r.limit,...r.intensity].some(x=>!x.value||!x.validity.valid||!Number.isFinite(x.valueAsNumber)))){status.textContent='Заполните все поля ресурсов, включая явные нули. Незаполненный коэффициент не равен нулю.';return}
@@ -103,6 +141,13 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
     status.textContent=r.feasible?'Обязательный минимум допустим. Найден максимум взвешенного дополнительного спроса; невязка цели '+r.optimum.gap.toExponential(2)+'.':'Обязательный минимум недопустим. Нарушено ограничений: '+r.checks.filter(c=>!c.feasible).length+'. Максимальный единый масштаб минимальных целей: '+fmt(r.alpha*100)+'%. Альтернатива не удовлетворяет исходному минимуму.';
     table($('pf-checks'),['Ограничение','Единица','Лимит','Требует минимум','Превышение','Потребность альтернативы / оптимума','Минимум допустим'],r.checks.map((c,i)=>[c.label,c.unit,fmt(c.limit),fmt(c.required),fmt(c.gap),fmt(used[i]),c.feasible?'Да':'Нет']));
     table($('pf-result'),['Группа','Обязательный спрос, млрд ₽','Результат, млрд ₽','Результат, % базового спроса','Доп. выпуск, млрд ₽'],m.names.map((v,i)=>[v,fmt(r.lower[i]),fmt(x[i]),fmt(100000*x[i]/m.demand[i]),fmt(r.coeff[i].reduce((s,c,j)=>s+c*x[j],0))]));
+    try{
+     const recovery=PlanFeasibility.recovery(m,p,ResourcePlan.solve,r);
+     recoveryStatus.textContent=recovery.positiveTargets?'Общая гарантированная доля целей: '+fmt(recovery.scale*100)+'% · исполнено: '+fmt(recovery.achievedTotal)+' из '+fmt(recovery.targetTotal)+' млрд ₽ · не исполнено: '+fmt(recovery.totalUnmet)+' млрд ₽ · взвешенная цель: '+fmt(recovery.weighted):'Обязательные цели равны нулю; распределять дефицит не требуется.';
+     table(recoveryTable,['Группа','Цель, млрд ₽','Пропорционально','С учётом приоритетов','Не исполнено','Исполнение, %'],recovery.allocation.map(a=>[a.name,fmt(a.target),fmt(a.proportional),fmt(a.achieved),fmt(a.unmet),a.fulfillment===null?'—':fmt(a.fulfillment*100)]));
+     table(reliefTable,['Ограничение','Единица','Дефицит для полной цели','Исполнение при снятии только этого дефицита, %','Прирост общей доли, п.п.','Связывающее'],recovery.relief.filter(a=>a.expansion>0).sort((a,b)=>b.gain-a.gain||a.index-b.index).map(a=>[a.label,a.unit,fmt(a.expansion),fmt(a.scaleWithoutShortage*100),fmt(a.gain*100),a.binding?'Да':'Нет']));
+     recoveryExport.disabled=false;recoveryExport.onclick=()=>csv('plan-shortage-recovery-2021.csv',[['Год',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Общая доля',recovery.scale],['Цель взвешенная',recovery.weighted],['Невязка оптимума',recovery.objectiveGap],['Тип','Позиция','Единица','Цель / требование','Пропорционально / лимит','Исполнено / дефицит','Не исполнено / исполнение после снятия ограничения','Доля исполнения / прирост доли','Приоритет / связывающее','Источник'],...recovery.allocation.map(a=>['группа',a.name,'млрд руб. (2021)',a.target,a.proportional,a.achieved,a.unmet,a.fulfillment,a.priority,'']),...recovery.relief.map(a=>['ограничение',a.label,a.unit,a.required,a.limit,a.expansion,a.scaleWithoutShortage,a.gain,a.binding?'да':'нет',a.source])]);
+    }catch(e){recoveryStatus.textContent='Распределение дефицита не подтверждено: '+String(e.message||e);}
     if(p.labor){const a=r.resourceRows.find(a=>a.labor),output=r.coeff.map(row=>row.reduce((s,c,j)=>s+c*x[j],0)),laborUse=a.intensity.map((v,i)=>v*output[i]);table($('pf-labor-summary'),['Группа выпуска','Базовые FTE','Прямой коэффициент базы','После изменения производительности','Дополнительные FTE','Источник'],p.labor.records.map((v,i)=>[v.name,fmt(v.fte),fmt(v.intensity),fmt(a.intensity[i]),fmt(laborUse[i]),v.source]));}
     const pack=$('pf-resource-package');pack.disabled=!r.resourceRows.length;pack.onclick=()=>{
      const data={schema:'economic-resource-assumptions-v1',year:2021,balanceSha256:entry.sha256,groups:m.names,resources:r.resourceRows.map(a=>({name:a.name,unit:a.unit,source:a.source,limit:a.limit,intensity:a.intensity,labor:!!a.labor,...(a.labor?{calibration:p.labor.records.map(v=>({group:v.name,source:v.source,fte:v.fte,intensity:v.intensity})),initialProductivity:p.labor.productivity}:{})}))};
