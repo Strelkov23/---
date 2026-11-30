@@ -72,12 +72,12 @@ with sync_playwright() as p:
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с ростом ВВП 4%")
     page.locator("#dev-plan-run").click()
     ready(page,"dev-plan-download")
-    assert page.locator("#dev-plan-result table").count()==3
+    assert page.locator("#dev-plan-result table").count()>=5
     assert "Отраслевой стресс-тест рассчитан" in page.locator("#dev-plan-status").inner_text()
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==3
+    assert scenario["schema"]==4
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -94,6 +94,18 @@ with sync_playwright() as p:
     for row in cap["products"]:
         assert 0<row["utilization"]<=100
         assert math.isclose(row["headroom"],100*(100/row["utilization"]-1),rel_tol=1e-8,abs_tol=1e-8)
+    region=scenario["regional"]
+    assert region["state"]=="calculated"
+    primary=next(d for d in region["datasets"] if d["source"]["name"]=="regional-manufacturing.json")
+    assert primary["source"]["sha256"]==manifest["files"]["regional-manufacturing.json"]["sha256"]
+    manufacturing=next(g for g in primary["groups"] if g["id"]=="total")
+    assert manufacturing["state"]=="calculated" and manufacturing["regions"]>0
+    assert 0<manufacturing["coverage"]<=100.5
+    target_region=next(v for v in manufacturing["variants"] if v["id"]=="target")
+    assert target_region["state"]=="calculated"
+    assert math.isclose(sum(r["balanced"] for r in target_region["regions"]),target_region["achieved"],rel_tol=1e-8,abs_tol=1e-5)
+    assert all(0<=r["balanced"]<=r["base"]*.1+1e-5 for r in target_region["regions"])
+    assert math.isclose(target_region["target"],target_region["achieved"]+target_region["shortfall"],rel_tol=1e-8,abs_tol=1e-5)
     finite_result(scenario)
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
     assert page.locator("#dev-plan-download").is_disabled()
