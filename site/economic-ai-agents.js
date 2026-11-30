@@ -39,6 +39,36 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
    if(r.route){add(item,"p",r.route.title+" · "+r.route.action);if(/^[a-z0-9-]+\.html(?:#[a-z0-9-]+)?$/.test(r.route.href)){const link=add(item,"a","Открыть инструмент планирования");link.href=r.route.href;}}
   }
  }
+ const stats=d.statistical_dossiers;
+ if(stats?.schema===1&&Array.isArray(stats.rows)){
+  const section=add($("cards"),"article","");section.className="ac-panel";section.id="eaia-statistical-dossiers";
+  add(section,"h3","Статистический агент: проверка отклонений");add(section,"p",stats.note);
+  add(section,"p","В области расчёта: "+stats.scanned+" · оценено: "+stats.scored+" · не оценено: "+stats.unassessed+" · сигналов: "+stats.warnings);
+  add(section,"p",stats.baseline?"Исторический снимок: "+stats.baseline.observed_at:"Недостаточно истории для недельного сравнения.");
+  const filter=add(section,"label","Набор данных ");const select=add(filter,"select","");select.id="eaia-statistical-filter";
+  select.add(new Option("Все наборы",""));const groups={wdi:"Всемирный банк",national:"Макростатистика",industry:"Промышленность"};
+  for(const g of [...new Set(stats.rows.map(r=>r.group))])select.add(new Option(groups[g]||g,g));
+  const results=add(section,"div","");results.id="eaia-statistical-results";
+  const fmt=v=>Number.isFinite(v)?v.toLocaleString("ru-RU",{maximumSignificantDigits:7}):"—";
+  const transitions={no_baseline:"Нет исторического снимка",not_compared:"Нет сопоставления",new_signal:"Новый сигнал",still_flagged:"Сигнал сохраняется",incompatible:"Несопоставимые определения",unassessed:"Не оценён ранее",coverage_changed:"Изменился охват"};
+  function draw(){
+   results.replaceChildren();
+   const rows=stats.rows.filter(r=>!select.value||r.group===select.value);
+   if(!rows.length)add(results,"p","Нет сигналов в выбранной группе; это не подтверждает отсутствие рисков.");
+   for(const r of rows){
+    const box=add(results,"details","");add(box,"summary",r.title+" · "+r.period+" · оценка "+fmt(r.score));
+    add(box,"p",r.comparison+" → "+r.period+" · годовая разность "+fmt(r.change)+" "+r.unit+" · медиана "+fmt(r.median)+" · MAD "+fmt(r.mad)+" · исторических разностей "+r.history_n);
+    add(box,"p",transitions[r.transition]||r.transition);if(r.recurring_periods.length)add(box,"p","Сигнал в различных периодах: "+r.recurring_periods.join(", "));
+    if(r.definition)add(box,"p",r.definition);if(r.caution)add(box,"p",r.caution);
+    if(r.source){const a=add(box,"a","Первичный источник");a.href=r.source;a.rel="noopener noreferrer";}
+    const a=add(box,"a","Открыть ряд в каталоге");a.href="data-registry.html?id="+encodeURIComponent(r.id);
+    add(box,"p","Порядок независимой проверки");const list=add(box,"ol","");for(const check of r.checks)add(list,"li",check);
+    add(box,"small","Набор "+r.source_file+" · SHA-256 "+r.source_sha256);
+   }
+  }
+  select.onchange=draw;draw();
+  const exp=add(section,"button","Скачать досье JSON");exp.type="button";exp.id="eaia-statistical-export";exp.onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify({fingerprint:m.data_fingerprint,...stats},null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="statistical-agent-dossiers.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+ }
  const queue=d.research_queue;
  if(queue?.schema===1&&queue.mode==="recommendations_only"&&Array.isArray(queue.tasks)){
   const section=add($("cards"),"article","");section.className="ac-panel";add(section,"h3","Очередь исследовательских задач");

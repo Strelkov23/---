@@ -408,8 +408,53 @@ def build(out,previous,stamp,refresh):
     data['preflight_history']=preflight_history(data,prior)
     data['signal_memory']=signal_memory(diag['rows'],prior)
     data['signal_dossiers']=signal_dossiers(agents,data['signal_memory'])
+    import automatic_signals
+    signals_archive=read(out,"automatic-signals.json")
+    weekly=read(out,"weekly-signals.json")
+    automatic_signals.quality(out,signals_archive,weekly)
+    data['statistical_dossiers']=statistical_dossiers(signals_archive["builds"][0],weekly,read(out,"data-registry.json")["rows"])
+
     validate(data)
     return data
+# The statistical agent uses the automatic catalogue diagnostic, not inferred causes.
+STATISTICAL_NOTE="Досье строятся по проверенным расчётам годовых разностей. Робастная оценка характеризует необычность относительно собственной истории ряда, не экономическую важность, причинность или вероятность кризиса."
+def statistical_dossiers(batch,review,catalog):
+    if batch["input_fingerprint"]!=review["current_fingerprint"]:raise ValueError("Incompatible weekly review")
+    registry={r["id"]:r for r in catalog}
+    if len(registry)!=len(catalog):raise ValueError("Duplicate catalogue record")
+    events={r["id"]:r["kind"] for r in review["events"]}
+    repeated={r["id"]:r["periods"] for r in review["recurring"]}
+    rows=[]
+    for w in sorted(batch["warnings"],key=lambda w:(-abs(w["score"]),w["id"])):
+        r=registry.get(w["id"])
+        if not r or any(w[k]!=r[k] for k in ("title","unit","frequency","source","group")) or batch["file_hashes"].get(w["source_file"])!=w["source_sha256"]:
+            raise ValueError("Statistical evidence mismatch")
+        if not finite(w["change"]) or not finite(w["score"]) or abs(w["score"])<3.5 or not finite(w["mad"]) or w["mad"]<=0 or not finite(w["median"]) or not 5<=w["n"]<=8:
+            raise ValueError("Invalid signal evidence")
+        if abs(w["score"]-.67448975*(w["change"]-w["median"])/w["mad"])>1e-8*max(1,abs(w["score"])):
+            raise ValueError("Signal equation mismatch")
+        source=w["source"] if safe_url(w["source"]) else None
+        transition=events.get(w["id"],"no_baseline" if review["baseline"] is None else "not_compared")
+        rows.append(dict(id=w["id"],title=w["title"],group=w["group"],unit=w["unit"],frequency=w["frequency"],
+            period=w["period"],comparison=w["comparison"],change=w["change"],median=w["median"],mad=w["mad"],score=w["score"],history_n=w["n"],
+            source=source,source_file=w["source_file"],source_sha256=w["source_sha256"],definition_fingerprint=w["definition_fingerprint"],
+            transition=transition,recurring_periods=repeated.get(w["id"],[]),definition=str(r.get("method_definition") or "")[:500],
+            caution=str(r.get("method_caution") or "")[:500],state="verify_source" if not source or transition in ("incompatible","unassessed","coverage_changed") else "review",
+            checks=["Сверить значения обоих периодов с первичным рядом и единицей измерения.","Проверить изменения методики, пересмотры и пропуски.","Сопоставить с независимым источником при совпадении определений.","Проверить экономические гипотезы отдельно; сигнал сам по себе не устанавливает причину."]))
+    states=batch["states"]
+    return dict(schema=1,note=STATISTICAL_NOTE,built=batch["built"],input_fingerprint=batch["input_fingerprint"],scanned=batch["scanned"],
+        scored=states.get("within",0)+states.get("unusual",0),unassessed=batch["scanned"]-states.get("within",0)-states.get("unusual",0),
+        warnings=len(rows),baseline=review["baseline"],rows=rows)
+def validate_statistical_dossiers(d):
+    x=d["statistical_dossiers"]
+    if x["schema"]!=1 or x["note"]!=STATISTICAL_NOTE or not re.fullmatch(r"[a-f0-9]{64}",x["input_fingerprint"]):raise ValueError("Invalid statistical agent schema")
+    if x["scanned"]!=x["scored"]+x["unassessed"] or x["warnings"]!=len(x["rows"]) or not 0<=x["warnings"]<=x["scored"]<=x["scanned"]:raise ValueError("Invalid statistical agent counts")
+    ids=set()
+    for r in x["rows"]:
+        if r["id"] in ids or r["state"] not in ("review","verify_source") or not finite(r["score"]) or abs(r["score"])<3.5 or not finite(r["mad"]) or r["mad"]<=0 or r["source"] is not None and not safe_url(r["source"]) or not re.fullmatch(r"[a-f0-9]{64}",r["source_sha256"]) or not re.fullmatch(r"[a-f0-9]{64}",r["definition_fingerprint"]):
+            raise ValueError("Invalid statistical dossier")
+        ids.add(r["id"])
+    return True
 def validate(d):
     if d["schema"]!=1 or d["note"]!=NOTE or d["mode"] not in ("scheduled_refresh","offline_build") or datetime.fromisoformat(d["built"]).tzinfo is None:raise ValueError("Invalid agent report")
     if [r["id"] for r in d["agents"]]!=["coverage","discovery","quality","research","forecast","search","diagnostics","planning"]:raise ValueError("Agent registry")
@@ -425,6 +470,7 @@ def validate(d):
     if 'signal_memory' in d:validate_signal_memory(d)
     if 'signal_dossiers' in d:
         if 'signal_memory' not in d or d['signal_dossiers']!=signal_dossiers(d['agents'],d['signal_memory']):raise ValueError('Invalid signal dossiers')
+    if 'statistical_dossiers' in d:validate_statistical_dossiers(d)
     for d in d["agents"][3]["items"]:
         if not safe_url(d["url"]) or d["kind"] not in ("news","papers"):raise ValueError("Unsafe document")
     return True
