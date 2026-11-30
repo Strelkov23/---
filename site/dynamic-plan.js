@@ -206,7 +206,51 @@ const DynamicPlan=(()=>{
   if(Math.abs(score-primal)>tolerance||score>upper+tolerance||[referenceRows,localRows].some(r=>scoreOf(r)>score+tolerance))throw Error('Не подтверждена цель оптимизации горизонта');
   return {objective,rows,score,upper,gap:lp.gap*weightScale,tolerance,variables:size,constraints:A.length,totalInvestment:sum(rows.map(r=>r.investment)),laborEnabled:!!labor,importEnabled:!!imports,comparison:[{id:'maintenance',score:scoreOf(referenceRows),terminal:referenceRows.at(-1).alpha},{id:'maximin',score:scoreOf(localRows),terminal:localRows.at(-1).alpha}]};
  }
- return {calculate,allocateNext,compare,sensitivity,laborNeed,laborUpper,paramRows,capitalReproduction,capitalMaximin,capitalHorizon};
+ // Deterministic stress cases; no assumed probabilities. Keep demand targets fixed.
+ function capitalStress(m,p,objective,solve,shock){
+  if(!shock||!['budget','laborCap','importCap','depreciation','productivity'].every(k=>finite(shock[k])&&shock[k]>=0&&shock[k]<= (['depreciation','productivity'].includes(k)?20:100)))throw Error('Некорректные параметры стресс-теста');
+  if(!p.fullLabor&&(shock.laborCap||shock.productivity)||!p.fullImports&&shock.importCap)throw Error('Включите соответствующие ресурсные ограничения');
+  const baseline=capitalHorizon(m,p,objective,solve),cases=[{id:'base',p}];
+  const apply=(keys)=>{
+   const next={...p,depreciation:[...p.depreciation]};
+   if(p.fullLabor)next.fullLabor={...p.fullLabor,productivity:[...p.fullLabor.productivity]};
+   if(p.fullImports)next.fullImports={...p.fullImports};
+   for(const k of keys){
+    if(k==='budget')next.budget=p.budget*(1-shock[k]/100);
+    if(k==='laborCap')next.fullLabor.cap=p.fullLabor.cap*(1-shock[k]/100);
+    if(k==='importCap')next.fullImports.cap=p.fullImports.cap*(1-shock[k]/100);
+    if(k==='depreciation')next.depreciation=p.depreciation.map(v=>Math.min(100,v+shock[k]));
+    if(k==='productivity')next.fullLabor.productivity=p.fullLabor.productivity.map(v=>Math.max(-10,v-shock[k]));
+   }
+   return next;
+  };
+  const keys=['budget','laborCap','importCap','depreciation','productivity'].filter(k=>shock[k]>0);
+  for(const key of keys)cases.push({id:key,p:apply([key])});
+  if(keys.length>1)cases.push({id:'joint',p:apply(keys)});
+  // Fixed baseline investment calendar is a separate counterfactual, never silently trimmed.
+  const fixed=(q)=>{
+   const initial=m.output.map((v,i)=>v/1000*q.ratio[i]);let stock=[...initial];const rows=[];
+   for(let t=0;t<q.years;t++){
+    const source=baseline.rows[t],invest=source.groups.map(g=>g.investment),used=sum(invest);
+    if(used>q.budget+1e-6*Math.max(1,q.budget))return {status:'budget_exceeded',period:t+1,required:used,limit:q.budget,score:null,rows:[]};
+    stock=stock.map((v,i)=>v*(1-q.depreciation[i]/100)+invest[i]);
+    const capacityUpper=Math.min(1,...source.groups.map((g,i)=>stock[i]/g.target));
+    const laborNeed=q.fullLabor?sum(source.groups.map((g,i)=>g.targetOutput*q.fullLabor.intensity[i]/(1+q.fullLabor.productivity[i]/100)**(t+1))):null;
+    const importNeed=q.fullImports?sum(source.groups.map((g,i)=>g.targetOutput*q.fullImports.intensity[i]*(1-q.fullImports.reduction[i]/100)**(t+1))):null;
+    const laborUpper=laborNeed>0?Math.min(1,q.fullLabor.cap/laborNeed):1,importUpper=importNeed>0?Math.min(1,q.fullImports.cap/importNeed):1;
+    const alpha=Math.min(capacityUpper,laborUpper,importUpper);
+    rows.push({year:t+1,alpha,capacityUpper,laborUpper,importUpper,output:alpha*source.targetOutput,investment:used});
+   }
+   return {status:'feasible',score:objective==='terminal'?rows.at(-1).output:sum(rows.map(r=>r.output)),rows};
+  };
+  const results=cases.map(c=>{
+   const r=c.id==='base'?baseline:capitalHorizon(m,c.p,objective,solve),f=fixed(c.p),tol=r.tolerance+baseline.tolerance;
+   if(r.score>baseline.score+tol||f.status==='feasible'&&f.score>r.score+tol)throw Error('Стресс-тест не прошёл контроль сравнительной допустимости');
+   return {id:c.id,params:c.p,score:r.score,upper:r.upper,gap:r.gap,loss:baseline.score-r.score,lossPct:baseline.score>0?100*(baseline.score-r.score)/baseline.score:null,terminal:r.rows.at(-1).alpha,investment:r.totalInvestment,fixed:f,adaptationGain:f.status==='feasible'?r.score-f.score:null,rows:r.rows.map(a=>({year:a.year,alpha:a.alpha,capacityUpper:a.capacityUpper,laborUpper:a.laborUpper,importUpper:a.importUpper,output:a.balancedCapacity,investment:a.investment}))};
+  });
+  return {objective,shock:{...shock},results,minimumScore:Math.min(...results.map(r=>r.score)),maximumScore:baseline.score};
+ }
+ return {calculate,allocateNext,compare,sensitivity,laborNeed,laborUpper,paramRows,capitalReproduction,capitalMaximin,capitalHorizon,capitalStress};
 })();
 if(typeof module!=='undefined')module.exports=DynamicPlan;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -356,6 +400,30 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    }catch(e){optStatus.textContent='Оптимизация недоступна: '+e.message;}
   };
   optExport.onclick=()=>{if(!optimized)return;const {r,p}=optimized;csv('capital-horizon-2021.csv',[['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Цель',r.objective],['Значение цели',r.score],['Верхняя оценка',r.upper],['Невязка',r.gap],['Бюджет периода',p.budget],['Общий трудовой лимит',p.fullLabor?.cap??'не задан'],['Общий импортный лимит',p.fullImports?.cap??'не задан'],['SHA-256 импортных коэффициентов',p.fullImports?importEntry.sha256:''],['Период','Группа','Капиталоёмкость','Амортизация, %','Рост спроса, %','Запас на начало','Амортизация','Инвестиции','Запас на конец','Целевой запас','Дефицит','Доля выпуска','Трудоёмкость базы','Рост производительности','Общая потребность труда','Общий использованный труд','Прямой импортный коэффициент','Снижение коэффициента, %','Импорт для цели','Использованный импорт'],...r.rows.flatMap(a=>a.groups.map((g,i)=>[a.year,g.name,p.ratio[i],p.depreciation[i],p.growth[i],g.start,g.replacement,g.investment,g.end,g.target,g.gap,a.alpha,p.fullLabor?.intensity[i]??'',p.fullLabor?.productivity[i]??'',a.laborNeed??'',a.laborUsed??'',p.fullImports?.intensity[i]??'',p.fullImports?.reduction[i]??'',a.importNeed??'',a.importUsed??'']))])};
+  const stress=make('section','',optSection);stress.id='cr-stress';
+  make('h3','Устойчивость инвестиционного календаря',stress);
+  make('p','Неблагоприятные изменения проверяются отдельно и совместно. Сравниваются переоптимизация и неизменный исходный календарь; превышение нового бюджета означает недопустимость календаря. Диапазон относится только к заданным случаям, не к вероятности или доверительному интервалу. Целевой спрос фиксирован.',stress);
+  const stressControls=make('div','',stress);stressControls.className='project-controls';
+  const specs=[['budget','Сокращение инвестиций, %',20,100],['laborCap','Сокращение трудового лимита, %',0,100],['importCap','Сокращение импортного лимита, %',0,100],['depreciation','Рост амортизации, п.п.',2,20],['productivity','Снижение роста производительности, п.п.',0,20]];
+  const stressFields=Object.fromEntries(specs.map(([k,label,v,max])=>[k,field(stressControls,label,'cr-stress-'+k,v,0,max)]));
+  const stressRun=make('button','Проверить устойчивость',stress),stressExport=make('button','Скачать стресс-тест CSV',stress);stressRun.type=stressExport.type='button';stressRun.id='cr-stress-run';stressExport.id='cr-stress-export';stressExport.disabled=true;
+  const stressStatus=make('p','',stress),stressTable=make('div','',stress);stressStatus.id='cr-stress-status';stressStatus.setAttribute('role','status');stressTable.id='cr-stress-results';stressTable.className='table-scroll';
+  let tested=null;
+  const clearStress=()=>{tested=null;stressExport.disabled=true;stressTable.replaceChildren();stressStatus.textContent='Для проверки нужен актуальный оптимизированный календарь.'};
+  for(const e of [years,budget,...inputs.flat(),objective,laborEnabled,laborCap,...laborInputs.flat(),importEnabled,importCap,...importInputs,...Object.values(stressFields)]){e.addEventListener('input',clearStress);e.addEventListener('change',clearStress);}
+  optRun.addEventListener('click',clearStress);
+  const labels={base:'База',joint:'Совместный стресс',budget:'Бюджет',laborCap:'Трудовой лимит',importCap:'Импортный лимит',depreciation:'Амортизация',productivity:'Производительность'};
+  stressRun.onclick=()=>{
+   clearStress();try{
+    if(!optimized)throw Error('Сначала оптимизируйте исходный горизонт');
+    if(Object.values(stressFields).some(e=>e.value===''||!e.validity.valid))throw Error('Проверьте параметры стресса');
+    const shock=Object.fromEntries(Object.entries(stressFields).map(([k,e])=>[k,e.valueAsNumber]));
+    tested=DynamicPlan.capitalStress(m,optimized.p,optimized.r.objective,ResourcePlan.solve,shock);
+    stressStatus.textContent='Проверено '+tested.results.length+' случаев. Диапазон цели: '+fmt(tested.minimumScore)+' … '+fmt(tested.maximumScore)+' млрд ₽. Не вероятностный прогноз.';
+    table(stressTable,['Сценарий','Оптимальная цель','Потеря, %','Доля выпуска в конце, %','Фиксированный календарь','Выигрыш адаптации'],tested.results.map(r=>[labels[r.id],fmt(r.score),fmt(r.lossPct),fmt(100*r.terminal),r.fixed.status==='feasible'?fmt(r.fixed.score):'Недопустим: бюджет, период '+r.fixed.period,fmt(r.adaptationGain)]));stressExport.disabled=false;
+   }catch(e){stressStatus.textContent='Проверка недоступна: '+e.message;}
+  };
+  stressExport.onclick=()=>{if(!tested)return;csv('capital-stress-2021.csv',[['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['SHA-256 импорта',optimized.p.fullImports?importEntry.sha256:''],['Цель',tested.objective],...Object.entries(tested.shock),['Сценарий','Параметры JSON','Оптимум','Верхняя оценка','Невязка','Потеря','Потеря, %','Фиксированный календарь','Фиксированная цель','Выигрыш адаптации'],...tested.results.map(r=>[r.id,JSON.stringify(r.params),r.score,r.upper,r.gap,r.loss,r.lossPct,r.fixed.status,r.fixed.score,r.adaptationGain]),['Сценарий','Период','Доля выпуска','Предел капитала','Предел труда','Предел импорта','Выпуск','Инвестиции'],...tested.results.flatMap(r=>r.rows.map(a=>[r.id,a.year,a.alpha,a.capacityUpper,a.laborUpper,a.importUpper,a.output,a.investment]))]);};
   EconomicModelEvidence.attach(optExport,()=>optimized?EconomicModelEvidence.packet('capital',optimized.r,optimized.p,{fingerprint:manifest.data_fingerprint,sha256:entry.sha256,importSha256:optimized.p.fullImports?importEntry.sha256:null}):null,optStatus);
   run.disabled=false;run.onclick();
  }catch(e){status.textContent='Баланс недоступен: '+e.message}

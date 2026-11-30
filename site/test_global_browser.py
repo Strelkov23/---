@@ -512,6 +512,21 @@ with sync_playwright() as p:
         assert "SHA-256 импортных коэффициентов" in import_horizon.value.path().read_text(encoding="utf-8-sig")
         page.locator("#cr-full-import").uncheck()
         assert page.locator("#cr-horizon-export").is_disabled()
+        page.locator("#cr-horizon-run").click()
+        assert "Оптимум проверен" in page.locator("#cr-horizon-status").inner_text()
+        page.locator("#cr-stress-run").click()
+        assert "Проверено 4 случаев" in page.locator("#cr-stress-status").inner_text()
+        assert page.locator("#cr-stress-results tbody tr").count()==4
+        with page.expect_download() as stress:
+            page.locator("#cr-stress-export").click()
+        assert stress.value.suggested_filename=="capital-stress-2021.csv"
+        assert "SHA-256" in stress.value.path().read_text(encoding="utf-8-sig")
+        page.locator("#cr-stress-budget").fill("30")
+        assert page.locator("#cr-stress-export").is_disabled()
+        page.locator("#cr-budget").fill("900")
+        page.locator("#cr-stress-run").click()
+        assert "Сначала оптимизируйте" in page.locator("#cr-stress-status").inner_text()
+
 
 
 

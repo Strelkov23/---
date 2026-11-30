@@ -154,6 +154,24 @@ assert.throws(()=>d.capitalHorizon(m,{...horizonParams,fullImports:{...fullImpor
 console.log('Full intermediate import limits, compound efficiency, joint constraints and zero import verified');
 
 
+const stressBase={...horizonParams,budget:10,fullLabor:{cap:1000,intensity:[1,1],productivity:[5,5]},fullImports:{cap:1000,intensity:[.1,.2],reduction:[0,0]}};
+const shock={budget:50,laborCap:20,importCap:20,depreciation:5,productivity:5};
+const stress=d.capitalStress(m,stressBase,'cumulative',lpSolver,shock);
+assert.equal(stress.results.length,7);
+assert.equal(stress.results[0].id,'base');
+near(stress.results[0].fixed.score,stress.results[0].score);
+assert.ok(stress.results.every(r=>r.score<=stress.maximumScore+1e-5));
+assert.ok(stress.results.every(r=>r.fixed.status!=='feasible'||r.fixed.score<=r.score+1e-5));
+assert.ok(stress.results.find(r=>r.id==='joint').score<=Math.min(...stress.results.slice(1,-1).map(r=>r.score))+1e-5);
+assert.equal(stress.results.find(r=>r.id==='budget').fixed.status,'budget_exceeded');
+assert.equal(stress.results.find(r=>r.id==='joint').params.budget,5);
+assert.deepEqual(stress.results.find(r=>r.id==='joint').params.fullLabor.productivity,[0,0]);
+const calm=d.capitalStress(m,stressBase,'terminal',lpSolver,{budget:0,laborCap:0,importCap:0,depreciation:0,productivity:0});
+assert.equal(calm.results.length,1);near(calm.minimumScore,calm.maximumScore);
+assert.throws(()=>d.capitalStress(m,horizonParams,'terminal',lpSolver,shock));
+assert.throws(()=>d.capitalStress(m,stressBase,'terminal',lpSolver,{...shock,budget:101}));
+console.log('Capital stress: joint resource shocks, fixed calendar feasibility and adaptation checked');
+
 const evidence=require('./economic-model-evidence.js'),meta={fingerprint:'a'.repeat(64),sha256:'b'.repeat(64),importSha256:'c'.repeat(64)};
 const packet=evidence.packet('capital',combined,{...horizonParams,budget:10000,fullLabor,fullImports},meta);
 assert.equal(packet.cards.length,3);assert.equal(packet.fingerprint,meta.fingerprint);
