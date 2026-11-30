@@ -213,5 +213,23 @@ with sync_playwright() as p:
     assert mobile.locator("#sp-investment details").get_attribute("open") is not None
     ready(mobile,"sp-investment-export")
     assert mobile.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
+    for width in (320,390,768,1440):
+        mobile.set_viewport_size({"width":width,"height":844})
+        mobile.goto("http://localhost:8765/research-projects.html",wait_until="load")
+        nav=mobile.locator(".rp-quick-nav")
+        assert nav.locator("a").count()==6
+        for target in ("rp-project","rp-sources","rp-literature","rp-experiments","rp-synthesis","rp-backup"):
+            link=nav.locator("a[href='#"+target+"']")
+            link.click()
+            assert mobile.evaluate("location.hash")=="#"+target
+            assert mobile.locator("#"+target).is_visible()
+        assert mobile.locator("#rp-csv").is_visible()
+        assert mobile.locator("#rp-syn-ai").is_visible()
+        assert mobile.locator("#rp-exp-file").is_visible()
+        assert mobile.locator("#rp-export").is_visible()
+        assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth+2"),width
+        mobile.locator("#rp-lit-location").evaluate("(el)=>{el.closest('details').open=true}")
+        assert mobile.locator("#rp-lit-quote").is_visible()
+        assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth+2"),width
     browser.close()
 print("Sector model browser acceptance: 12 reproducible exports and AI evidence packets, input invalidation, mobile navigation")
