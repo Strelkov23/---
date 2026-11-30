@@ -91,3 +91,64 @@ for(const row of maximized.rows){near(row.alpha,row.localOptimum);assert.ok(row.
 assert.throws(()=>d.capitalReproduction(m,{...capital,strategy:'unknown'}));
 assert.throws(()=>d.capitalMaximin([1],[1],-1));
 console.log('Capital allocation: common fulfillment optimum, minimal funding and strategy validation passed');
+
+
+const lpSolver=require('./resource-plan.js').solve;
+const horizonParams={years:2,budget:10,ratio:[1,2],depreciation:[0,20],growth:[20,0]};
+for(const objective of ['cumulative','terminal']){
+ const opt=d.capitalHorizon(m,horizonParams,objective,lpSolver);
+ assert.equal(opt.rows.length,2);
+ assert.ok(opt.score>=Math.max(...opt.comparison.map(a=>a.score))-opt.tolerance);
+ assert.ok(Math.abs(opt.score-opt.upper)<=opt.tolerance);
+ assert.ok(opt.rows.every(r=>r.investment<=10+1e-6&&r.alpha>=0&&r.alpha<=1));
+ for(const row of opt.rows)for(const g of row.groups)near(g.end,g.start-g.replacement+g.investment);
+}
+const one=d.capitalHorizon(m,{...horizonParams,years:1},'terminal',lpSolver);
+near(one.rows[0].alpha,d.capitalReproduction(m,{...horizonParams,years:1,strategy:'maximin'}).rows[0].alpha);
+const noInvest=d.capitalHorizon(m,{...horizonParams,budget:0},'cumulative',lpSolver);
+near(noInvest.totalInvestment,0);
+near(noInvest.rows[1].groups[1].end,128);
+const enough=d.capitalHorizon(m,{...horizonParams,budget:10000},'cumulative',lpSolver);
+assert.ok(enough.rows.every(r=>Math.abs(r.alpha-1)<1e-8));
+assert.throws(()=>d.capitalHorizon(m,{...horizonParams,years:11},'terminal',lpSolver));
+assert.throws(()=>d.capitalHorizon(m,horizonParams,'unknown',lpSolver));
+if(fs.existsSync(balancePath)){
+ const real=JSON.parse(fs.readFileSync(balancePath,'utf8')),n=real.names.length;
+ const opt=d.capitalHorizon(real,{years:3,budget:1000,ratio:Array(n).fill(3),depreciation:Array(n).fill(5),growth:Array(n).fill(3)},'cumulative',lpSolver);
+ assert.equal(opt.rows.length,3);assert.ok(opt.rows.every(r=>r.groups.length===19&&r.investment<=1000+1e-3));
+ assert.ok(opt.score>=Math.max(...opt.comparison.map(a=>a.score))-opt.tolerance);
+}
+console.log('Full capital horizon: primal-dual verification, reference strategies and capital recurrence passed');
+
+
+const fullLabor={cap:100,intensity:[1,1],productivity:[0,0]};
+const laborPlan=d.capitalHorizon(m,{...horizonParams,budget:10000,fullLabor},'cumulative',lpSolver);
+near(laborPlan.rows[0].laborNeed,220);
+near(laborPlan.rows[0].laborUsed,100);
+near(laborPlan.rows[0].alpha,100/220);
+assert.ok(laborPlan.rows.every(r=>r.laborBinding&&r.laborUsed<=100+1e-8));
+const improved=d.capitalHorizon(m,{...horizonParams,budget:10000,fullLabor:{...fullLabor,productivity:[10,0]}},'cumulative',lpSolver);
+assert.ok(improved.score>laborPlan.score);
+near(improved.rows[0].laborNeed,120/1.1+100);
+const zeroLabor=d.capitalHorizon(m,{...horizonParams,fullLabor:{...fullLabor,cap:0}},'terminal',lpSolver);
+near(zeroLabor.score,0);
+assert.throws(()=>d.capitalHorizon(m,{...horizonParams,fullLabor:{...fullLabor,intensity:[0,0]}},'terminal',lpSolver));
+assert.throws(()=>d.capitalHorizon(m,{...horizonParams,fullLabor:{...fullLabor,productivity:[-100,0]}},'terminal',lpSolver));
+console.log('Full labor and capital: total-output labor budget, sector productivity and zero labor verified');
+
+
+const fullImports={cap:10,intensity:[.1,.2],reduction:[0,0]};
+const importPlan=d.capitalHorizon(m,{...horizonParams,budget:10000,fullImports},'cumulative',lpSolver);
+near(importPlan.rows[0].importNeed,32);
+near(importPlan.rows[0].importUsed,10);
+near(importPlan.rows[0].alpha,10/32);
+assert.ok(importPlan.rows.every(r=>r.importBinding&&r.importUsed<=10+1e-8));
+const efficient=d.capitalHorizon(m,{...horizonParams,budget:10000,fullImports:{...fullImports,reduction:[10,20]}},'cumulative',lpSolver);
+near(efficient.rows[0].importNeed,26.8);
+assert.ok(efficient.score>importPlan.score);
+const combined=d.capitalHorizon(m,{...horizonParams,budget:10000,fullImports,fullLabor},'cumulative',lpSolver);
+assert.ok(combined.rows.every(r=>r.importUsed<=10+1e-8&&r.laborUsed<=100+1e-8));
+const noImports=d.capitalHorizon(m,{...horizonParams,budget:10000,fullImports:{...fullImports,cap:0}},'terminal',lpSolver);
+near(noImports.score,0);
+assert.throws(()=>d.capitalHorizon(m,{...horizonParams,fullImports:{...fullImports,reduction:[51,0]}},'terminal',lpSolver));
+console.log('Full intermediate import limits, compound efficiency, joint constraints and zero import verified');
