@@ -1351,6 +1351,24 @@ with sync_playwright() as p:
             page.locator("#al-export").click()
         assert aggregate.value.suggested_filename=="aggregate-leontief.csv"
         assert manifest["data_fingerprint"] in aggregate.value.path().read_text(encoding="utf-8-sig")
+        page.locator("#al-multi-0").fill("100")
+        page.locator("#al-multi-1").fill("-25")
+        page.locator("#al-tech-pct").fill("-5")
+        page.locator("#al-multi-run").click()
+        assert page.locator("#al-multi-results tbody tr").count()==19
+        assert "Чистое изменение спроса" in page.locator("#al-multi-status").inner_text()
+        with page.expect_download() as multi:
+            page.locator("#al-multi-export").click()
+        assert multi.value.suggested_filename=="multisector-leontief.csv"
+        multi_content=multi.value.path().read_text(encoding="utf-8-sig")
+        assert manifest["data_fingerprint"] in multi_content and "Изменённый коэффициент" in multi_content
+        page.locator("#al-multi-0").fill("200")
+        assert page.locator("#al-multi-export").is_disabled()
+        assert page.locator("#al-multi-results tbody tr").count()==0
+        page.locator("#al-tech-pct").fill("101")
+        page.locator("#al-multi-run").click()
+        assert "Расчёт недоступен" in page.locator("#al-multi-status").inner_text()
+
 
         assert page.locator("#bm-table td button").count()==361
         page.locator("#bm-metric").select_option("inputs")
