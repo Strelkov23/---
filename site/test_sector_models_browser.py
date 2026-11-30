@@ -265,5 +265,18 @@ with sync_playwright() as p:
         mobile.locator("#rp-lit-location").evaluate("(el)=>{el.closest('details').open=true}")
         assert mobile.locator("#rp-lit-quote").is_visible()
         assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth+2"),width
+    for width in (320,390,768,1440):
+        mobile.set_viewport_size({"width":width,"height":844})
+        mobile.goto("http://localhost:8765/technology.html",wait_until="load")
+        ready(mobile,"tech-appraisal-export")
+        ready(mobile,"sub-run")
+        for selector in ("#tech-appraisal-group","[id^='sub-share-']","[id^='sub-ratio-']"):
+            controls=mobile.locator(selector)
+            assert controls.count()>0,selector
+            assert controls.evaluate_all("(els)=>els.every(e=>e.getAttribute('aria-label')||e.labels?.length)"),selector
+        assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth+3"),width
+        assert mobile.locator("#tech-appraisal-group").evaluate("(el)=>el.getBoundingClientRect().right <= innerWidth+3"),width
+        # The table stays independently scrollable; the page must not clip its controls.
+        assert mobile.locator("#domestic-substitution .table-scroll").first.evaluate("(el)=>getComputedStyle(el).overflowX==='auto'")
     browser.close()
 print("Sector model browser acceptance: 12 reproducible exports and AI evidence packets, input invalidation, mobile navigation")
