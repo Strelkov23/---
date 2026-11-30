@@ -590,6 +590,24 @@ with sync_playwright() as p:
         page.locator("#price-labor-controls input").first.fill("1200")
         assert "привязка к файлу снята" in page.locator("#price-hour-file-status").inner_text()
         page.goto("http://localhost:8765/technology.html",wait_until="load")
+        page.wait_for_function("document.querySelector('#sub-export') && !document.querySelector('#sub-export').disabled",timeout=45000)
+        page.locator("#sub-share-0").fill("10")
+        page.locator("#sub-supplier-0").select_option("1")
+        assert page.locator("#sub-export").is_disabled()
+        page.locator("#sub-run").click()
+        assert "Баланс пересчитан" in page.locator("#sub-status").inner_text()
+        assert page.locator("#sub-results tbody tr").count()==19
+        with page.expect_download() as substitution:
+            page.locator("#sub-export").click()
+        assert substitution.value.suggested_filename=="domestic-import-substitution.csv"
+        assert "SHA-256" in substitution.value.path().read_text(encoding="utf-8-sig")
+        page.locator("#sub-share-0").fill("101")
+        page.locator("#sub-run").click()
+        assert page.locator("#sub-export").is_disabled()
+        assert "Расчёт недоступен" in page.locator("#sub-status").inner_text()
+        page.locator("#sub-share-0").fill("0")
+        page.locator("#sub-run").click()
+
         page.wait_for_function("document.querySelector('#tech-status').textContent.includes('Параметры изменены')")
         page.locator("#tech-example").click()
         page.locator("#tech-run").click()
