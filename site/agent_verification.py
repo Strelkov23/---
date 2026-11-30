@@ -38,11 +38,14 @@ def check_signals(report,catalog,datasets):
         checks=[("definition",all(c[k]==r[k] for k in ("title","unit","frequency","source","group"))),("period",r["comparison"]==str(int(period[:4])-1)+period[4:]),("change",close(change,r["change"])),("history",len(hist)==r["history_n"]),("median",close(center,r["median"])),("mad",close(mad,r["mad"])),("score",close(score,r["score"]))]
         rows.append(item("signal",r["id"],r["title"],checks))
     return rows
-def check_forecasts(data):
+def check_forecasts(data,compare):
     rows=[]
+    multi=data["multivariate"];source=compare.get(multi["target"],{}).get("values",{})
+    history={r["year"]:r["values"][0] for r in multi["history"]}
+    source_ok=all(close(v,source.get(str(y))) for y,v in history.items())
     for r in data["multivariate"]["results"]:
         a,b=r["folds"],r["baseline_folds"]
-        checks=[("same_dates",len(a)==len(b)==5 and all((x["origin"],x["target"],x["actual"])==(y["origin"],y["target"],y["actual"]) for x,y in zip(a,b))),("cutoff",all(x["training_target_end"]<=x["origin"]<x["target"] for x in a))]
+        checks=[("same_dates",len(a)==len(b)==5 and all((x["origin"],x["target"],x["actual"])==(y["origin"],y["target"],y["actual"]) for x,y in zip(a,b))),("cutoff",all(x["training_target_end"]<=x["origin"]<x["target"] for x in a)),("source_observations",source_ok and all(close(x["actual"],history.get(x["target"])) for x in a)),("naive_prediction",all(close(x["prediction"],history.get(x["origin"])) for x in b))]
         for name,folds,stats in (("model",a,r["holdout"]),("baseline",b,r["baseline"])):
             if not folds:checks.append((name+"_sample",False));continue
             errors=[x["prediction"]-x["actual"] for x in folds]
@@ -72,7 +75,7 @@ def publish(out,stamp):
         for source in r["rows"]:
             part.append(item("signal_source",source["id"],source["title"],[("sha256",source["source_sha256"]==files.get(source["source_file"]))]))
         return part
-    audit("sector",sectors);audit("signal",signals);audit("forecast",lambda:check_forecasts(read("forecast.json")))
+    audit("sector",sectors);audit("signal",signals);audit("forecast",lambda:check_forecasts(read("forecast.json"),read("compare.json")))
     result=dict(schema=1,built=stamp,note=NOTE,files=files,domains=domains,rows=rows,counts={k:sum(r["state"]==k for r in rows) for k in ("reproduced","mismatch")})
     (out/"agent-verification.json").write_text(json.dumps(result,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     return result
