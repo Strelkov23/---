@@ -477,6 +477,23 @@ with sync_playwright() as p:
         assert page.locator("#cr-horizon-export").is_disabled()
         page.locator("#cr-horizon-run").click()
         assert "Оптимум проверен" in page.locator("#cr-horizon-status").inner_text()
+        page.locator("#cr-full-labor").check()
+        assert page.locator("#cr-horizon-export").is_disabled()
+        page.locator("#cr-horizon-run").click()
+        assert "Заполните все трудовые" in page.locator("#cr-horizon-status").inner_text()
+        page.locator("#cr-full-labor-cap").fill("0")
+        for i in range(19):
+            page.locator(f"#cr-labor-intensity-{i}").fill("1")
+        page.locator("#cr-labor-productivity-0").fill("10")
+        page.locator("#cr-horizon-run").click()
+        assert "Оптимум проверен: 0" in page.locator("#cr-horizon-status").inner_text()
+        assert page.locator("#cr-horizon-results tbody tr").count()==2
+        with page.expect_download() as labor_horizon:
+            page.locator("#cr-horizon-export").click()
+        assert "Общий трудовой лимит" in labor_horizon.value.path().read_text(encoding="utf-8-sig")
+        page.locator("#cr-full-labor").uncheck()
+        assert page.locator("#cr-horizon-export").is_disabled()
+
 
         page.locator("#dyn-years").fill("3")
         assert page.locator("#global-csv").is_disabled()
