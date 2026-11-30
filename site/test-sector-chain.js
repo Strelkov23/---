@@ -229,3 +229,17 @@ console.log('Sector momentum comparison tests passed');
  assert.throws(()=>S.assess(80,c,{...p,grant:21}));assert.throws(()=>S.assess(80,c,{...p,loanShare:101}));
  console.log('Integrated sector policy tests passed');
 }
+
+{
+ const E=require('./sector-ai-evidence.js');
+ const hash='a'.repeat(64),r={totals:{output:100,unmet:20,publicPV:5,resourcePV:12,cashGap:0}};
+ const base={schema:1,fingerprint:hash,source_sha256:hash,observation:{title:'Тест',year:2024},result:{A:r,B:r}};
+ const packet=E.packet('integrated',base);
+ assert.equal(packet.cards.length,3);assert.equal(packet.cards[1].id,'knowledge-2');assert.ok(packet.cards[2].description.includes('100'));
+ assert.ok(packet.cards.every(c=>c.description.length<=800&&c.limit.length<=300));
+ assert.equal(Object.keys(E.defs).length,3);
+ assert.throws(()=>E.packet('integrated',{...base,source_sha256:'invalid'}));
+ assert.throws(()=>E.packet('integrated',{...base,result:{A:{output:1}}}));
+ assert.throws(()=>E.packet('unknown',base));
+ console.log('Sector AI evidence contract tests passed');
+}
