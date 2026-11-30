@@ -124,3 +124,19 @@ console.log('Sector momentum comparison tests passed');
  assert.throws(()=>P.optimize([a,b],common,4,0,'npv'));
  console.log('Sector portfolio tests passed');
 }
+
+{
+ const S=require('./sector-resilience.js');
+ const m={year:2021,compatible:true,names:['A','B'],A:[[0,.5],[0,0]],imported:[.5,0],residual:[.5,.5],output:[150000,100000],demand:[100000,100000]};
+ const p={retained:[50,100],capacity:[100,100],weight:[1,1],routes:[]};
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,a+' != '+b);
+ const r=S.solve(m,p);near(r.alpha,.5);near(r.proportional.totalDemand,100);near(r.optimized.totalDemand,125);
+ near(r.optimized.demand[1],100);near(r.optimized.demand[0],25);
+ near(r.optimized.imports[0],37.5);near(r.optimized.residual,0);
+ const priority=S.solve(m,{...p,weight:[3,1]});near(priority.optimized.demand[0],75);near(priority.optimized.demand[1],0);
+ const full=S.solve(m,{...p,retained:[100,100]});near(full.optimized.coverage,100);
+ const changed=S.compare(m,{...p,routes:[{buyer:0,supplier:0,share:100,costRatio:1}],capacity:[200,100]});near(changed.changed.optimized.coverage,100);near(changed.changed.optimized.imports[0],0);
+ assert.throws(()=>S.solve(m,{...p,routes:[{buyer:0,supplier:0,share:100,costRatio:3}]}));
+ assert.throws(()=>S.solve(m,{...p,retained:[101,100]}));
+ console.log('Sector resilience tests passed');
+}
