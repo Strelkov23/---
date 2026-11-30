@@ -122,3 +122,31 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentEnterprises({schema:2,rows:[]},plan,2024));
  console.log("Corporate development: document verification, independent units, duplicate exclusion and coverage growth checked");
 }
+
+{
+ const plan={base:{year:2024},years:2,variants:[{id:"target",title:"Целевой",summary:{gap:10,laborGap:0}}]};
+ const sector={state:"calculated",variants:[{id:"target",state:"calculated",summary:{fraction:1},rows:[{year:1,alpha:.5,importBinding:true,groups:[{binding:true,name:"A"}]},{year:2,alpha:1,groups:[]}]}]};
+ const capacity={year:2024,products:[{code:"p",title:"P",scenarios:[{id:"target",capacityGap:2}]}],excluded:[]};
+ const regional={datasets:[{groups:[{id:"total",title:"Обработка",year:2024,state:"calculated",coverage:80,variants:[{id:"target",state:"calculated",shortfall:0}]}]}]};
+ const fiscal={year:2025,variants:[{id:"target",cumulativeDeficit:0}],programmes:{programmes:[{}]}};
+ const enterprises={rows:[{id:"company",year:2024}]};
+ const r=core.developmentReview(plan,{sector,capacity,regional,fiscal,enterprises}).variants[0];
+ const check=domain=>r.checks.find(c=>c.domain===domain);
+ assert.equal(r.jointFeasibility,"not_established");
+ assert.equal(r.alignedYears,false);
+ assert.equal(check("sector").state,"constraint");
+ assert.equal(check("sector").detail.minimumFraction,.5);
+ assert.equal(check("sector").detail.importBinding,true);
+ assert.deepEqual(check("sector").detail.groups,["A"]);
+ assert.equal(check("capacity").state,"constraint");
+ assert.equal(check("regional").state,"unknown");
+ assert.equal(check("fiscal").state,"within");
+ assert.equal(check("enterprises").state,"unknown");
+ assert.equal(r.counts.constraints+r.counts.unknown+r.counts.within,r.checks.length);
+ const missing=core.developmentReview(plan,{}).variants[0];
+ assert.equal(missing.checks.find(c=>c.domain==="sector").state,"unknown");
+ assert.equal(missing.checks.find(c=>c.domain==="capacity").state,"unknown");
+ assert.equal(missing.jointFeasibility,"not_established");
+ assert.ok(r.actions.length>0);
+ console.log("Cross-model constraints: all-period IO limits, missing coverage, differing bases and non-certification checked");
+}
