@@ -124,9 +124,20 @@ with sync_playwright() as p:
     page.reload(wait_until="load")
     page.locator("#rp-select").select_option(project)
     assert page.locator("#rp-exp-a option").count()==2
+    page.get_by_role("button",name="Перепроверить расчёт: Опыт 1",exact=True).click()
+    page.wait_for_function("document.querySelector('#rp-exp-list').textContent.includes('Результат воспроизведён')",timeout=30000)
     with page.expect_download() as backup:
         page.locator("#rp-export").click()
     assert len(json.loads(Path(backup.value.path()).read_text())["projects"][0]["experiments"])==2
+    broken=json.loads(json.dumps(first))
+    broken["result"]["A"]["rows"][0]["producer"]+=5
+    page.locator("#rp-exp-kind").select_option("integrated")
+    page.locator("#rp-exp-title").fill("Изменённый протокол")
+    page.locator("#rp-exp-file").set_input_files({"name":"changed.json","mimeType":"application/json","buffer":json.dumps(broken).encode()})
+    page.wait_for_function("document.querySelectorAll('#rp-exp-a option').length===3")
+    page.get_by_role("button",name="Перепроверить расчёт: Изменённый протокол",exact=True).click()
+    page.wait_for_function("document.querySelector('#rp-exp-list').textContent.includes('Результат не воспроизведён')",timeout=30000)
+    assert "result.A.rows.0.producer" in page.locator("#rp-exp-list").inner_text()
     # Add an actual archive bibliography entry and produce a statistical report.
     page.goto("http://localhost:8765/papers.html",wait_until="load")
     page.wait_for_function("document.querySelectorAll('#paper-project option').length>1",timeout=30000)
