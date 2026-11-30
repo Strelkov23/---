@@ -127,6 +127,38 @@ with sync_playwright() as p:
     with page.expect_download() as backup:
         page.locator("#rp-export").click()
     assert len(json.loads(Path(backup.value.path()).read_text())["projects"][0]["experiments"])==2
+    # Add an actual archive bibliography entry and produce a statistical report.
+    page.goto("http://localhost:8765/papers.html",wait_until="load")
+    page.wait_for_function("document.querySelectorAll('#paper-project option').length>1",timeout=30000)
+    page.locator("#paper-project").select_option(project)
+    page.locator("#papers .paper-project-add").first.click()
+    assert "Сохранено в проекте: 1" in page.locator("#paper-project-status").inner_text()
+    page.goto("http://localhost:8765/report-builder.html",wait_until="load")
+    page.wait_for_function("document.querySelector('#report-count').textContent.includes('Найдено')")
+    page.locator("#report-query").fill("NY.GDP.MKTP.KD")
+    page.locator("#report-series").select_option("wdi:NY.GDP.MKTP.KD")
+    page.locator("#report-add").click()
+    page.locator("#report-confirm").check()
+    page.locator("#report-run").click()
+    page.wait_for_function("!document.querySelector('#report-json').disabled",timeout=30000)
+    with page.expect_download() as stat:
+        page.locator("#report-json").click()
+    page.goto("http://localhost:8765/research-projects.html",wait_until="load")
+    page.locator("#rp-select").select_option(project)
+    page.locator("#rp-syn-file").set_input_files({"name":"economic-report.json","mimeType":"application/json","buffer":Path(stat.value.path()).read_bytes()})
+    page.wait_for_function("!document.querySelector('#rp-syn-build').disabled")
+    page.locator("#rp-syn-question").fill("Как связаны допущения и динамика выпуска?")
+    page.locator("#rp-syn-build").click()
+    assert page.locator("#rp-syn-preview article").count()==5
+    with page.expect_download() as syn:
+        page.locator("#rp-syn-save").click()
+    assert "Статистические наблюдения" in Path(syn.value.path()).read_text()
+    page.locator("#rp-syn-ai").click()
+    assert page.locator("#gea-model-send").is_visible()
+    assert "Как связаны допущения" in page.locator("#gea-model-preview").inner_text()
+    # Do not send the materials to the external provider.
+    page.locator("#rp-syn-question").evaluate("(el)=>{el.value='Новый вопрос';el.dispatchEvent(new Event('input',{bubbles:true}))}")
+    assert page.locator("#rp-syn-ai").is_disabled()
     assert not errors,errors
 
     for route,section,button,source in (

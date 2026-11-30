@@ -115,6 +115,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
   $('rp-create').disabled=locked;$('rp-import').disabled=locked;$('rp-export').disabled=locked;
   $('rp-count').textContent=p?'Источников: '+p.items.length:'Выберите или создайте проект.';
   if(typeof ResearchExperiments!=='undefined')ResearchExperiments.draw(p,{locked,add:entry=>change(()=>{if(get()?.id!==p.id)throw Error('Проект изменился');update({...draft(),experiments:[...(get().experiments||[]),entry]});draw();status('Эксперимент сохранён')}),update:next=>change(()=>{update({...draft(),experiments:next});draw();status('Эксперименты сохранены')})});
+  if(typeof ResearchSynthesisReport!=='undefined')ResearchSynthesisReport.draw(p);
   const host=$('rp-items');host.replaceChildren();if(!p?.items.length)return;
   const table=node('table',''),tr=table.createTHead().insertRow();for(const k of ['Источник','Авторы / дата','Библиографические сведения','Действие'])tr.append(node('th',k));
   const body=table.createTBody();p.items.forEach(x=>{

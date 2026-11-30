@@ -38,3 +38,15 @@ console.log('Research projects: validation, DOI deduplication and non-destructiv
  assert.match(E.report(a,b,r),/Полный протокол второго эксперимента/);
  console.log('Research experiment storage, comparison and backward-compatible backups passed');
 }
+
+{
+ const S=require('./research-synthesis-report.js'),h='c'.repeat(64),saved='2026-11-30T12:00:00.000Z';
+ const exp={id:'exp-syn',title:'Опыт',kind:'potential',saved,data:{schema:1,fingerprint:h,hashes:{'capital-data.json':h,'sector-passports.json':h},observation:{title:'Тест',year:2024},result:{A:{output:100,unmetDemand:20},B:{output:110,unmetDemand:10}}}};
+ const report={schema:1,method_version:'1.0',data_fingerprint:h,start:'2022',end:'2024',series:[{passport:{title:'Выпуск',unit:'млн руб.',source:'https://example.org/stats'},sha256:h,territory:'РФ',summary:{rows:[{period:'2022',value:100},{period:'2023',value:null},{period:'2024',value:110}],delta:999}}]};
+ const d=S.prepare(exp,report,0,x,'Как меняется выпуск?');assert.equal(d.cards.length,5);assert.equal(d.statistic.delta,10);assert.equal(d.statistic.observed,2);assert.equal(d.statistic.expected,3);assert.ok(d.cards[4].limit.includes('Полный текст не анализировался'));assert.ok(!d.cards[3].description.includes('999'));
+ assert.throws(()=>S.prepare(exp,{...report,data_fingerprint:'d'.repeat(64)},0,x,'вопрос'));
+ assert.throws(()=>S.prepare(exp,report,0,x,''));
+ assert.throws(()=>S.statistical({...report,end:'2025'},0));
+ assert.match(S.report(d),/Статистические наблюдения/);
+ console.log('Research synthesis: separated evidence, strict snapshots and independent descriptive arithmetic passed');
+}
