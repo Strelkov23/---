@@ -53,6 +53,9 @@ class AutomaticSignalTests(unittest.TestCase):
             self.assertEqual(changed["builds"][0]["states"],{"within":1})
             self.assertEqual(changed["builds"][0]["warnings"],[])
             review=a.read(out,"weekly-signals.json")
+            scope=changed["builds"][0]["scope"]
+            self.assertEqual(scope["wdi"],dict(catalogue=1,eligible=1,scored=1,unusual=0,unassessed=0,outside_scope=0))
+            self.assertEqual(scope["regional"],dict(catalogue=1,eligible=0,scored=0,unusual=0,unassessed=0,outside_scope=1))
             counts=a.quality(out,changed,review)
             self.assertEqual(counts["automatic_signal_scanned"],1)
             self.assertEqual(counts["automatic_signal_warnings"],0)
@@ -93,3 +96,11 @@ class AutomaticSignalTests(unittest.TestCase):
         self.assertIn("weekly-signals.json",a.review_html(review))
         stable=dict(after,first_seen="2026-11-21")
         self.assertEqual(a.weekly_review({"builds":[stable]})["baseline"]["field"],"first_seen")
+
+    def test_scope_unassessed_is_not_normal(self):
+        r=self.row()
+        catalogue=[r,dict(r,id="wdi:Y",code="Y"),dict(r,id="forecast:Z",group="forecast",mode="derived")]
+        scope=a.scope_summary(catalogue,[dict(id="wdi:X",state="unusual"),dict(id="wdi:Y",state="no_scale")])
+        self.assertEqual(scope["wdi"],dict(catalogue=2,eligible=2,scored=1,unusual=1,unassessed=1,outside_scope=0))
+        self.assertEqual(scope["forecast"]["outside_scope"],1)
+        self.assertEqual(scope["forecast"]["scored"],0)
