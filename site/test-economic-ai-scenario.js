@@ -107,3 +107,18 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(expanded.programmes.length,2);
  console.log("Fiscal scenario: budget identity, closed year, programme scope, units, duplication and data expansion checked");
 }
+
+{
+ const record=(id,opts={})=>({id,title:id,year:2024,origin:"corporate",verification:"document_rechecked",value:100,scope:"company",unit:"тыс. тонн",source:"https://example.org/report",checked:"2025-01-01",...opts});
+ const plan={years:2,variants:[{id:"central",title:"Базовый",params:{growth:0}},{id:"target",title:"Целевой",params:{growth:10}}]};
+ const data={schema:1,rows:[record("a"),record("pending",{verification:"pending"}),record("external",{origin:"external_compilation"}),record("future",{year:2025}),record("dup"),record("dup"),record("zero",{value:0,unit:"млн кВт·ч"})]};
+ const r=core.developmentEnterprises(data,plan,2024);
+ assert.deepEqual(r.rows.map(x=>x.id),["a","zero"]);
+ assert.equal(r.excluded.length,4);
+ assert.ok(Math.abs(r.rows[0].scenarios[1].terminal-121)<1e-8);
+ assert.equal(r.rows[0].scenarios[1].periods.at(-1).year,2026);
+ assert.equal(r.rows[1].scenarios[1].terminal,0);
+ assert.equal(core.developmentEnterprises({...data,rows:[...data.rows,record("new")]},plan,2024).rows.length,3);
+ assert.throws(()=>core.developmentEnterprises({schema:2,rows:[]},plan,2024));
+ console.log("Corporate development: document verification, independent units, duplicate exclusion and coverage growth checked");
+}
