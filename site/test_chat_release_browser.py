@@ -359,6 +359,7 @@ def main():
         question.fill("Первый серверный вопрос")
         server_page.once("dialog",lambda dialog: dialog.dismiss())
         send.click()
+        server_page.wait_for_function("!document.querySelector('#gea-question').disabled")
         assert not requests and question.input_value()=="Первый серверный вопрос"
         dialogs=[]
         def accept_chat_dialog(dialog):
@@ -366,7 +367,8 @@ def main():
             dialog.accept()
         server_page.on("dialog",accept_chat_dialog)
         send.click()
-        server_page.wait_for_function("document.querySelector('.gea-chat-scroll').textContent.includes('Ответ сервера') && !document.querySelector('#gea-question').disabled")
+        server_page.wait_for_function("!document.querySelector('#gea-question').disabled")
+        assert "Ответ сервера" in server_page.locator(".gea-chat-scroll").text_content(), (server_page.locator("#gea-status").inner_text(),dialogs,requests,server_errors)
         assert len(dialogs)==1 and server_page.locator("#gea-consent-general").is_checked()
         assert requests[0]["stream"] is True
         assert requests[0]["messages"]==[{"role":"user","content":"Первый серверный вопрос"}]
