@@ -609,6 +609,21 @@ with sync_playwright() as p:
         page.wait_for_function("document.querySelector('#tech-status').textContent.includes('Рассчитано 19')")
         assert page.locator("#tech-frontier tbody tr").count()==6
         page.goto("http://localhost:8765/forecast.html",wait_until="load")
+        page.wait_for_function("document.querySelector('#fm-status').textContent!=='Загрузка…'",timeout=45000)
+        multivariate=json.loads(Path("forecast.json").read_text(encoding="utf-8"))["multivariate"]
+        if multivariate["results"]:
+            assert not page.locator("#fm-export").is_disabled(),page.locator("#fm-status").inner_text()
+            assert page.locator("#fm-folds tbody tr").count()==5
+            assert page.locator("#fm-coefficients tbody tr").count()==4
+            assert page.locator("#fm-result tbody tr").count()==2
+            with page.expect_download() as multi_forecast:
+                page.locator("#fm-export").click()
+            assert multi_forecast.value.suggested_filename=="multivariate-gdp-forecast.csv"
+            assert "SHA-256" in multi_forecast.value.path().read_text(encoding="utf-8-sig")
+        else:
+            assert "Недостаточно совместных" in page.locator("#fm-status").inner_text()
+            assert page.locator("#fm-export").is_disabled()
+
         page.wait_for_function("document.querySelector('#forecast-status').textContent.includes('Рассчитано')")
         assert page.locator("#forecast-methods tbody tr").count()==4
         assert page.locator("#forecast-holdout tbody tr").count()==5
