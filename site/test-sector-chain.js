@@ -101,3 +101,26 @@ console.log('Sector momentum comparison tests passed');
  assert.throws(()=>P.assess(80,p,0,20,101,1));assert.throws(()=>P.assess(80,p,-1,20,50,1));
  console.log('Sector policy tests passed');
 }
+
+{
+ const P=require('./sector-portfolio.js'),I=require('./sector-investment.js');
+ const common={years:4,lag:1,retirement:0,target:80,discount:0};
+ const a={code:'a',utilization:80,maxTokens:4,weight:1,demandGrowth:10,capitalCost:2,price:10,variableCost:1},b={...a,code:'b',price:2,weight:3,maxTokens:3};
+ for(const objective of ['npv','weightedOutput']){
+  const r=P.optimize([a,b],common,4,1,objective);
+  let best=0;
+  for(let i=0;i<=4;i++)for(let j=0;j<=3&&i+j<=4;j++){
+   const x=I.assess(a.utilization,{...a,...common,budget:i}),y=I.assess(b.utilization,{...b,...common,budget:j});
+   best=Math.max(best,objective==='npv'?x.npv+y.npv:a.weight*x.totalIncrementalOutput+b.weight*y.totalIncrementalOutput);
+  }
+  assert.ok(Math.abs(r.optimized.score-best)<1e-8);
+  assert.ok(r.optimized.used<=4);
+  assert.ok(r.optimized.score>=r.reference.score-1e-8);
+ }
+ const no=P.optimize([{...a,price:0},{...b,price:0}],common,4,1,'npv');assert.equal(no.optimized.used,0);assert.equal(no.optimized.score,0);
+ const capped=P.optimize([{...a,maxTokens:1},{...b,maxTokens:1}],common,4,1,'weightedOutput');assert.equal(capped.optimized.used,2);assert.equal(capped.reference.unused,2);
+ assert.throws(()=>P.optimize([a,a],common,4,1,'npv'));
+ assert.throws(()=>P.optimize([a,b],common,101,1,'npv'));
+ assert.throws(()=>P.optimize([a,b],common,4,0,'npv'));
+ console.log('Sector portfolio tests passed');
+}
