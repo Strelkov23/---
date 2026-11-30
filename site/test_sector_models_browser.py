@@ -74,10 +74,13 @@ with sync_playwright() as p:
         params[prefix+"-product"]=product
     page.goto("http://localhost:8765/sector-passports.html?"+urlencode(params)+"#sp-integrated",wait_until="load")
     page.wait_for_function("document.querySelector('#sp-integrated details').open")
+    replay_samples={}
     for section,(button,source) in models.items():
         open_panel(page,section)
         data=export(page,button,source)
         finite_result(data["result"])
+        if section in ('sp-investment','sp-policy','sp-fiscal','sp-credit'):
+            replay_samples[section.removeprefix('sp-')]=data
         preview_packet(page,button,data,source)
         if section=="sp-integrated":
             page.locator("#"+button+"-ai").click()
@@ -138,6 +141,15 @@ with sync_playwright() as p:
     page.get_by_role("button",name="Перепроверить расчёт: Изменённый протокол",exact=True).click()
     page.wait_for_function("document.querySelector('#rp-exp-list').textContent.includes('Результат не воспроизведён')",timeout=30000)
     assert "result.A.rows.0.producer" in page.locator("#rp-exp-list").inner_text()
+    for kind,record in replay_samples.items():
+        page.locator('#rp-exp-kind').select_option(kind)
+        page.locator('#rp-exp-title').fill('Проверка '+kind)
+        page.locator('#rp-exp-file').set_input_files({'name':kind+'.json','mimeType':'application/json','buffer':json.dumps(record).encode()})
+        check=page.get_by_role('button',name='Перепроверить расчёт: Проверка '+kind,exact=True)
+        check.wait_for()
+        check.click()
+        page.wait_for_function("(kind)=>{const e=[...document.querySelectorAll('#rp-exp-list button')].find(x=>x.getAttribute('aria-label')==='Перепроверить расчёт: Проверка '+kind);return e?.nextElementSibling?.textContent.includes('Результат воспроизведён')}",arg=kind,timeout=30000)
+    assert len(replay_samples)==4
     # Add an actual archive bibliography entry and produce a statistical report.
     page.goto("http://localhost:8765/papers.html",wait_until="load")
     page.wait_for_function("document.querySelectorAll('#paper-project option').length>1",timeout=30000)
@@ -213,5 +225,23 @@ with sync_playwright() as p:
     assert mobile.locator("#sp-investment details").get_attribute("open") is not None
     ready(mobile,"sp-investment-export")
     assert mobile.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
+    for width in (320,390,768,1440):
+        mobile.set_viewport_size({"width":width,"height":844})
+        mobile.goto("http://localhost:8765/research-projects.html",wait_until="load")
+        nav=mobile.locator(".rp-quick-nav")
+        assert nav.locator("a").count()==6
+        for target in ("rp-project","rp-sources","rp-literature","rp-experiments","rp-synthesis","rp-backup"):
+            link=nav.locator("a[href='#"+target+"']")
+            link.click()
+            assert mobile.evaluate("location.hash")=="#"+target
+            assert mobile.locator("#"+target).is_visible()
+        assert mobile.locator("#rp-csv").is_visible()
+        assert mobile.locator("#rp-syn-ai").is_visible()
+        assert mobile.locator("#rp-exp-file").is_visible()
+        assert mobile.locator("#rp-export").is_visible()
+        assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth+2"),width
+        mobile.locator("#rp-lit-location").evaluate("(el)=>{el.closest('details').open=true}")
+        assert mobile.locator("#rp-lit-quote").is_visible()
+        assert mobile.evaluate("document.documentElement.scrollWidth <= innerWidth+2"),width
     browser.close()
 print("Sector model browser acceptance: 12 reproducible exports and AI evidence packets, input invalidation, mobile navigation")

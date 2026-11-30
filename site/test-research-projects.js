@@ -74,6 +74,23 @@ console.log('Research projects: validation, DOI deduplication and non-destructiv
  const check=R.verify(damaged,manifest,entry);assert.equal(check.state,'mismatch');assert.ok(check.differences.includes('result.A.rows.0.producer'));assert.ok(check.ledger.length);
  assert.equal(R.verify({...exp,data:{...exp.data,fingerprint:'d'.repeat(64)}},manifest,entry).state,'snapshot_mismatch');
  assert.equal(R.verify({...exp,data:{...exp.data,observation:{...obs,utilization_pct:81}}},manifest,entry).state,'observation_mismatch');
- assert.equal(R.verify({...exp,kind:'credit'},manifest,entry).state,'unsupported');
- console.log('Experiment replay and independent ledger checks passed');
+ assert.equal(R.verify({...exp,kind:'portfolio'},manifest,entry).state,'unsupported');
+ const J=require('./sector-investment.js'),B=require('./sector-policy.js'),F=require('./sector-fiscal.js'),C=require('./sector-credit.js');
+ const fiscalCommon={...common,privateBudget:20,referenceRate:20};
+ const fiscalPolicies=[{taxRate:20,grant:5},{taxRate:10,grant:10}];
+ const creditPolicies=[{budget:20,share:50,rate:10,term:2},{budget:30,share:40,rate:8,term:2}];
+ const policy={privateBudget:20,publicBudget:10,grantA:25,grantB:75,rate:.1};
+ for(const [kind,extra,result,alter] of [
+  ['investment',{budgets:[10,20]},J.compare(80,common,10,20),'cash'],
+  ['policy',{policy},B.compare(80,common,20,10,25,75,.1),'spent'],
+  ['fiscal',{common:fiscalCommon,policies:fiscalPolicies},F.compare(80,fiscalCommon,...fiscalPolicies),'netBudget'],
+  ['credit',{policies:creditPolicies},C.compare(80,common,...creditPolicies),'debt']
+ ]){
+  const record={kind,data:{...exp.data,...extra,result}};
+  assert.equal(R.verify(record,manifest,entry).state,'reproduced',kind);
+  const tampered=JSON.parse(JSON.stringify(record));tampered.data.result.A.rows[0][alter]+=7;
+  const r=R.verify(tampered,manifest,entry);assert.equal(r.state,'mismatch',kind);assert.ok(r.differences.includes('result.A.rows.0.'+alter),kind);assert.ok(r.ledger.length,kind);
+  assert.equal(R.verify(record,manifest,{...entry,sha256:'d'.repeat(64)}).state,'snapshot_mismatch',kind);
+ }
+ console.log('Experiment replay: five models, altered results, ledger identities and snapshot rejection passed');
 }
