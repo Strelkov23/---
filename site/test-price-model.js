@@ -18,3 +18,23 @@ assert.ok(actual.rows.every(x=>x.index>=100-1e-7));
 const uniform=P.calculate(data,{importShock:10,residualShock:data.names.map(()=>10)});assert.ok(uniform.rows.every(x=>Math.abs(x.index-110)<1e-6));
 const h=P.labor(data,{hours:data.names.map(()=>1000),rublesPerHour:400});assert.ok(h.every(x=>x.fullHours>=1000-1e-5));
 if(process.argv.includes('--reference'))process.stdout.write(JSON.stringify({data,actual,h}));else console.log('Price model tests: baseline, uniform shock, import transmission, labor hours, actual 19 groups passed');
+
+
+const full={importShock:[100,100],residualShock:[0,0],passThrough:[100,100]};
+let tr=P.transmission(m,full);
+const orig=P.calculate(m,{importShock:100,residualShock:[0,0]});
+near(tr.basket,orig.basket);
+tr.rows.forEach((v,i)=>{near(v.change,orig.rows[i].change);near(v.rounds.reduce((a,b)=>a+b,0)+v.tail,v.change);near(v.unpassed,0);});
+near(tr.basketImport+tr.basketResidual,tr.basket-100);
+near(tr.basketRounds.reduce((a,b)=>a+b,0)+tr.basketTail,tr.basket-100);
+const zero=P.transmission(m,{...full,passThrough:[0,0]});near(zero.basket,100);near(zero.rows[0].unpassed,20);
+const partial=P.transmission(m,{...full,passThrough:[50,100]});
+assert.ok(partial.basket<tr.basket&&partial.basket>100);
+near(partial.rows[0].unpassed,partial.rows[0].change);
+const mixed=P.transmission(m,{importShock:[20,-10],residualShock:[-5,10],passThrough:[60,80]});
+near(mixed.basketImport+mixed.basketResidual,mixed.basket-100);
+assert.throws(()=>P.transmission(m,{...full,passThrough:[101,0]}));
+assert.throws(()=>P.transmission(m,{...full,importShock:[1]}));
+const z=P.transmission(data,{importShock:data.names.map(()=>10),residualShock:data.names.map(()=>10),passThrough:data.names.map(()=>100)});
+near(z.basket,110);assert.ok(z.rows.every(v=>Math.abs(v.change-10)<1e-6));
+if(!process.argv.includes('--reference'))console.log('Price transmission: exact full-pass parity, partial transmission, decomposition and actual data verified');
