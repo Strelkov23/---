@@ -28,9 +28,34 @@ const ResearchProjects=(()=>{
   }
   return [...map.values()]
  }
+ const EXP_LIMIT=30,EXP_BYTES=1_000_000;
+ const EXP_KINDS=new Set(['potential','investment','policy','fiscal','credit','portfolio','resilience','integrated','technology','workforce','trade','placement']);
+ function experiment(raw){
+  if(!raw||typeof raw.id!=='string'||!/^[a-zA-Z0-9-]{1,80}$/.test(raw.id)||typeof raw.title!=='string'||!raw.title.trim()||raw.title.length>160||!EXP_KINDS.has(raw.kind)||typeof raw.saved!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(raw.saved)||!Number.isFinite(Date.parse(raw.saved)))throw Error('Некорректный эксперимент');
+  const data=raw.data,hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+  if(!data||data.schema!==1||!hash(data.fingerprint)||!hash(data.source_sha256||data.hashes?.['capital-data.json'])||!data.result||typeof data.result!=='object'||Array.isArray(data.result))throw Error('Некорректный протокол эксперимента');
+  let nodes=0;
+  function walk(x,depth){
+   if(++nodes>100000||depth>30)throw Error('Слишком сложный протокол');
+   if(x===null||typeof x==='boolean'||typeof x==='string')return;
+   if(typeof x==='number'){if(!Number.isFinite(x))throw Error('Неконечное число');return}
+   if(!x||typeof x!=='object')throw Error('Недопустимый тип');
+   for(const [k,v] of Object.entries(x)){if(['__proto__','constructor','prototype'].includes(k))throw Error('Недопустимый ключ');walk(v,depth+1)}
+  }
+  walk(data,0);const s=JSON.stringify(data);if(new TextEncoder().encode(s).length>EXP_BYTES)throw Error('Протокол превышает 1 МБ');
+  return {id:raw.id,title:raw.title.trim(),kind:raw.kind,saved:raw.saved,data:JSON.parse(s)};
+ }
+ function experiments(rows){
+  if(!Array.isArray(rows)||rows.length>EXP_LIMIT)throw Error('Лимит экспериментов: '+EXP_LIMIT);
+  const a=rows.map(experiment);if(new Set(a.map(x=>x.id)).size!==a.length)throw Error('Повтор идентификатора эксперимента');return a;
+ }
+ function addExperiment(state,id,raw){
+  const next=validate(state),p=next.projects.find(x=>x.id===id);if(!p)throw Error('Проект не найден');
+  p.experiments=experiments([...(p.experiments||[]),raw]);return next;
+ }
  function validProject(raw){
   if(!raw||typeof raw.id!=='string'||!/^[a-zA-Z0-9-]{1,80}$/.test(raw.id)||typeof raw.title!=='string'||!raw.title.trim()||raw.title.length>160||typeof raw.note!=='string'||raw.note.length>20000||!Array.isArray(raw.items)||raw.items.length>ITEM_LIMIT)throw Error('Некорректный проект');
-  return {id:raw.id,title:raw.title.trim(),note:raw.note,items:merge([],raw.items)}
+  const e=experiments(raw.experiments===undefined?[]:raw.experiments);return {id:raw.id,title:raw.title.trim(),note:raw.note,items:merge([],raw.items),...(e.length?{experiments:e}:{})}
  }
  function validate(raw){
   if(!raw||raw.schema!==1||!Array.isArray(raw.projects)||raw.projects.length>LIMIT)throw Error('Некорректная схема проектов');
@@ -69,7 +94,7 @@ const ResearchProjects=(()=>{
    return ['TY  - '+(article?'JOUR':'GEN'),'TI  - '+clean(x.title),...clean(x.authors).split(/,\s*/).filter(Boolean).map(v=>'AU  - '+v),...Object.entries({[article?'JO':'T2']:x.source,PY:/^\d{4}/.test(x.date)?x.date.slice(0,4):'',VL:x.volume,IS:x.issue,SP:pages[0],EP:pages.length===2?pages[1]:'',SN:x.issn,DO:x.doi,UR:x.url}).filter(([,v])=>v).map(([k,v])=>k+'  - '+clean(v)),'ER  - '].join('\r\n')
   }).join('\r\n\r\n')
  }
- return {KEY,BASKET,LIMIT,ITEM_LIMIT,MAX_BYTES,item,merge,validate,parse,encode,importCopy,reference,addToProject,bibtex,ris}
+ return {KEY,BASKET,LIMIT,ITEM_LIMIT,MAX_BYTES,item,merge,validate,parse,encode,importCopy,reference,addToProject,bibtex,ris,experiment,addExperiment,EXP_LIMIT,EXP_BYTES}
 })();
 if(typeof module!=='undefined')module.exports=ResearchProjects;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{
@@ -89,6 +114,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
   for(const id of ['rp-csv','rp-txt','rp-bibtex','rp-ris','rp-to-basket'])$(id).disabled=!p?.items.length;
   $('rp-create').disabled=locked;$('rp-import').disabled=locked;$('rp-export').disabled=locked;
   $('rp-count').textContent=p?'Источников: '+p.items.length:'Выберите или создайте проект.';
+  if(typeof ResearchExperiments!=='undefined')ResearchExperiments.draw(p,{locked,add:entry=>change(()=>{if(get()?.id!==p.id)throw Error('Проект изменился');update({...draft(),experiments:[...(get().experiments||[]),entry]});draw();status('Эксперимент сохранён')}),update:next=>change(()=>{update({...draft(),experiments:next});draw();status('Эксперименты сохранены')})});
   const host=$('rp-items');host.replaceChildren();if(!p?.items.length)return;
   const table=node('table',''),tr=table.createTHead().insertRow();for(const k of ['Источник','Авторы / дата','Библиографические сведения','Действие'])tr.append(node('th',k));
   const body=table.createTBody();p.items.forEach(x=>{

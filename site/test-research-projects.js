@@ -19,3 +19,22 @@ assert.match(P.ris(added.projects[0].items),/DO  - 10\.1234\/abc/);
 assert.match(P.ris(added.projects[0].items),/TY  - GEN/);
 assert.equal(P.item({...x,doi:'wrong'}).doi,'10.1234/abc');
 console.log('Research projects: validation, DOI deduplication and non-destructive import passed');
+
+{
+ const E=require('./research-experiments.js'),h='c'.repeat(64),saved='2026-11-30T12:00:00.000Z';
+ const data={schema:1,fingerprint:h,hashes:{'capital-data.json':h,'sector-passports.json':h},observation:{title:'Тест',year:2024},base_output:100,result:{A:{output:100,unmetDemand:20},B:{output:110,unmetDemand:10}}};
+ const a={id:'exp-a',title:'Первый',kind:'potential',saved,data},b={...a,id:'exp-b',title:'Второй',data:{...data,result:{A:{output:105,unmetDemand:15},B:{output:112,unmetDemand:8}}}};
+ const r=E.compare(a,b);assert.equal(r.rows.length,4);assert.deepEqual(r.rows.map(x=>x.delta),[5,-5,2,-2]);
+ const state=P.addExperiment(P.addExperiment(base,'a',a),'a',b);
+ assert.equal(state.projects[0].experiments.length,2);assert.equal(base.projects[0].experiments,undefined);
+ assert.deepEqual(P.parse(P.encode(state)),state);
+ assert.equal(P.importCopy(base,state,()=> 'c').projects[1].experiments.length,2);
+ assert.equal(P.addToProject(state,'a',[x]).projects[0].experiments.length,2);
+ assert.throws(()=>P.addExperiment(state,'a',a));
+ assert.throws(()=>E.compare(a,{...b,data:{...b.data,fingerprint:'d'.repeat(64)}}));
+ assert.throws(()=>E.compare(a,{...b,data:{...b.data,observation:{year:2023}}}));
+ assert.throws(()=>E.compare(a,a));assert.throws(()=>E.validate({...a,kind:'credit'}));
+ assert.throws(()=>P.experiment({...a,data:{...data,extra:Infinity}}));
+ assert.match(E.report(a,b,r),/Полный протокол второго эксперимента/);
+ console.log('Research experiment storage, comparison and backward-compatible backups passed');
+}
