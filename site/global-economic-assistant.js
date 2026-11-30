@@ -5613,6 +5613,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
   catch{failed=1;found=note("Проверенный отчёт агентов недоступен.");}
   return {found,context,failed,fingerprint:manifest.data_fingerprint};
  }
+ let archiveReader=null;
  async function find(parameters,query=q.value,searchOnly=false){
   if(!searchOnly){
   const command=C.expandedNaturalRoute(query)?.command||query;
@@ -5641,8 +5642,9 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
   }
   await modules();
   const base=typeof root!=="undefined"?root:"",manifest=await Provenance.validateManifest(await load("data-manifest.json"));
+  archiveReader??=Provenance.createReader();
   const keys=["site-search.json","data-registry.json","archive.json","literature.json","economic-search-index.json","economic-ai-diagnostics.json","economic-ai-planning.json","economic-eurostat-trade.json","economic-ai-comparability.json","economic-ai-physical.json"];
-  const files=await Promise.allSettled(keys.map(k=>Provenance.get(manifest,k,base)));
+  const files=await Promise.allSettled(keys.map(k=>archiveReader.get(manifest,k,base)));
   const get=i=>files[i].status==="fulfilled"?files[i].value.data:null;
   const found=[];const tools=get(0);
   const localContext={page,heading,description:"",parameters,parameter_note:"Параметры на момент запроса; не рассчитанные результаты."};
@@ -5659,7 +5661,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    for(const [i,r] of ranked.entries())found.push({id:"series"+(i+1),kind:"Статистический ряд",title:r.title,description:[r.unit,r.territory,r.first,r.last].filter(Boolean).join(" · "),href:"data-registry.html?id="+encodeURIComponent(r.id)});
    const candidates=ranked.filter(EconomicAISeries.eligible).slice(0,2);
    const cutoff=new Date().toISOString().slice(0,7);
-   const vals=await Promise.allSettled(candidates.map(async r=>{const x=(await Provenance.get(manifest,r.file,base)).data;return EconomicAISeries.summarize(r,DataRegistry.observations(r,x),cutoff)}));
+   const vals=await Promise.allSettled(candidates.map(async r=>{const x=(await archiveReader.get(manifest,r.file,base)).data;return EconomicAISeries.summarize(r,DataRegistry.observations(r,x),cutoff)}));
    vals.forEach((v,i)=>{if(v.status==="fulfilled"&&v.value){const evidence=C.seriesEvidence(v.value,"fact"+(i+1));if(evidence)found.push(evidence)}});
   }
   const cutoff=new Date().toISOString().slice(0,7);
@@ -5667,7 +5669,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
   if(get(4)){try{
    await loadScript("economic-search.js",()=>typeof EconomicSearch!=="undefined");
    if(EconomicSearch.coverageQuestion(query)){
-    let audit=null;try{audit=(await Provenance.get(manifest,"economic-search-audit.json",base)).data}catch{}
+    let audit=null;try{audit=(await archiveReader.get(manifest,"economic-search-audit.json",base)).data}catch{}
     const c=EconomicSearch.coverage(get(4),audit);
     found.unshift({id:"search-coverage",kind:"Паспорт охвата",title:"Охват собственного экономического поисковика",description:"Всего "+c.total+" записей; научных материалов "+c.research+"; лицензированные аннотации "+c.abstracts+"; только метаданные "+c.metadataOnly+"; без даты "+c.undated+". "+Object.entries(c.counts).map(([k,n])=>k+": "+n).join("; "),href:"economic-search.html",limit:"Не весь интернет; числа отражают записи проверенного снимка, а не качество доказательств. "+(c.consistent?"Отчёт охвата согласован.":"Отчёт обновления источников не подтверждён.")});
    }
