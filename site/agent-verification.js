@@ -21,3 +21,31 @@ document.addEventListener("DOMContentLoaded",async()=>{
   const exp=add(section,"button","Скачать протокол перепроверки JSON");exp.type="button";exp.onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify({fingerprint:m.data_fingerprint,report_sha256:entry.sha256,...d},null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="agent-verification.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
  }catch(e){status.textContent="Протокол недоступен: "+e.message;}
 });
+
+
+document.addEventListener("DOMContentLoaded",async()=>{
+ const host=document.getElementById("eaia-cards");if(!host)return;
+ const add=(p,t,v)=>{const e=document.createElement(t);e.textContent=v;p.append(e);return e;};
+ const section=add(host,"article","");section.className="ac-panel";section.id="eaia-coordination";section.style.cssText="min-width:0;max-width:100%;overflow-wrap:anywhere";
+ add(section,"h3","Координация исследовательских задач");
+ const status=add(section,"p","Проверка маршрутов…");status.setAttribute("role","status");
+ try{
+  const manifest=await Provenance.validateManifest(await load("data-manifest.json")),entry=await Provenance.get(manifest,"agent-coordination.json",root),d=entry.data;
+  if(d.schema!==1||!Array.isArray(d.rows))throw Error("Некорректный отчёт");
+  for(const [name,sha] of Object.entries(d.hashes)){if(manifest.files[name]?.sha256!==sha)throw Error("Несовпадение источника: "+name);}
+  add(section,"p",d.note);
+  const names={verify_diagnostic:"Сверить диагностику",verify_inputs:"Проверить входы",verify_arithmetic:"Перепроверить расчёт",prepare_assumptions:"Подготовить допущения"};
+  const arithmetic={reproduced:"Арифметика исходного отчёта воспроизведена",mismatch:"Обнаружено несовпадение",unavailable:"Проверка недоступна",not_covered:"Нет арифметической проверки этого типа"};
+  status.textContent=Object.entries(d.counts).map(([k,v])=>names[k]+": "+v).join(" · ");
+  const label=add(section,"label","Статус маршрута ");const pick=add(label,"select","");pick.id="eaia-coordination-filter";pick.style.cssText="width:100%;min-width:0;max-width:100%";pick.replaceChildren(new Option("Все маршруты",""),...Object.entries(names).map(([k,v])=>new Option(v,k)));
+  const body=add(section,"div","");body.id="eaia-coordination-results";
+  const draw=()=>{body.replaceChildren();let count=0;for(const t of d.rows){const routes=t.routes.filter(r=>!pick.value||r.state===pick.value);if(!routes.length)continue;count++;const box=add(body,"details","");add(box,"summary",t.title+" · "+routes.length+" маршрутов");add(box,"p",t.question);add(box,"p","Год: "+(t.year??"нет данных")+" · входы: "+t.source_codes.join(", "));
+   if(!t.signals.length)add(box,"p","Связанных предупреждений по точному коду нет; это не подтверждает отсутствие риска.");
+   for(const s of t.signals)add(box,"p","Связанный ряд: "+s.title+" · "+s.period+" · "+arithmetic[s.state]);
+   for(const r of routes){add(box,"h4",r.title+" — "+names[r.state]);add(box,"p",arithmetic[r.arithmetic]);add(box,"p",r.limit);if(r.blockers.length)add(box,"p","Блокировки: "+r.blockers.map(k=>({diagnostic:"диагностика",inputs:"входы",arithmetic:"арифметика"})[k]).join(", "));
+    if(/^[a-z0-9-]+\.html(?:#[a-z0-9-]+)?$/.test(r.href)){const a=add(box,"a","Открыть инструмент для проверки");const u=new URL(r.href,location.href);if(typeof pinned!=="undefined"&&pinned)u.searchParams.set("snapshot",pinned);a.href=u.href;}
+   }}if(!count)add(body,"p","Нет маршрутов с выбранным статусом.");};
+  pick.onchange=draw;draw();
+  const exp=add(section,"button","Скачать маршруты исследования JSON");exp.type="button";exp.id="eaia-coordination-export";exp.onclick=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify({fingerprint:manifest.data_fingerprint,report_sha256:entry.sha256,...d},null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="agent-coordination.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+ }catch(e){status.textContent="Маршруты недоступны: "+e.message;}
+});

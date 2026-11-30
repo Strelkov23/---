@@ -58,4 +58,33 @@ class PlanningTests(unittest.TestCase):
             q=model_passports(out,planning,STAMP)
             self.assertEqual(next(m for m in q["models"] if m["id"]=="price")["state"],"missing_inputs")
 
+
+    def test_agent_coordination(self):
+        from agent_coordination import coordinate,MODEL_DOMAINS
+        from copy import deepcopy
+        models=[dict(id=k,title=k,href="scenario.html",state="needs_assumptions",limit="Conditional") for k in MODEL_DOMAINS]
+        task=dict(id="t",diagnostic="Test",year=2025,question="Check",source_codes=["WDI"],models=["balance","labor"],state="prepare_assumptions")
+        planning=dict(model_passports=dict(models=models,tasks=[task]))
+        agents=dict(statistical_dossiers=dict(rows=[dict(id="s",title="Signal",period="2025")]))
+        audit=dict(domains=[dict(domain="sector",state="checked")],rows=[dict(domain=k,id=i,state="reproduced") for k,i in [("sector","0"),("signal","s"),("signal_source","s")]])
+        catalog=[dict(id="s",code="WDI")]
+        def run():return coordinate(planning,agents,audit,catalog,{})
+        r=run();self.assertEqual(r["counts"]["prepare_assumptions"],2)
+        self.assertEqual(r["rows"][0]["routes"][1]["arithmetic"],"not_covered")
+        audit["rows"][0]["state"]="mismatch"
+        self.assertEqual(run()["rows"][0]["routes"][0]["state"],"verify_arithmetic")
+        audit["rows"][1]["state"]="mismatch"
+        self.assertEqual(run()["counts"]["verify_arithmetic"],2)
+        models[0]["state"]="review_inputs"
+        self.assertEqual(run()["counts"]["verify_inputs"],1)
+        task["state"]="verify_diagnostic"
+        self.assertEqual(run()["counts"]["verify_diagnostic"],2)
+        task["state"]="prepare_assumptions";models[0]["state"]="needs_assumptions"
+        task["source_codes"]=["OTHER"]
+        self.assertEqual(run()["rows"][0]["signals"],[])
+        audit["domains"][0]["state"]="unavailable"
+        self.assertEqual(run()["rows"][0]["routes"][0]["arithmetic"],"unavailable")
+        audit["rows"].append(deepcopy(audit["rows"][0]))
+        with self.assertRaises(ValueError):run()
+
 if __name__=="__main__":unittest.main()
