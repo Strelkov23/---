@@ -594,7 +594,7 @@ with sync_playwright() as p:
         page.locator("#registry-q").fill("износ")
         assert page.locator("#registry-list article").count()==20
         page.locator("#registry-list article summary").first.click()
-        assert "Формула или способ получения" in page.locator("#registry-list article details").first.inner_text()
+        assert "Формула или способ получения" in page.locator('#registry-list article details[data-registry-panel="method"]').first.inner_text()
         page.locator("#registry-list article button").first.click()
         page.locator("#registry-selected").check()
         assert page.locator("#registry-list article").count()==1

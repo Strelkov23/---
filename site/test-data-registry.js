@@ -49,3 +49,20 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  assert.equal(R.periodCoverage(series,[{...obs("2024"),unit:"USD"}],"2026-11-30").invalid,1);
  console.log("Published series coverage, gaps, duplicate periods and vintage lag checks passed");
 }
+
+{
+ const series={...w,frequency:"годовая",mode:"auto"};
+ const obs=(period,value)=>({id:series.id,period:String(period),value,unit:series.unit,territory:series.territory,kind:"Наблюдение"});
+ const sample=[10,11,13,14,17,18,20,21,50].map((v,i)=>obs(2018+i,v));
+ const signal=R.changeSignal(series,sample,"2026-11-30");
+ assert.equal(signal.state,"unusual");assert.equal(signal.change,29);assert.equal(signal.n,7);assert.ok(signal.score>3.5);
+ assert.equal(R.changeSignal(series,sample.slice(0,4),"2026-11-30").state,"insufficient");
+ assert.equal(R.changeSignal(series,[...sample,sample[0]],"2026-11-30").state,"quality");
+ assert.equal(R.changeSignal(series,sample.filter(r=>r.period!=="2025"),"2026-11-30").state,"missing");
+ assert.equal(R.changeSignal(series,Array.from({length:9},(_,i)=>obs(2018+i,i)),"2026-11-30").state,"no_scale");
+ assert.equal(R.changeSignal(series,sample.slice(0,8),"2026-11-30").state,"within");
+ const monthly={...series,frequency:"месячная"};
+ const data=sample.map(r=>({...r,period:r.period+"-03"}));
+ assert.equal(R.changeSignal(monthly,[...data,obs("2025-02",999)],"2026-11-30").change,29);
+ console.log("Robust year-over-year change signals, gaps and no-look-ahead checks passed");
+}

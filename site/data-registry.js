@@ -50,7 +50,32 @@ const DataRegistry=(()=>{
   const expected=keys.length?last-first+1:0,unique=keys.length-duplicates.length;
   return {first:keys.length?label(first):null,last:keys.length?label(last):null,expected,unique,missing,duplicates,invalid,future,coverage:expected?unique/expected:null,lag:ref!==null&&keys.length?ref-last:null,unit:monthly?"месяцев":"лет"};
  }
- return {normalize,filter,observations,periodCoverage};
+ // Robust descriptive signal on year-over-year differences; no future leakage.
+ function changeSignal(r,rows,built){
+  const coverage=periodCoverage(r,rows,built);
+  if(!coverage)return null;
+  if(!coverage.last||coverage.invalid||coverage.future||coverage.duplicates.length)return {state:"quality"};
+  const monthly=r.frequency==="месячная",periods=new Map(rows.map(x=>[x.period,x.value]));
+  const last=coverage.last,previous=p=>String(Number(p.slice(0,4))-1)+p.slice(4);
+  const delta=p=>{const a=periods.get(p),b=periods.get(previous(p));return Number.isFinite(a)&&Number.isFinite(b)&&Number.isFinite(a-b)?a-b:null;};
+  const current=delta(last);
+  if(current===null)return {state:"missing",period:last};
+  const history=[];
+  // Monthly data: compare only the same calendar month in prior years.
+  // Eight preceding years maximum; require five valid year-over-year changes.
+  for(let p=previous(last),i=0;i<8;i++,p=previous(p)){
+   const d=delta(p);if(d!==null)history.push(d);
+  }
+  const base={period:last,comparison:previous(last),change:current,n:history.length,unit:r.unit};
+  if(history.length<5)return {...base,state:"insufficient"};
+  const median=a=>{const b=[...a].sort((x,y)=>x-y),i=Math.floor(b.length/2);return b.length%2?b[i]:b[i-1]/2+b[i]/2;};
+  const center=median(history),mad=median(history.map(x=>Math.abs(x-center)));
+  if(!Number.isFinite(mad)||mad===0)return {...base,median:center,mad:Number.isFinite(mad)?mad:null,state:"no_scale"};
+  const score=.67448975*(current-center)/mad;
+  if(!Number.isFinite(score))return {...base,state:"no_scale",median:center,mad};
+  return {...base,median:center,mad,score,state:Math.abs(score)>=3.5?"unusual":"within"};
+ }
+ return {normalize,filter,observations,periodCoverage,changeSignal};
 })();
 if(typeof module!=='undefined')module.exports=DataRegistry;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -80,7 +105,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
     if(r.note)article.append(line('Описание',r.note));
     if(r.territory==="Россия"&&["годовая","месячная"].includes(r.frequency)&&r.mode!=="derived"&&r.group!=="forecast"&&r.measurement_kind!=="Цель, не фактическое наблюдение"){
      const coverage=document.createElement("details"),summary=document.createElement("summary"),result=document.createElement("div");
-     summary.textContent="Полнота временного ряда";result.setAttribute("aria-live","polite");coverage.append(summary,result);article.append(coverage);
+     summary.textContent="Полнота временного ряда";coverage.dataset.registryPanel="coverage";result.setAttribute("aria-live","polite");coverage.append(summary,result);article.append(coverage);
      let loaded=false,loading=false;
      coverage.addEventListener("toggle",async()=>{
       if(!coverage.open||loaded||loading)return;
@@ -88,18 +113,29 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
       try{
        if(r.count>50000)throw Error("Ряд слишком велик для проверки в браузере");
        const path=["capital","capacity"].includes(r.group)?"capital-data.json":r.file;
-       const dataFile=await Provenance.get(manifest,path,root),audit=DataRegistry.periodCoverage(r,DataRegistry.observations(r,dataFile.data),data.built);
+       const dataFile=await Provenance.get(manifest,path,root),observations=DataRegistry.observations(r,dataFile.data),audit=DataRegistry.periodCoverage(r,observations,data.built);
        if(!audit)throw Error("Неподдерживаемая периодичность");
        result.replaceChildren();
        result.append(line("Интервал наблюдений",fmt(audit.first)+" — "+fmt(audit.last)),line("Однозначные периоды / внутри интервала",audit.unique+" / "+audit.expected),line("Заполненность",audit.coverage===null?"Нет наблюдений":(audit.coverage*100).toFixed(1)+"%"),line("Внутренние пропуски",audit.missing.length?audit.missing.join(", "):"Нет"),line("Повторяющиеся периоды",audit.duplicates.length?audit.duplicates.join(", "):"Нет"),line("Некорректные / будущие записи",audit.invalid+" / "+audit.future),line("Отставание последнего периода от сборки",audit.lag===null?"—":audit.lag+" "+audit.unit));
        result.append(line("Ограничение","Проверяется только интервал между первым и последним наблюдениями. Отставание не означает нарушение графика публикации. Пропуски не заменяются нулями; повторные периоды исключены из однозначного покрытия."));
+       const signal=DataRegistry.changeSignal(r,observations,data.built);
+       if(signal){
+        const heading=document.createElement("h4");heading.textContent="Диагностика необычных изменений";result.append(heading);
+        const states={quality:"Не рассчитано: неоднозначные или некорректные наблюдения",missing:"Нет сопоставимого наблюдения годом ранее",insufficient:"Недостаточно исторических изменений",no_scale:"Исторический разброс нулевой или не определён",unusual:"Необычное изменение: требуется исследование",within:"Порог необычного изменения не достигнут"};
+        const number=v=>Number.isFinite(v)?v.toLocaleString("ru-RU",{maximumSignificantDigits:7}):"—";
+        result.append(line("Сигнал",states[signal.state]));
+        if(signal.period)result.append(line("Периоды",signal.period+" / "+(signal.comparison||"—")));
+        if(Number.isFinite(signal.change))result.append(line("Абсолютное годовое изменение",number(signal.change)+" "+r.unit),line("Число исторических изменений",signal.n));
+        if(Number.isFinite(signal.score))result.append(line("Медиана прежних изменений",number(signal.median)+" "+r.unit),line("Медианное абсолютное отклонение (MAD)",number(signal.mad)),line("Робастная оценка / порог",number(signal.score)+" / ±3,5"));
+        result.append(line("Методика сигнала","Разности в исходных единицах, тот же месяц для месячных рядов; до восьми предыдущих лет, минимум пять годовых разностей. Порог 3,5 — диагностическое правило, не доказательство кризиса, ошибки или причинности. Структурные сдвиги и пересмотры требуют отдельного анализа."));
+       }
        loaded=true;
       }catch(e){result.textContent="Проверка не завершена: "+e.message+". Закройте и откройте блок для повтора.";}
       finally{loading=false;}
      });
     }
 
-    const method=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Методика и ограничения';method.append(summary,line('Тип показателя',r.measurement_kind),line('Уровень описания',({explained:'Локальное пояснение; не полная верификация методики',source:'Требуется изучить методику первоисточника',calculated:'Расчёт сайта'})[r.method_level]),line('Определение',r.method_definition),line('Формула или способ получения',r.method_formula),line('Сопоставимость',r.method_caution),line('Версия паспорта',r.method_version),link('Метаданные источника',r.method_url),' · ',link('Методология сайта',r.method_anchor));if(r.group==='wdi'){method.append(line('Статус метаданных WDI',r.provider_metadata_status),line('Дата получения определения',r.provider_metadata_seen));if(r.provider_definition)method.append(line('Оригинальное определение WDI (EN)',r.provider_definition));if(r.provider_organization)method.append(line('Поставщик данных (EN)',r.provider_organization))}article.append(method);
+    const method=document.createElement('details'),summary=document.createElement('summary');method.dataset.registryPanel='method';summary.textContent='Методика и ограничения';method.append(summary,line('Тип показателя',r.measurement_kind),line('Уровень описания',({explained:'Локальное пояснение; не полная верификация методики',source:'Требуется изучить методику первоисточника',calculated:'Расчёт сайта'})[r.method_level]),line('Определение',r.method_definition),line('Формула или способ получения',r.method_formula),line('Сопоставимость',r.method_caution),line('Версия паспорта',r.method_version),link('Метаданные источника',r.method_url),' · ',link('Методология сайта',r.method_anchor));if(r.group==='wdi'){method.append(line('Статус метаданных WDI',r.provider_metadata_status),line('Дата получения определения',r.provider_metadata_seen));if(r.provider_definition)method.append(line('Оригинальное определение WDI (EN)',r.provider_definition));if(r.provider_organization)method.append(line('Поставщик данных (EN)',r.provider_organization))}article.append(method);
     const actions=document.createElement('div');actions.className='registry-actions';const destination=new URL(r.page,location.href),supported=dynamicPages.has(destination.pathname.split('/').at(-1));if(pinned&&supported)destination.searchParams.set('snapshot',pinned);actions.append(link(pinned&&!supported?'Открыть текущий раздел':'Открыть раздел',destination.href),link('Файл данных',pinned?root+(['capital','capacity'].includes(r.group)?'capital-data.json':r.file):r.file),link('Первоисточник',r.source));
     const button=document.createElement('button');button.type='button';button.textContent=saved.has(r.id)?'Убрать из сохранённых':'Сохранить ряд';button.setAttribute('aria-pressed',String(saved.has(r.id)));button.onclick=()=>{if(saved.has(r.id))saved.delete(r.id);else saved.add(r.id);persist();if(p().onlySelected)draw();else{button.textContent=saved.has(r.id)?'Убрать из сохранённых':'Сохранить ряд';button.setAttribute('aria-pressed',String(saved.has(r.id)));selectedStatus()}};
     if(r.count>0&&r.group!=='forecast'&&r.group!=='cbr'&&r.measurement_kind!=='Цель, не фактическое наблюдение')actions.append(link('Рассчитать показатель','index-builder.html?id='+encodeURIComponent(r.id)+(pinned?'&snapshot='+pinned:'')));
