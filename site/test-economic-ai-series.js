@@ -1,2 +1,11 @@
 const a=require("node:assert/strict");const s=require("./economic-ai-series.js");const r={"id":"wdi:demo","group":"wdi","mode":"auto","count":3,"territory":"Россия","file":"compare.json","title":"Выпуск","unit":"руб.","source":"https://example.org/"},vals=[{"period":"2022","value":100,"territory":"Россия","unit":"руб."},{"period":"2023","value":120,"territory":"Россия","unit":"руб."},{"period":"2024","value":150,"territory":"Россия","unit":"руб."}];
 a.equal(s.search([r],"выпуск").length,1);a.equal(s.search([r],"инфляция").length,0);a.equal(s.eligible({...r,group:"forecast"}),false);a.equal(s.eligible({...r,mode:"manual"}),false);a.equal(s.eligible({...r,file:"../bad.json"}),false);a.equal(s.summarize(r,vals,"2024-06").period,"2023");a.equal(s.summarize(r,vals,"2024-12").comparison.relativePercent,25);a.equal(s.summarize(r,vals,"2024-12").comparison.absolute,30);a.equal(s.summarize(r,[vals[0],vals[2]],"2024-12").comparison,null);a.equal(s.summarize(r,vals,"2021-12"),null);a.equal(s.summarize(r,[{...vals[1],value:0},vals[2]],"2024-12").comparison.relativePercent,null);a.equal(s.summarize({...r,unit:"%"},vals.map(x=>({...x,unit:"%"})),"2024-12").comparison.relativePercent,null);console.log("economic AI series: OK");
+a.equal(s.summarize(r,vals,"2024-12","2022").value,100);
+a.equal(s.summarize(r,vals,"2024-12","2023").comparison.absolute,20);
+a.equal(s.summarize(r,vals,"2024-12","2023-04"),null);
+a.equal(s.summarize(r,vals,"2024-06","2024"),null);
+a.equal(s.summarize(r,[...vals,vals[1]],"2024-12","2023"),null);
+a.throws(()=>s.summarize(r,vals,"2024-12","2024-13"));
+const monthly=[{...vals[0],period:"2022-04"},{...vals[1],period:"2023-04"},{...vals[2],period:"2024-04"}];
+a.equal(s.summarize(r,monthly,"2024-12","2023-04").comparison.absolute,20);
+console.log("Exact historical periods: OK");

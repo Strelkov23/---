@@ -3249,3 +3249,18 @@ console.log("16 agent coordination checks passed");}
  A.equal(C.publishedSeriesKnowledge(summary,r,"invalid"),null);
  console.log("Exact published observation knowledge checks passed");
 }
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const r={id:"wdi:demo",title:"Валовой внутренний продукт",unit:"руб.",territory:"Россия"};
+ A.deepEqual(C.publishedSeriesRequest("Покажи Валовой внутренний продукт за 2022 год?"),{name:r.title,period:"2022"});
+ A.deepEqual(C.publishedSeriesRequest("показатель: wdi:demo; период=2023-04"),{name:r.id,period:"2023-04"});
+ A.equal(C.publishedSeriesSelection([r],"Покажи Валовой внутренний продукт за 2022 год?",()=>true),r);
+ A.equal(C.publishedSeriesRequest("показатель: wdi:demo; период=2023-13"),null);
+ A.equal(C.publishedSeriesRequest("ВВП за 2022 и 2023 годы"),null);
+ const card=C.missingSeriesKnowledge(r,"2023-04","b".repeat(64));
+ A.ok(card.description.includes("2023-04"));
+ A.ok(card.limit.includes("не означает нулевое"));
+ A.equal(C.missingSeriesKnowledge(r,null,"b".repeat(64)),null);
+ console.log("Historical indicator query and missing-period evidence checks passed");
+}
