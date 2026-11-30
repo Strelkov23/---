@@ -3,11 +3,13 @@ Uses the same robust annual differences as the interactive catalogue.
 No network, forecasting, official release-date claims or AI inference.
 """
 import hashlib
+import html
 import json
 import math
 import re
 from collections import Counter
 from statistics import median
+from urllib.parse import urlencode
 
 MAX_BUILDS = 12
 GROUPS = {"wdi", "national", "industry"}
@@ -104,10 +106,27 @@ def history(batch, old):
         return [batch]
     return [batch] + [b for b in old.get("builds", []) if b.get("input_fingerprint") != batch["input_fingerprint"]][:MAX_BUILDS-1]
 
-def publish(out, previous, stamp):
+def publish(page, out, previous, stamp):
     batch = scan(out, stamp)
     old = read(previous, "automatic-signals.json") if (previous/"automatic-signals.json").is_file() else {}
     data = dict(schema=1, built=stamp, method=METHOD, groups=sorted(GROUPS), builds=history(batch,old),
         note="Автоматическая диагностика опубликованных рядов WDI, российской макростатистики и промышленности; не все данные сайта. История до 12 различных входных снимков. Сигнал не прогноз и не доказательство кризиса; отсутствие сигнала не доказывает благополучие.")
     (out/"automatic-signals.json").write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
+    esc = lambda v: html.escape(str(v), quote=True)
+    labels = {"unusual":"Необычное изменение","within":"Порог не достигнут","quality":"Проблема качества","missing":"Нет годового сравнения","insufficient":"Недостаточно истории","no_scale":"Не определён разброс"}
+    parts = ['<section class="mast"><h1>Автоматический мониторинг статистических сигналов</h1><p>Расчёт выполняется при сборке сайта на опубликованных наблюдениях. Охват: WDI, российская макростатистика и промышленность. Сигнал — диагностический повод для проверки, не прогноз кризиса. История содержит до 12 различных входных снимков.</p><p><a href="data-registry.html">Каталог и индивидуальная диагностика</a> · <a href="automatic-signals.json">Выгрузка JSON</a> · <a href="stat-revisions.html">Пересмотры статистики</a></p></section><section><h2>Состояние проверок</h2>']
+    for i,b in enumerate(data["builds"]):
+        parts.append('<details'+(' open' if i == 0 else '')+'><summary>'+esc(b["built"])+' · '+esc(b["scanned"])+' рядов · '+esc(len(b["warnings"]))+' сигналов</summary>')
+        parts.append('<p>'+esc(" · ".join(labels.get(k,k)+": "+str(v) for k,v in sorted(b["states"].items())))+'</p><p>Отпечаток входных наблюдений: <code>'+esc(b["input_fingerprint"])+'</code></p>')
+        if b["warnings"]:
+            parts.append('<div style="overflow-x:auto"><table><thead><tr><th>Показатель</th><th>Период</th><th>Годовая разность</th><th>Робастная оценка</th></tr></thead><tbody>')
+            for r in sorted(b["warnings"],key=lambda r:(-abs(r["score"]),r["id"])):
+                href="data-registry.html?"+urlencode({"id":r["id"]})
+                parts.append('<tr><td><a href="'+esc(href)+'">'+esc(r["title"])+'</a></td><td>'+esc(r["period"])+'</td><td>'+esc(format(r["change"],".7g"))+' '+esc(r["unit"])+'</td><td>'+esc(format(r["score"],".5g"))+'</td></tr>')
+            parts.append('</tbody></table></div>')
+        else:
+            parts.append('<p>В данном снимке порог не превышен ни одним из рассчитанных рядов. Это не означает отсутствие экономических рисков.</p>')
+        parts.append('</details>')
+    parts.append('<p>Порог: |робастная оценка| ≥ 3,5; 5–8 исторических годовых разностей. Для месячных рядов используется тот же календарный месяц. Пропуски не заменяются нулями. Сравнение снимков не устанавливает официальные даты пересмотров или причины изменений. Ссылки ведут к текущему каталогу; для исторических результатов используйте сохранённые в JSON отпечатки.</p></section>')
+    page("automatic-signals.html","".join(parts))
     return data
