@@ -4123,6 +4123,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    e.preventDefault();evidencePreview.replaceChildren();evidenceOutput.replaceChildren();
    add(evidencePreview,"p","Подготовлено к передаче: "+evidence.cards.length+" из "+evidence.total+" карточек расчёта. Это отдельный снимок; после изменения параметров подготовьте новый. Полные документы, заметки и история чата не передаются.");
    add(evidencePreview,"p","Отпечаток: "+evidence.fingerprint);
+   if(page==="research-projects.html")add(evidencePreview,"p","Запрос к ИИ: "+evidence.question);
    for(const c of evidence.cards){const item=add(evidencePreview,"article","");add(item,"strong","["+c.id+"] "+c.title);add(item,"p",c.description);add(item,"small",c.limit);}
    evidenceBox.hidden=false;evidenceBox.open=true;open();evidenceSend.focus();
   });
