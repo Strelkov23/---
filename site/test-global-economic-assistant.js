@@ -3217,3 +3217,16 @@ console.log("16 agent coordination checks passed");}
  }
  cloudArchiveKnowledgeChecks().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const row=(href,title,description="Инфляция: справочные данные")=>({href,title,description,limit:"Метаданные",id:"knowledge-1"});
+ const trusted=row("https://doi.org/10.1234/ABC","Инфляция в России");
+ const duplicate=row("https://dx.doi.org/10.1234/abc","Инфляция: дубликат");
+ const local=row("historical.html","Инфляция: история");
+ const rows=C.mergeResearchCards("инфляция",[[trusted,local],[duplicate,row("javascript:alert(1)","Инфляция")]]);
+ A.equal(rows.length,2);A.ok(rows.some(x=>x.href===trusted.href));A.ok(rows.some(x=>x.href===local.href));A.deepEqual(rows.map(x=>x.id),["knowledge-1","knowledge-2"]);
+ A.deepEqual(C.mergeResearchCards("инфляция",[[],null]),[]);
+ A.throws(()=>C.mergeResearchCards("",[]));
+ console.log("Unified research archive merge checks passed");
+}
