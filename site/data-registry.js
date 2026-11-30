@@ -75,7 +75,25 @@ const DataRegistry=(()=>{
   if(!Number.isFinite(score))return {...base,state:"no_scale",median:center,mad};
   return {...base,median:center,mad,score,state:Math.abs(score)>=3.5?"unusual":"within"};
  }
- return {normalize,filter,observations,periodCoverage,changeSignal};
+ // Audit a bounded, explicit selection using one verified snapshot.
+ async function signalBoard(selection,loadSource,built){
+  if(!Array.isArray(selection)||!selection.length||selection.length>20)throw Error("Выберите от 1 до 20 рядов");
+  if(selection.some(r=>!Number.isSafeInteger(r.count)||r.count<0)||selection.reduce((n,r)=>n+r.count,0)>50000)throw Error("Недопустимый объём: максимум 50 000 наблюдений");
+  const cache=new Map(),out=[];
+  for(const r of selection){
+   const base={id:r.id,title:r.title,unit:r.unit,frequency:r.frequency,source:r.source};
+   if(!periodCoverage(r,[],built)){out.push({...base,state:"unsupported"});continue;}
+   const path=["capital","capacity"].includes(r.group)?"capital-data.json":r.file;
+   try{
+    if(!cache.has(path))cache.set(path,Promise.resolve().then(()=>loadSource(path)));
+    const verified=await cache.get(path),obs=observations(r,verified.data),audit=periodCoverage(r,obs,built),signal=changeSignal(r,obs,built);
+    out.push({...base,...signal,first:audit.first,last:audit.last,coverage:audit.coverage,gaps:audit.missing.length,duplicates:audit.duplicates.length,invalid:audit.invalid,future:audit.future,lag:audit.lag,lag_unit:audit.unit,source_file:path,source_sha256:verified.sha256});
+   }catch(e){out.push({...base,state:"error",source_file:path,error:String(e?.message||e)});}
+  }
+  const rank={unusual:0,error:1,quality:2,missing:3,insufficient:4,no_scale:5,unsupported:6,within:7};
+  return out.sort((a,b)=>rank[a.state]-rank[b.state]||a.id.localeCompare(b.id));
+ }
+ return {normalize,filter,observations,periodCoverage,changeSignal,signalBoard};
 })();
 if(typeof module!=='undefined')module.exports=DataRegistry;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -144,6 +162,35 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    $('registry-status').textContent='Найдено: '+filtered.length+' из '+rows.length+' · сборка '+data.built;
    $('registry-page').textContent='Страница '+(index+1)+' из '+pages;$('registry-prev').disabled=index===0;$('registry-next').disabled=index>=pages-1;$('registry-export').disabled=!filtered.length;selectedStatus();
   }
+  // Explicit on-demand scan: no automatic cloud calls or hidden ranking of industries.
+  const board=document.createElement("section"),boardTitle=document.createElement("h2"),boardHelp=document.createElement("p"),boardRun=document.createElement("button"),boardExport=document.createElement("button"),boardStatus=document.createElement("p"),boardResults=document.createElement("div");
+  board.id="registry-signal-board";boardTitle.textContent="Сводка статистических сигналов";
+  boardHelp.textContent="Сохраните до 20 рядов и запустите проверку. Сопоставляются годовые изменения внутри каждого ряда, а не значения разных показателей. Сигнал не является прогнозом или доказательством кризиса.";
+  boardRun.type=boardExport.type="button";boardRun.textContent="Проверить сохранённые ряды";boardExport.textContent="Скачать сводку CSV";boardExport.disabled=true;
+  boardStatus.setAttribute("role","status");board.append(boardTitle,boardHelp,boardRun," ",boardExport,boardStatus,boardResults);list.before(board);
+  let boardRows=[];
+  const signalLabels={unusual:"Необычное изменение",error:"Ошибка проверки",quality:"Проблема качества",missing:"Нет годового сравнения",insufficient:"Недостаточно истории",no_scale:"Не определён разброс",unsupported:"Не поддерживается",within:"Порог не достигнут"};
+  boardRun.onclick=async()=>{
+   const selection=rows.filter(r=>saved.has(r.id));
+   boardRun.disabled=true;boardExport.disabled=true;boardRows=[];boardResults.replaceChildren();boardStatus.textContent="Проверка выбранных рядов…";
+   try{
+    boardRows=await DataRegistry.signalBoard(selection,path=>Provenance.get(manifest,path,root),data.built);
+    const counts={};for(const item of boardRows)counts[item.state]=(counts[item.state]||0)+1;
+    boardStatus.textContent="Снимок "+data.built+" · Проверенная подборка: "+boardRows.length+" · "+Object.entries(counts).map(([k,n])=>signalLabels[k]+": "+n).join(" · ")+". Изменение сохранённой подборки требует повторного запуска.";
+    for(const item of boardRows){
+     const article=document.createElement("article"),heading=document.createElement("h3");heading.textContent=item.title;article.append(heading,line("Состояние",signalLabels[item.state]),line("Период",item.period||item.last),line("Годовое изменение",Number.isFinite(item.change)?item.change.toLocaleString("ru-RU",{maximumSignificantDigits:7})+" "+item.unit:"—"),line("Робастная оценка",Number.isFinite(item.score)?item.score.toFixed(3):"—"),line("Исторических изменений",item.n),line("Заполненность",Number.isFinite(item.coverage)?(100*item.coverage).toFixed(1)+"%":"—"),line("Пропуски / дубли",Number.isInteger(item.gaps)?item.gaps+" / "+item.duplicates:"—"));
+     if(item.error)article.append(line("Причина",item.error));
+     const target=new URL(location.href);target.searchParams.set("id",item.id);article.append(link("Открыть паспорт ряда",target.href));boardResults.append(article);
+    }
+    boardExport.disabled=false;
+   }catch(e){boardStatus.textContent="Проверка не завершена: "+e.message;}
+   finally{boardRun.disabled=false;}
+  };
+  boardExport.onclick=()=>{
+   if(!boardRows.length)return;
+   const fields=["id","title","state","frequency","unit","period","comparison","change","n","median","mad","score","first","last","coverage","gaps","duplicates","invalid","future","lag","lag_unit","source","source_file","source_sha256","error"];
+   csv("statistical-signals.csv",[["Сборка",data.built],["Отпечаток",manifest.data_fingerprint],["SHA-256 каталога",verifiedRegistry.sha256],["Метод","Годовые разности, MAD, порог 3,5; диагностический сигнал, не прогноз"],fields,...boardRows.map(r=>fields.map(k=>r[k]??""))]);
+  };
   $('registry-values').onclick=async()=>{
    const selection=rows.filter(r=>saved.has(r.id)),status=$('registry-values-status');
    if(!selection.length||selection.length>20)return;
