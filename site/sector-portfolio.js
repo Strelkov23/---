@@ -82,6 +82,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   }
   options();form.oninput=invalidate;form.onsubmit=e=>{e.preventDefault();run()};year.onchange=()=>{options();invalidate()};
   exp.onclick=()=>{if(!latest)return;const url=URL.createObjectURL(new Blob([JSON.stringify(latest,null,2)],{type:'application/json'})),a=node('a','');a.href=url;a.download='sector-portfolio.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)};
+  SectorAIEvidence.attach('portfolio',exp,()=>latest,status);
   run();
  }catch(e){status.textContent='Оптимизация недоступна: '+e.message;exp.disabled=true}
 });

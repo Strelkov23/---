@@ -237,9 +237,23 @@ console.log('Sector momentum comparison tests passed');
  const packet=E.packet('integrated',base);
  assert.equal(packet.cards.length,3);assert.equal(packet.cards[1].id,'knowledge-2');assert.ok(packet.cards[2].description.includes('100'));
  assert.ok(packet.cards.every(c=>c.description.length<=800&&c.limit.length<=300));
- assert.equal(Object.keys(E.defs).length,3);
+ assert.equal(Object.keys(E.defs).length,10);
  assert.throws(()=>E.packet('integrated',{...base,source_sha256:'invalid'}));
  assert.throws(()=>E.packet('integrated',{...base,result:{A:{output:1}}}));
  assert.throws(()=>E.packet('unknown',base));
  console.log('Sector AI evidence contract tests passed');
+}
+
+{
+ const E=require('./sector-ai-evidence.js'),hash='b'.repeat(64);
+ for(const [kind,d] of Object.entries(E.defs)){
+  const [title,href,units,limit,metrics,keys=['A','B'],labels=['Вариант А','Вариант Б']]=d;
+  const result={};for(const [i,k] of keys.entries()){result[k]={};for(const [path] of metrics){const parts=path.split('.');let o=result[k];for(const part of parts.slice(0,-1))o=o[part]??={};o[parts.at(-1)]=i+1;}}
+  const base={schema:1,fingerprint:hash,source_sha256:hash,hashes:{'capital-data.json':hash,'sector-passports.json':hash},result};
+  const r=E.packet(kind,base);assert.equal(r.cards.length,3);assert.equal(r.cards[2].title,labels[1]);assert.ok(r.cards.every(c=>c.href===href));assert.ok(r.cards[1].description.includes(': 1'));
+ }
+ const p={schema:1,fingerprint:hash,hashes:{'capital-data.json':hash,'sector-passports.json':hash},result:{A:{output:100,unmetDemand:0},B:{output:90,unmetDemand:10}}};
+ assert.ok(E.packet('potential',p).cards[0].description.includes(hash));
+ assert.throws(()=>E.packet('potential',{...p,hashes:{'capital-data.json':hash}}));
+ console.log('Sector AI adapter schemas checked');
 }
