@@ -152,3 +152,19 @@ const noImports=d.capitalHorizon(m,{...horizonParams,budget:10000,fullImports:{.
 near(noImports.score,0);
 assert.throws(()=>d.capitalHorizon(m,{...horizonParams,fullImports:{...fullImports,reduction:[51,0]}},'terminal',lpSolver));
 console.log('Full intermediate import limits, compound efficiency, joint constraints and zero import verified');
+
+
+const evidence=require('./economic-model-evidence.js'),meta={fingerprint:'a'.repeat(64),sha256:'b'.repeat(64),importSha256:'c'.repeat(64)};
+const packet=evidence.packet('capital',combined,{...horizonParams,budget:10000,fullLabor,fullImports},meta);
+assert.equal(packet.cards.length,3);assert.equal(packet.fingerprint,meta.fingerprint);
+assert.ok(packet.cards.every((c,i)=>c.id==='knowledge-'+(i+1)&&c.description.includes(meta.sha256)&&c.description.includes(meta.importSha256)&&c.description.length<=800&&c.limit.length<=300));
+assert.throws(()=>evidence.packet('capital',combined,{...horizonParams,fullImports},{...meta,importSha256:null}));
+assert.throws(()=>evidence.packet('capital',{...combined,upper:combined.score+combined.tolerance+1},horizonParams,meta));
+const priceEvidence=evidence.packet('price',{basket:110,basketImport:4,basketResidual:6,rows:[{name:'A',weight:.5,change:10,contribution:5,direct:6,indirect:4}]},{},meta);
+assert.equal(priceEvidence.cards.length,2);
+assert.ok(priceEvidence.cards[1].description.includes('вклад 5'));
+const forecastEvidence=evidence.packet('forecast',{origin:2024,target:2025,horizon:1,point:2,low:1,high:3,training_n:15,folds:Array(5).fill({}),holdout:{mae:1,rmse:2,bias:0},baseline:{mae:2},skill_vs_last_pct:50},{},meta);
+assert.equal(forecastEvidence.cards.length,2);
+assert.throws(()=>evidence.packet('forecast',{folds:[]},{},meta));
+assert.throws(()=>evidence.packet('price',{basket:NaN,basketImport:1,basketResidual:2,rows:[{}]},{},meta));
+console.log('Model evidence: bounded cards, provenance and checked results verified');
