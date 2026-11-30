@@ -213,3 +213,19 @@ console.log('Sector momentum comparison tests passed');
  assert.throws(()=>T.assess(m,0,101,p));assert.throws(()=>T.assess(m,0,40,{...p,fx:-100}));
  console.log('Trade exposure tests passed');
 }
+
+{
+ const S=require('./sector-integrated.js');
+ const c={years:2,lag:1,retirement:0,demandGrowth:10,target:80,capitalCost:2,price:3,variableCost:1,discount:0,fixedCost:50,initialCash:0,dscrThreshold:1.2,publicLimit:20};
+ const p={privateBudget:20,grant:10,tax:20,loanShare:50,rate:10,term:2,laborGrowth:0,productivityGrowth:0,materialGrowth:0,materialIntensityGrowth:0};
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,a+' != '+b);
+ const a=S.assess(80,c,p);near(a.rows[0].output,100);near(a.rows[1].output,100);near(a.rows[0].loan,10);near(a.rows[1].service,6);near(a.endDebt,15);near(a.totals.tax,60);near(a.totals.grant,20);near(a.totals.publicPV,40);
+ near(a.totals.producerPV+a.totals.publicPV+a.totals.bankPV,a.totals.resourcePV);
+ near(a.producerAdjustedPV+a.bankAdjustedPV+a.totals.publicPV,a.totals.resourcePV);
+ const b=S.assess(80,c,{...p,productivityGrowth:20,materialGrowth:20});near(b.rows[1].output,112);
+ assert.ok(b.totals.output>a.totals.output);
+ const q=S.assess(80,c,{...p,tax:0});near(q.totals.output,a.totals.output);near(q.totals.resourcePV,a.totals.resourcePV);
+ const zero=S.assess(80,c,{...p,privateBudget:0,grant:0});near(zero.endDebt,0);assert.equal(zero.totals.minDSCR,null);
+ assert.throws(()=>S.assess(80,c,{...p,grant:21}));assert.throws(()=>S.assess(80,c,{...p,loanShare:101}));
+ console.log('Integrated sector policy tests passed');
+}
