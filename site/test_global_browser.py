@@ -562,6 +562,22 @@ with sync_playwright() as p:
                 gap_rows=list(csv.reader(f,delimiter=";"))
             assert len(gap_rows)>1 and len({len(r) for r in gap_rows})==1
         page.goto("http://localhost:8765/prices.html",wait_until="load")
+        page.wait_for_function("document.querySelector('#pt-export') && !document.querySelector('#pt-export').disabled",timeout=45000)
+        page.locator("#pt-importShock-0").fill("20")
+        page.locator("#pt-passThrough-0").fill("50")
+        assert page.locator("#pt-export").is_disabled()
+        page.locator("#pt-run").click()
+        assert "Индекс корзины" in page.locator("#pt-status").inner_text()
+        assert page.locator("#pt-results tbody tr").count()==19
+        with page.expect_download() as price_transmission:
+            page.locator("#pt-export").click()
+        assert price_transmission.value.suggested_filename=="sector-price-transmission.csv"
+        assert "SHA-256" in price_transmission.value.path().read_text(encoding="utf-8-sig")
+        page.locator("#pt-passThrough-0").fill("101")
+        page.locator("#pt-run").click()
+        assert "Расчёт недоступен" in page.locator("#pt-status").inner_text()
+        assert page.locator("#pt-export").is_disabled()
+
         page.wait_for_function("document.querySelector('#price-status').textContent.includes('Баланс 2021 проверен')")
         assert page.locator("#price-results tbody tr").count()==19
         page.locator("#price-import").fill("0")
