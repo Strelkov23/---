@@ -119,3 +119,19 @@ if(fs.existsSync(balancePath)){
  assert.ok(opt.score>=Math.max(...opt.comparison.map(a=>a.score))-opt.tolerance);
 }
 console.log('Full capital horizon: primal-dual verification, reference strategies and capital recurrence passed');
+
+
+const fullLabor={cap:100,intensity:[1,1],productivity:[0,0]};
+const laborPlan=d.capitalHorizon(m,{...horizonParams,budget:10000,fullLabor},'cumulative',lpSolver);
+near(laborPlan.rows[0].laborNeed,220);
+near(laborPlan.rows[0].laborUsed,100);
+near(laborPlan.rows[0].alpha,100/220);
+assert.ok(laborPlan.rows.every(r=>r.laborBinding&&r.laborUsed<=100+1e-8));
+const improved=d.capitalHorizon(m,{...horizonParams,budget:10000,fullLabor:{...fullLabor,productivity:[10,0]}},'cumulative',lpSolver);
+assert.ok(improved.score>laborPlan.score);
+near(improved.rows[0].laborNeed,120/1.1+100);
+const zeroLabor=d.capitalHorizon(m,{...horizonParams,fullLabor:{...fullLabor,cap:0}},'terminal',lpSolver);
+near(zeroLabor.score,0);
+assert.throws(()=>d.capitalHorizon(m,{...horizonParams,fullLabor:{...fullLabor,intensity:[0,0]}},'terminal',lpSolver));
+assert.throws(()=>d.capitalHorizon(m,{...horizonParams,fullLabor:{...fullLabor,productivity:[-100,0]}},'terminal',lpSolver));
+console.log('Full labor and capital: total-output labor budget, sector productivity and zero labor verified');
