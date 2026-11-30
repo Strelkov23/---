@@ -86,3 +86,16 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  await assert.rejects(R.signalBoard([{...a,count:-1}],load,"2026-11-30"));
  console.log("Signal dashboard: snapshot provenance, cache, quality states, partial failure and bounded selection passed");
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+
+{
+ const r=(id,period,score,state="unusual",frequency="годовая")=>({id,period,score,state,frequency});
+ const a=r("a","2025",4),b=r("b","2025",-5),c=r("c","2025",1,"within"),d=r("d","2024",6),m=r("m","2025-12",4,"unusual","месячная");
+ const result=R.signalClusters([a,b,c,d,m,a,r("bad","2025",null,"quality"),r("wrong","2025",5,"unusual","месячная"),r("missing",null,5)]);
+ assert.equal(result.excluded,3);assert.equal(result.groups.length,3);
+ const annual=result.groups.find(g=>g.period==="2025");
+ assert.deepEqual(annual,{frequency:"годовая",period:"2025",eligible:3,unusual:2,above:1,below:1,within:1,ids:["a","b"]});
+ assert.equal(result.groups.find(g=>g.period==="2025-12").eligible,1);
+ assert.deepEqual(R.signalClusters([]),{excluded:0,groups:[]});
+ console.log("Concurrent signals: reference period isolation, deduplication and exclusions passed");
+}
