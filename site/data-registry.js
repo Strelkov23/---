@@ -100,7 +100,7 @@ const DataRegistry=(()=>{
    if(seen.has(item.id))continue;
    seen.add(item.id);
    const monthly=item.frequency==="месячная",annual=item.frequency==="годовая";
-   if((!monthly&&!annual)||typeof item.period!=="string"||!(monthly?/^\\d{4}-(0[1-9]|1[0-2])$/:/^\\d{4}$/).test(item.period)||!["unusual","within"].includes(item.state)||!Number.isFinite(item.score)){
+   if((!monthly&&!annual)||typeof item.period!=="string"||!(monthly?/^[0-9]{4}-(0[1-9]|1[0-2])$/:/^[0-9]{4}$/).test(item.period)||!["unusual","within"].includes(item.state)||!Number.isFinite(item.score)){
     excluded++;continue;
    }
    const key=item.frequency+"|"+item.period;
