@@ -50,3 +50,15 @@ console.log('Research projects: validation, DOI deduplication and non-destructiv
  assert.match(S.report(d),/Статистические наблюдения/);
  console.log('Research synthesis: separated evidence, strict snapshots and independent descriptive arithmetic passed');
 }
+
+{
+ const L=require('./literature-evidence.js'),a={id:'q1',source:x,locator:'с. 5',quote:'Рост инвестиций ограничен стоимостью кредита.'},b={id:'q2',source:y,locator:'с. 8',quote:'Занятость и производительность.'};
+ assert.equal(L.search([a,b],'инвестиции кредит').length,1);assert.equal(L.search([a,b],'инвестиции')[0].entry.id,'q1');
+ assert.equal(L.cards([a])[0].href,'https://doi.org/10.1234/abc');assert.ok(L.cards([a])[0].description.includes(a.quote));
+ assert.throws(()=>L.cards([]));assert.throws(()=>P.excerpt({...a,quote:'x'.repeat(601)}));assert.throws(()=>P.excerpts([a,a]));
+ const state={schema:1,projects:[{...base.projects[0],excerpts:[a,b]}]};assert.equal(P.parse(P.encode(state)).projects[0].excerpts.length,2);
+ assert.equal(P.addToProject(state,'a',[x]).projects[0].excerpts.length,2);
+ assert.deepEqual(L.audit('вывод [knowledge-1] [knowledge-9]',L.cards([a])).unknown,['knowledge-9']);
+ assert.equal(L.audit('без ссылок',L.cards([a])).missing,true);
+ console.log('Literature excerpts: local search, provenance, limits and citation IDs checked');
+}

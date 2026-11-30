@@ -53,9 +53,15 @@ const ResearchProjects=(()=>{
   const next=validate(state),p=next.projects.find(x=>x.id===id);if(!p)throw Error('Проект не найден');
   p.experiments=experiments([...(p.experiments||[]),raw]);return next;
  }
+ const EXCERPT_LIMIT=100;
+ function excerpt(raw){
+  if(!raw||typeof raw.id!=='string'||!/^[a-zA-Z0-9-]{1,80}$/.test(raw.id)||typeof raw.locator!=='string'||!raw.locator.trim()||raw.locator.length>100||typeof raw.quote!=='string'||!raw.quote.trim()||raw.quote.length>600)throw Error('Нужны фрагмент до 600 символов и страница или раздел.');
+  return {id:raw.id,source:item(raw.source),locator:raw.locator.trim(),quote:raw.quote.trim()};
+ }
+ function excerpts(rows){if(!Array.isArray(rows)||rows.length>EXCERPT_LIMIT)throw Error('Лимит фрагментов: '+EXCERPT_LIMIT);const a=rows.map(excerpt);if(new Set(a.map(x=>x.id)).size!==a.length)throw Error('Повтор идентификатора фрагмента');return a;}
  function validProject(raw){
   if(!raw||typeof raw.id!=='string'||!/^[a-zA-Z0-9-]{1,80}$/.test(raw.id)||typeof raw.title!=='string'||!raw.title.trim()||raw.title.length>160||typeof raw.note!=='string'||raw.note.length>20000||!Array.isArray(raw.items)||raw.items.length>ITEM_LIMIT)throw Error('Некорректный проект');
-  const e=experiments(raw.experiments===undefined?[]:raw.experiments);return {id:raw.id,title:raw.title.trim(),note:raw.note,items:merge([],raw.items),...(e.length?{experiments:e}:{})}
+  const e=experiments(raw.experiments===undefined?[]:raw.experiments),q=excerpts(raw.excerpts===undefined?[]:raw.excerpts);return {id:raw.id,title:raw.title.trim(),note:raw.note,items:merge([],raw.items),...(e.length?{experiments:e}:{}),...(q.length?{excerpts:q}:{})}
  }
  function validate(raw){
   if(!raw||raw.schema!==1||!Array.isArray(raw.projects)||raw.projects.length>LIMIT)throw Error('Некорректная схема проектов');
@@ -94,7 +100,7 @@ const ResearchProjects=(()=>{
    return ['TY  - '+(article?'JOUR':'GEN'),'TI  - '+clean(x.title),...clean(x.authors).split(/,\s*/).filter(Boolean).map(v=>'AU  - '+v),...Object.entries({[article?'JO':'T2']:x.source,PY:/^\d{4}/.test(x.date)?x.date.slice(0,4):'',VL:x.volume,IS:x.issue,SP:pages[0],EP:pages.length===2?pages[1]:'',SN:x.issn,DO:x.doi,UR:x.url}).filter(([,v])=>v).map(([k,v])=>k+'  - '+clean(v)),'ER  - '].join('\r\n')
   }).join('\r\n\r\n')
  }
- return {KEY,BASKET,LIMIT,ITEM_LIMIT,MAX_BYTES,item,merge,validate,parse,encode,importCopy,reference,addToProject,bibtex,ris,experiment,addExperiment,EXP_LIMIT,EXP_BYTES}
+ return {KEY,BASKET,LIMIT,ITEM_LIMIT,MAX_BYTES,item,merge,validate,parse,encode,importCopy,reference,addToProject,bibtex,ris,experiment,addExperiment,EXP_LIMIT,EXP_BYTES,excerpt,excerpts,EXCERPT_LIMIT}
 })();
 if(typeof module!=='undefined')module.exports=ResearchProjects;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{
@@ -116,6 +122,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
   $('rp-count').textContent=p?'Источников: '+p.items.length:'Выберите или создайте проект.';
   if(typeof ResearchExperiments!=='undefined')ResearchExperiments.draw(p,{locked,add:entry=>change(()=>{if(get()?.id!==p.id)throw Error('Проект изменился');update({...draft(),experiments:[...(get().experiments||[]),entry]});draw();status('Эксперимент сохранён')}),update:next=>change(()=>{update({...draft(),experiments:next});draw();status('Эксперименты сохранены')})});
   if(typeof ResearchSynthesisReport!=='undefined')ResearchSynthesisReport.draw(p);
+  if(typeof LiteratureEvidence!=='undefined')LiteratureEvidence.draw(p,{locked,save:next=>change(()=>{if(get()?.id!==p.id)throw Error('Проект изменился');update({...draft(),excerpts:next});draw();status('Фрагменты сохранены')})});
   const host=$('rp-items');host.replaceChildren();if(!p?.items.length)return;
   const table=node('table',''),tr=table.createTHead().insertRow();for(const k of ['Источник','Авторы / дата','Библиографические сведения','Действие'])tr.append(node('th',k));
   const body=table.createTBody();p.items.forEach(x=>{
