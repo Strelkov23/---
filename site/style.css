@@ -634,3 +634,11 @@ main :where(.table-scroll,.atlas-table){max-width:100%;min-width:0;overflow-x:au
 .rp-guide{margin:.65rem 0;max-width:100%;overflow-wrap:anywhere}
 .rp-guide summary{cursor:pointer;font-weight:600}
 @media(max-width:480px){.rp-quick-nav{grid-template-columns:repeat(2,minmax(0,1fr))}.rp-quick-nav a{font-size:.85rem;padding:.6rem .5rem}.rp-panel .controls{display:grid;grid-template-columns:minmax(0,1fr)}}
+
+
+/* Technology appraisal: long product names must not set the page width. */
+#tech-appraisal{min-width:0;max-width:100%}
+#tech-appraisal>label{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;max-width:100%}
+#tech-appraisal-group{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+#tech-appraisal-form,#tech-appraisal-result,#domestic-substitution .table-scroll{min-width:0;max-width:100%;overflow-x:auto}
+#domestic-substitution .table-scroll select{max-width:28rem}

@@ -168,7 +168,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  make('h2','Замещение импортных ресурсов отечественными поставками');
  make('p','Для каждой группы-покупателя выберите отечественного поставщика и долю заменяемых прямых импортных затрат. Коэффициент стоимости определяет, сколько рублей отечественных промежуточных затрат приходится на рубль снятого импорта в оценке 2021 года. Решается новая межотраслевая система при одинаковом конечном спросе. Это условная схема, не проверка взаимозаменяемости конкретных товаров.');
  const controls=make('div','');controls.className='project-controls';
- const field=(parent,label,id,v,min,max)=>{const l=make('label',label,parent),e=make('input','',l);e.id=id;e.type='number';e.value=String(v);e.min=String(min);e.max=String(max);e.step='any';return e;};
+ const field=(parent,label,id,v,min,max)=>{const l=make('label',label,parent),e=make('input','',l);e.id=id;e.setAttribute('aria-label',label);e.type='number';e.value=String(v);e.min=String(min);e.max=String(max);e.step='any';return e;};
  const growth=field(controls,'Прирост конечного спроса, %','sub-growth',0,0,20),spare=field(controls,'Резерв выпуска относительно базы, %','sub-spare',10,0,100),cap=field(controls,'Лимит промежуточного импорта, млрд ₽','sub-cap',100000,0,1e7);
  const inputs=make('div','');inputs.className='table-scroll';
  const status=make('p','Проверка данных…');status.id='sub-status';status.setAttribute('role','status');
