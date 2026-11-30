@@ -3349,3 +3349,14 @@ console.log("16 agent coordination checks passed");}
  A.equal(C.chatConsent({getItem(){throw Error("unavailable")}},a,"general"),false);
  console.log("Endpoint-scoped chat permissions and independent archive consent checks passed");
 }
+
+{
+ const rows=[{id:"knowledge-1",title:"Выпуск",description:"100 млн руб.",limit:"Сценарий",href:"scenario.html"},{id:"knowledge-2",title:"Другой показатель",description:"200 млн руб.",limit:"Сценарий",href:"scenario.html"}];
+ A.equal(core.modelEvidenceAudit("Выпуск 100 млн руб. [knowledge-1]",rows).passed,true);
+ A.equal(core.modelEvidenceAudit("Выпуск 200 млн руб. [knowledge-1]",rows).passed,false);
+ A.equal(core.modelEvidenceAudit("Выпуск 100 млн долл. [knowledge-1]",rows).passed,false);
+ A.equal(core.modelEvidenceAudit("Выпуск 999 млн руб. [knowledge-1]",rows).passed,false);
+ A.equal(core.modelEvidenceAudit("Выпуск растёт",rows).passed,false);
+ A.equal(core.modelEvidenceAudit("Выпуск 100 млн руб. [knowledge-9]",rows).passed,false);
+ console.log("Model evidence numeric, unit and citation checks passed");
+}
