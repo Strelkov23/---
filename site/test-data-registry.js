@@ -99,3 +99,19 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  assert.deepEqual(R.signalClusters([]),{excluded:0,groups:[]});
  console.log("Concurrent signals: reference period isolation, deduplication and exclusions passed");
 }
+
+
+{
+ const row=(id,state="unusual")=>({id,state,period:"2025",frequency:"годовая",score:state==="unusual"?4:1});
+ const items=[row("wdi:A"),row("industry:A","within"),row("national:A"),row("industry:B","quality")];
+ const link=(id,provider)=>({id,provider});
+ const profiles=[{id:"one",title:"One",rows:[link("A","Всемирный банк, WDI"),link("A","Росстат"),link("A","Росстат"),link("B","Росстат"),link("A","Банк России")]},{id:"two",title:"Two",rows:[link("A","Росстат")]},{id:"none",title:"None",rows:[link("A","Банк России")]}];
+ const r=R.sectorSignals(items,profiles);
+ assert.deepEqual(r.unmapped,["national:A"]);
+ assert.equal(r.profiles.length,2);
+ assert.equal(r.profiles[0].selected,3);assert.equal(r.profiles[0].excluded,1);
+ assert.equal(r.profiles[0].groups[0].eligible,2);assert.equal(r.profiles[0].groups[0].unusual,1);
+ assert.equal(r.profiles[1].selected,1);
+ assert.throws(()=>R.sectorSignals(items,null));
+ console.log("Sector warnings: exact provider IDs, overlapping profiles, deduplication and unmapped rows passed");
+}
