@@ -628,7 +628,7 @@ main :where(.table-scroll,.atlas-table){max-width:100%;min-width:0;overflow-x:au
 .rp-panel :is(label,button,select,input,textarea){min-width:0;max-width:100%}
 .rp-panel button{white-space:normal;overflow-wrap:anywhere}
 .rp-panel label{grid-template-columns:minmax(0,1fr)}
-.rp-panel :is(input,textarea,select){width:100%;box-sizing:border-box}
+.rp-panel :is(input:not([type=checkbox]):not([type=radio]),textarea,select){width:100%;box-sizing:border-box}
 .rp-panel .actions{flex-wrap:wrap}
 .rp-panel :is(#rp-lit-list,#rp-lit-results,#rp-exp-list,#rp-syn-preview){min-width:0;max-width:100%;overflow-wrap:anywhere}
 .rp-guide{margin:.65rem 0;max-width:100%;overflow-wrap:anywhere}
