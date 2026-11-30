@@ -77,7 +77,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==4
+    assert scenario["schema"]==5
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -106,6 +106,17 @@ with sync_playwright() as p:
     assert math.isclose(sum(r["balanced"] for r in target_region["regions"]),target_region["achieved"],rel_tol=1e-8,abs_tol=1e-5)
     assert all(0<=r["balanced"]<=r["base"]*.1+1e-5 for r in target_region["regions"])
     assert math.isclose(target_region["target"],target_region["achieved"]+target_region["shortfall"],rel_tol=1e-8,abs_tol=1e-5)
+    fiscal=scenario["fiscal"]
+    assert fiscal["state"]=="calculated"
+    assert fiscal["source"]["sha256"]==manifest["files"]["federal-budget.json"]["sha256"]
+    assert fiscal["programmes"]["state"]=="calculated"
+    assert fiscal["programmes"]["source"]["sha256"]==manifest["files"]["programme-budget.json"]["sha256"]
+    for variant in fiscal["variants"]:
+        assert len(variant["rows"])==5
+        for row in variant["rows"]:
+            assert math.isclose(row["revenue"]-row["expenditure"],row["balance"],rel_tol=1e-8,abs_tol=1e-6)
+        assert math.isclose(sum(row["deficit"] for row in variant["rows"]),variant["cumulativeDeficit"],rel_tol=1e-8,abs_tol=1e-6)
+    assert all(0<=row["share"]<=1 for row in fiscal["programmes"]["programmes"])
     finite_result(scenario)
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
     assert page.locator("#dev-plan-download").is_disabled()
