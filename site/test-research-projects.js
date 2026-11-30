@@ -50,3 +50,30 @@ console.log('Research projects: validation, DOI deduplication and non-destructiv
  assert.match(S.report(d),/Статистические наблюдения/);
  console.log('Research synthesis: separated evidence, strict snapshots and independent descriptive arithmetic passed');
 }
+
+{
+ const L=require('./literature-evidence.js'),a={id:'q1',source:x,locator:'с. 5',quote:'Рост инвестиций ограничен стоимостью кредита.'},b={id:'q2',source:y,locator:'с. 8',quote:'Занятость и производительность.'};
+ assert.equal(L.search([a,b],'инвестиции кредит').length,1);assert.equal(L.search([a,b],'инвестиции')[0].entry.id,'q1');
+ assert.equal(L.cards([a])[0].href,'https://doi.org/10.1234/abc');assert.ok(L.cards([a])[0].description.includes(a.quote));
+ assert.throws(()=>L.cards([]));assert.throws(()=>P.excerpt({...a,quote:'x'.repeat(601)}));assert.throws(()=>P.excerpts([a,a]));
+ const state={schema:1,projects:[{...base.projects[0],excerpts:[a,b]}]};assert.equal(P.parse(P.encode(state)).projects[0].excerpts.length,2);
+ assert.equal(P.addToProject(state,'a',[x]).projects[0].excerpts.length,2);
+ assert.deepEqual(L.audit('вывод [knowledge-1] [knowledge-9]',L.cards([a])).unknown,['knowledge-9']);
+ assert.equal(L.audit('без ссылок',L.cards([a])).missing,true);
+ console.log('Literature excerpts: local search, provenance, limits and citation IDs checked');
+}
+
+{
+ const R=require('./experiment-replay.js'),I=require('./sector-integrated.js'),h='c'.repeat(64),obs={code:'test',year:2024,utilization_pct:80};
+ const common={years:2,lag:1,retirement:0,demandGrowth:10,target:80,capitalCost:2,price:3,variableCost:1,discount:0,fixedCost:50,initialCash:0,dscrThreshold:1.2,publicLimit:20};
+ const p={privateBudget:20,grant:10,tax:20,loanShare:50,rate:10,term:2,laborGrowth:0,productivityGrowth:0,materialGrowth:0,materialIntensityGrowth:0},assumptions=[p,{...p,tax:10}];
+ const manifest={data_fingerprint:h,files:{'capital-data.json':{sha256:h}}},entry={sha256:h,data:{capacity:[obs]}};
+ const exp={kind:'integrated',data:{schema:1,base_output:100,fingerprint:h,source_sha256:h,observation:obs,common,assumptions,result:I.compare(80,common,...assumptions)}};
+ assert.equal(R.verify(exp,manifest,entry).state,'reproduced');
+ const damaged=JSON.parse(JSON.stringify(exp));damaged.data.result.A.rows[0].producer+=5;
+ const check=R.verify(damaged,manifest,entry);assert.equal(check.state,'mismatch');assert.ok(check.differences.includes('result.A.rows.0.producer'));assert.ok(check.ledger.length);
+ assert.equal(R.verify({...exp,data:{...exp.data,fingerprint:'d'.repeat(64)}},manifest,entry).state,'snapshot_mismatch');
+ assert.equal(R.verify({...exp,data:{...exp.data,observation:{...obs,utilization_pct:81}}},manifest,entry).state,'observation_mismatch');
+ assert.equal(R.verify({...exp,kind:'credit'},manifest,entry).state,'unsupported');
+ console.log('Experiment replay and independent ledger checks passed');
+}

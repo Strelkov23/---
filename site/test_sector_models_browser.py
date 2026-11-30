@@ -124,9 +124,20 @@ with sync_playwright() as p:
     page.reload(wait_until="load")
     page.locator("#rp-select").select_option(project)
     assert page.locator("#rp-exp-a option").count()==2
+    page.get_by_role("button",name="Перепроверить расчёт: Опыт 1",exact=True).click()
+    page.wait_for_function("document.querySelector('#rp-exp-list').textContent.includes('Результат воспроизведён')",timeout=30000)
     with page.expect_download() as backup:
         page.locator("#rp-export").click()
     assert len(json.loads(Path(backup.value.path()).read_text())["projects"][0]["experiments"])==2
+    broken=json.loads(json.dumps(first))
+    broken["result"]["A"]["rows"][0]["producer"]+=5
+    page.locator("#rp-exp-kind").select_option("integrated")
+    page.locator("#rp-exp-title").fill("Изменённый протокол")
+    page.locator("#rp-exp-file").set_input_files({"name":"changed.json","mimeType":"application/json","buffer":json.dumps(broken).encode()})
+    page.wait_for_function("document.querySelectorAll('#rp-exp-a option').length===3")
+    page.get_by_role("button",name="Перепроверить расчёт: Изменённый протокол",exact=True).click()
+    page.wait_for_function("document.querySelector('#rp-exp-list').textContent.includes('Результат не воспроизведён')",timeout=30000)
+    assert "result.A.rows.0.producer" in page.locator("#rp-exp-list").inner_text()
     # Add an actual archive bibliography entry and produce a statistical report.
     page.goto("http://localhost:8765/papers.html",wait_until="load")
     page.wait_for_function("document.querySelectorAll('#paper-project option').length>1",timeout=30000)
@@ -159,6 +170,24 @@ with sync_playwright() as p:
     # Do not send the materials to the external provider.
     page.locator("#rp-syn-question").evaluate("(el)=>{el.value='Новый вопрос';el.dispatchEvent(new Event('input',{bubbles:true}))}")
     assert page.locator("#rp-syn-ai").is_disabled()
+    # User-supplied test passage is synthetic, not a quotation attributed to the actual article.
+    page.locator("#rp-lit-location").evaluate("(el)=>{el.closest('details').open=true}")
+    page.locator("#rp-lit-location").fill("Тестовый фрагмент, не цитата")
+    page.locator("#rp-lit-quote").fill("Инвестиции и кредитование: синтетический текст для проверки поиска.")
+    page.locator("#rp-lit-add").click()
+    assert page.locator("#rp-lit-list details").count()==1
+    page.locator("#rp-lit-query").fill("инвестиции")
+    page.locator("#rp-lit-search").click()
+    assert page.locator("#rp-lit-results article").count()==1
+    with page.expect_download() as excerpts:
+        page.locator("#rp-lit-export").click()
+    assert "синтетический текст" in Path(excerpts.value.path()).read_text()
+    page.locator("#rp-lit-ai").click()
+    page.wait_for_function("document.querySelector('#gea-model-preview').textContent.includes('SHA-256 подборки фрагментов')")
+    assert "синтетический текст" in page.locator("#gea-model-preview").inner_text()
+    page.reload(wait_until="load")
+    page.locator("#rp-select").select_option(project)
+    assert page.locator("#rp-lit-list details").count()==1
     assert not errors,errors
 
     for route,section,button,source in (
