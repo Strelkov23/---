@@ -115,3 +115,18 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  assert.throws(()=>R.sectorSignals(items,null));
  console.log("Sector warnings: exact provider IDs, overlapping profiles, deduplication and unmapped rows passed");
 }
+
+
+{
+ const meta={built:"2026-11-30",fingerprint:"a".repeat(64),registry_sha256:"b".repeat(64),source_revision:"revision",sector_sha256:"c".repeat(64)};
+ const items=[{id:"wdi:A",title:"A",state:"unusual",period:"2025",frequency:"годовая",score:4,change:0,source_sha256:"d".repeat(64),private_field:"must not export"},{id:"wdi:B",title:"B",state:"missing",period:"2025",frequency:"годовая"}];
+ const report=R.signalReport(items,meta,{profiles:[],unmapped:["wdi:A","wdi:B"]});
+ assert.equal(report.schema,"economic-signal-evidence-v1");assert.equal(report.snapshot.fingerprint,meta.fingerprint);
+ assert.equal(report.coverage.selected,2);assert.equal(report.coverage.states.unusual,1);
+ assert.equal(report.signals[0].change,0);assert.equal(report.signals[1].change,null);assert.equal(report.signals[0].source_sha256,"d".repeat(64));
+ assert.equal(report.signals[0].private_field,undefined);assert.equal(report.cooccurrence.excluded,1);
+ assert.equal(report.sector_analysis.unmapped.length,2);assert.ok(report.limitations.some(s=>s.includes("не является прогнозом")));
+ assert.equal(R.signalReport(items,meta).sector_analysis,null);
+ assert.throws(()=>R.signalReport(items,{...meta,fingerprint:"invalid"}));assert.throws(()=>R.signalReport([],meta));
+ console.log("Evidence report: explicit fields, null handling, provenance and research limitations passed");
+}
