@@ -3330,3 +3330,22 @@ console.log("16 agent coordination checks passed");}
  A.ok(result.rows.every(x=>!x.href||x.href.includes("#resource-plan")));
  console.log("Cloud context retains key optimisation results and local reproducibility links");
 }
+
+{
+ const C=core,m=new Map(),storage={getItem:k=>m.get(k)||null,setItem:(k,v)=>m.set(k,v),removeItem:k=>m.delete(k)};
+ const a="https://ai.example.org/v1/chat",b="https://other.example.org/v1/chat";
+ A.equal(C.chatConsent(storage,a,"general"),false);
+ A.equal(C.chatConsent(storage,a,"general",true),true);
+ A.equal(C.chatConsent(storage,a,"general"),true);
+ A.equal(C.chatConsent(storage,a,"archive"),false);
+ A.equal(C.chatConsent(storage,b,"general"),false);
+ A.equal(C.chatConsent(storage,a,"archive",true),true);
+ A.equal(C.chatConsent(storage,a,"general",false),false);
+ A.equal(C.chatConsent(storage,a,"archive"),true);
+ A.equal(C.chatConsent(storage,a,"archive",false),false);
+ A.equal(m.size,0);
+ A.throws(()=>C.chatConsent(storage,"http://ai.example.org/v1/chat","general"));
+ A.throws(()=>C.chatConsent(storage,a,"history"));
+ A.equal(C.chatConsent({getItem(){throw Error("unavailable")}},a,"general"),false);
+ console.log("Endpoint-scoped chat permissions and independent archive consent checks passed");
+}

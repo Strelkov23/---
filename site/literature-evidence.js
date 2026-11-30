@@ -2,7 +2,7 @@
 const LiteratureEvidence=(()=>{
  const P=typeof module!=='undefined'?require('./research-projects.js'):ResearchProjects;
  const stop=new Set('как что где когда почему или для это над под при про какие какой какие чем чтобы из на по в и с к а о от не'.split(' '));
- function tokens(s){return [...new Set((String(s).toLowerCase().replaceAll('ё','е').match(/[\p{L}\p{N}]+/gu)||[]).filter(t=>t.length>=3&&!stop.has(t)).map(t=>t.length>5?t.replace(/(иями|ями|ами|ого|ому|ыми|ими|иях|ах|ам|ом|ов|ем|ий|ый|ой|ая|ые|ие|а|ы|и|е|у|ю)$/u,''):t))]}
+ function tokens(s){return [...new Set((String(s).toLowerCase().replaceAll('ё','е').match(/[\p{L}\p{N}]+/gu)||[]).filter(t=>t.length>=3&&!stop.has(t)).map(t=>t.length>5?t.replace(/(иями|ями|ами|ого|ому|ыми|ими|иях|ах|ам|ом|ов|ем|ий|ии|ия|ию|ие|ый|ой|ая|ые|а|ы|и|е|у|ю)$/u,''):t))]}
  function search(raw,question){
   const q=tokens(question).slice(0,30);if(!q.length)throw Error('Введите содержательный поисковый запрос.');
   return P.excerpts(raw).map(x=>{
