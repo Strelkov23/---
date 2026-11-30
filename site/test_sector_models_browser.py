@@ -278,5 +278,22 @@ with sync_playwright() as p:
         assert mobile.locator("#tech-appraisal-group").evaluate("(el)=>el.getBoundingClientRect().right <= innerWidth+3"),width
         # The table stays independently scrollable; the page must not clip its controls.
         assert mobile.locator("#domestic-substitution .table-scroll").first.evaluate("(el)=>getComputedStyle(el).overflowX==='auto'")
+    # Measure deterministic request savings on a real published snapshot.
+    mobile.goto("http://localhost:8765/research-projects.html",wait_until="load")
+    cache_result=mobile.evaluate("""async()=>{
+      const manifest=await Provenance.validateManifest(await load('data-manifest.json'));
+      const reader=Provenance.createReader();
+      const original=window.fetch;let count=0;
+      window.fetch=(...args)=>{if(String(args[0]).endsWith('capital-data.json'))count++;return original(...args)};
+      try{
+       const a=await reader.get(manifest,'capital-data.json',root),b=await reader.get(manifest,'capital-data.json',root);
+       const cached=count;
+       const same=JSON.stringify(a.data)===JSON.stringify(b.data)&&a.data!==b.data;
+       reader.clear();
+       await reader.get(manifest,'capital-data.json',root);
+       return {cached,afterClear:count,same};
+      }finally{window.fetch=original}
+    }""")
+    assert cache_result=={"cached":1,"afterClear":2,"same":True},cache_result
     browser.close()
 print("Sector model browser acceptance: 12 reproducible exports and AI evidence packets, input invalidation, mobile navigation")
