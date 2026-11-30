@@ -15,6 +15,8 @@ def synthesize(diag,planning,agents,audit,forecast,catalog,hashes):
     registry=unique(catalog,"id")
     checks={(r["domain"],r["id"]):r["state"] for r in audit["rows"]}
     if len(checks)!=len(audit["rows"]) or set(tasks)!=set(diagnostics):raise ValueError("Incompatible evidence registry")
+    if any(not t['models'] or len(set(t['models']))!=len(t['models']) for t in tasks.values()):raise ValueError('Missing or duplicate model route')
+    domain_registry=unique(audit['domains'],'domain')
     signals=agents["statistical_dossiers"]["rows"]
     topics=agents["literature_dossiers"]["rows"]
     reviews=forecast.get("forecast_agent",{}).get("rows",[])
@@ -41,7 +43,7 @@ def synthesize(diag,planning,agents,audit,forecast,catalog,hashes):
         routes=[]
         for k in t["models"]:
             m=models[k];domain=domains[k];states=[v for (d,i),v in checks.items() if d==domain]
-            audit_state="not_covered" if domain is None else "mismatch" if "mismatch" in states else "reproduced" if states and all(v=="reproduced" for v in states) and any(d["domain"]==domain and d["state"]=="checked" for d in audit["domains"]) else "unavailable"
+            audit_state="not_covered" if domain is None else "unavailable" if not states or domain_registry.get(domain,{}).get("state")!="checked" else "mismatch" if any(v!="reproduced" for v in states) else "reproduced"
             routes.append(dict(id=k,title=m["title"],href=m["href"],state=m["state"],arithmetic=audit_state,limit=m["limit"],assumptions=m["assumptions"],checks=m["checks"]))
         blockers=[]
         if t["state"]=="verify_diagnostic":blockers.append("diagnostic")

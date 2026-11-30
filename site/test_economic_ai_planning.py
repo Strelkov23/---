@@ -87,4 +87,24 @@ class PlanningTests(unittest.TestCase):
         audit["rows"].append(deepcopy(audit["rows"][0]))
         with self.assertRaises(ValueError):run()
 
+    def test_agent_release_crosscheck(self):
+        from agent_release import crosscheck
+        from copy import deepcopy
+        c=dict(rows=[dict(id="t",year=2025,source_codes=["A"],question="Q",signals=[dict(id="s",code="A",period="2025",state="reproduced")],routes=[dict(model="balance",href="scenario.html",arithmetic="reproduced",state="prepare_assumptions",blockers=[])])],counts=dict(verify_diagnostic=0,verify_inputs=0,verify_arithmetic=0,prepare_assumptions=1))
+        s=dict(rows=[dict(id="t",observation=dict(year=2025,codes=["A"]),question="Q",signals=[dict(id="s",code="A",period="2025",audit="reproduced")],models=[dict(id="balance",href="scenario.html",arithmetic="reproduced")],blockers=[],state="research_draft")],counts=dict(verify_first=0,research_draft=1))
+        self.assertEqual(crosscheck(c,s),1)
+        for modify in (
+            lambda x:x["rows"][0]["models"][0].update(arithmetic="mismatch"),
+            lambda x:x["rows"][0]["signals"][0].update(period="2024"),
+            lambda x:x["rows"][0]["observation"].update(year=2024),
+            lambda x:x["rows"][0]["models"].clear(),
+            lambda x:x["counts"].update(research_draft=2),
+            lambda x:x["rows"].append(deepcopy(x["rows"][0])),
+            lambda x:x["rows"][0].update(state="verify_first"),
+        ):
+            bad=deepcopy(s);modify(bad)
+            with self.assertRaises(ValueError):crosscheck(c,bad)
+        bad=deepcopy(c);bad["rows"][0]["routes"][0]["blockers"]=["arithmetic"]
+        with self.assertRaises(ValueError):crosscheck(bad,s)
+
 if __name__=="__main__":unittest.main()
