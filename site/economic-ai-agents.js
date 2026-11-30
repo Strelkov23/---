@@ -39,6 +39,35 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
    if(r.route){add(item,"p",r.route.title+" · "+r.route.action);if(/^[a-z0-9-]+\.html(?:#[a-z0-9-]+)?$/.test(r.route.href)){const link=add(item,"a","Открыть инструмент планирования");link.href=r.route.href;}}
   }
  }
+ const literature=d.literature_dossiers;
+ if(literature?.schema===1&&Array.isArray(literature.rows)){
+  const section=add($("cards"),"article","");section.className="ac-panel";section.id="eaia-literature-dossiers";
+  section.style.cssText="min-width:0;max-width:100%;overflow-wrap:anywhere";
+  add(section,"h3","Научно-исследовательский агент");add(section,"p",literature.note);
+  add(section,"p","Уникальных библиографических записей: "+literature.unique_valid+" из "+literature.catalogue+"; связанных с маршрутами: "+literature.mapped_papers+". Темы пересекаются.");
+  const label=add(section,"label","Тема ");const pick=add(label,"select","");pick.id="eaia-literature-pick";pick.style.cssText="display:block;width:100%;min-width:0;max-width:100%";
+  pick.replaceChildren(...literature.rows.map((r,i)=>new Option(r.topic+" · "+r.matched,String(i))));
+  const result=add(section,"div","");result.id="eaia-literature-result";let active=null;
+  const states={no_papers:"Нет публикаций по этому маршруту",check_inputs:"Требуется проверить наличие исходных рядов",review_full_text:"Требуется изучить полный текст"};
+  const inputStates={observed:"Есть наблюдения",no_observations:"Нет наблюдений",missing:"Ряд отсутствует",ambiguous:"Неоднозначный ряд"};
+  function draw(){
+   result.replaceChildren();active=literature.rows[Number(pick.value)];if(!active)return;
+   const r=active;add(result,"h4",r.topic);add(result,"p",states[r.state]);add(result,"p","Исследовательский вопрос, предложенный системой: "+r.question);
+   add(result,"h4","Публикации: "+r.shown+" из "+r.matched+" (последние по дате в каталоге)");
+   for(const p of r.papers){
+    const row=add(result,"p","");const a=add(row,"a",p.title);a.href="https://doi.org/"+p.doi.split("/").map(encodeURIComponent).join("/");a.rel="noopener noreferrer";add(row,"small"," · "+p.date+" · "+p.source+" · DOI "+p.doi);
+   }
+   add(result,"h4","Кандидаты на статистическую проверку");
+   for(const s of r.inputs){
+    const row=add(result,"p","");add(row,"strong",s.title||s.code);add(row,"span"," · "+inputStates[s.status]+(s.unit?" · "+s.unit:"")+(s.count!==undefined?" · наблюдений "+s.count:""));
+    if(s.id){const a=add(row,"a"," Открыть ряд");a.href="data-registry.html?id="+encodeURIComponent(s.id);}
+   }
+   add(result,"h4","Порядок проверки");const list=add(result,"ol","");r.checks.forEach(c=>add(list,"li",c));
+   if(/^[a-z0-9-]+\.html(?:#[a-z0-9-]+)?$/.test(r.href)){const a=add(result,"a","Перейти к исследовательскому инструменту");a.href=r.href;}
+  }
+  pick.onchange=draw;draw();
+  const exp=add(section,"button","Скачать исследовательское досье JSON");exp.type="button";exp.id="eaia-literature-export";exp.onclick=()=>{if(!active)return;const u=URL.createObjectURL(new Blob([JSON.stringify({schema:1,fingerprint:m.data_fingerprint,hashes:literature.hashes,note:literature.note,topic:active},null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="literature-research-dossier.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+ }
  const stats=d.statistical_dossiers;
  if(stats?.schema===1&&Array.isArray(stats.rows)){
   const section=add($("cards"),"article","");section.className="ac-panel";section.id="eaia-statistical-dossiers";
