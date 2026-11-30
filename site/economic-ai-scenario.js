@@ -153,7 +153,43 @@ const EconomicAIScenario=(function scenarioCore(){
   }
   return {cap,groups,note:"Самостоятельный условный расчёт по номинальным отгрузкам выбранного базового года (млн руб.). Накопленный темп ВВП используется только как численно равное допущение о приросте отгрузок, а не как прогноз. Условный предел каждого региона — 10% за весь горизонт; это не наблюдаемая мощность. Варианты распределяют цель от национальной базы только среди непересекающихся сопоставимых регионов; непокрытая часть не экстраполируется. Разделы не суммируются с ВВП и МРБ."};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional};
+ // Fiscal sensitivity is based on nominal documentary federal budget totals.
+ function developmentFiscal(data,plan,closedYear){
+  if(data?.unit!=="млрд руб."||data.scope!=="Федеральный бюджет РФ"||!Array.isArray(data.rows)||!Number.isInteger(closedYear)||!Number.isInteger(plan.years)||plan.years<1||plan.years>15||!Array.isArray(plan.variants))throw Error("Нет сопоставимого федерального бюджета.");
+  const years=data.rows.map(r=>r.year).filter(y=>Number.isInteger(y)&&y<=closedYear);
+  if(!years.length)throw Error("Нет закрытого года бюджета.");
+  const year=Math.max(...years),same=data.rows.filter(r=>r.year===year);
+  if(same.length!==1)throw Error("Неоднозначная бюджетная база.");
+  const base=same[0],{revenue,expenditure,balance}=base.values||{};
+  if(![revenue,expenditure,balance].every(Number.isFinite)||revenue<=0||expenditure<=0||Math.abs(revenue-expenditure-balance)>1e-8*Math.max(1,expenditure)||typeof base.source!=="string"||!base.source)throw Error("Невязка бюджетной базы.");
+  const assumptions={revenueGrowth:0,nominalExpenseGrowth:"same numerical rate as macro scenario; independent assumption",currency:"млрд руб. в ценах базового года (условно без изменения цен)"};
+  const variants=plan.variants.map(v=>{
+   const growth=v.params.growth;
+   if(!Number.isFinite(growth)||growth< -10||growth>20)throw Error("Некорректный темп.");
+   const rows=Array.from({length:plan.years},(_,i)=>{
+    const expense=expenditure*(1+growth/100)**(i+1),balance=revenue-expense;
+    return {period:i+1,year:year+i+1,revenue,expenditure:expense,balance,deficit:Math.max(0,-balance),expenseChange:expense-expenditure,requiredRevenueGrowth:100*((expense/revenue)**(1/(i+1))-1)};
+   });
+   const last=rows.at(-1),cumulativeDeficit=rows.reduce((sum,r)=>sum+r.deficit,0);
+   if(!Number.isFinite(cumulativeDeficit)||rows.some(r=>Object.values(r).some(x=>!Number.isFinite(x))))throw Error("Некорректный бюджетный результат.");
+   return {id:v.id,title:v.title,growth,rows,last,cumulativeDeficit};
+  });
+  return {year,base:{revenue,expenditure,balance,source:base.source,lawNumber:base.law_number},assumptions,variants,note:"Отдельный стресс-тест федерального бюджета: доходы фиксированы, расходы изменяются с численно равным сценарию темпом, цены условно неизменны. Это не прогноз доходов, не план финансирования инвестиций и не бюджетный закон. База — документальный итог в текущих рублях исходного года; результаты нельзя складывать с ВВП в долларах или региональными отгрузками. Накопленный дефицит не равен изменению госдолга."};
+ }
+ function developmentProgrammes(data,fiscal){
+  if(!Array.isArray(data?.rows)||!Number.isInteger(fiscal?.year)||!Number.isFinite(fiscal?.base?.expenditure)||!Array.isArray(fiscal?.variants))throw Error("Нет сопоставимых данных госпрограмм.");
+  const rows=data.rows.filter(r=>r.scope==="Отдельная госпрограмма, федеральный бюджет"&&r.year===fiscal.year&&r.unit==="млн руб."),counts=new Map();
+  for(const r of rows)counts.set(r.id,(counts.get(r.id)||0)+1);
+  const programmes=[],excluded=[];
+  for(const r of rows){
+   if(typeof r.id!=="string"||counts.get(r.id)!==1||typeof r.title!=="string"||!r.title||!Number.isFinite(r.actual)||r.actual<0||!Number.isFinite(r.appropriation)||r.appropriation<=0||typeof r.actual_source!=="string"||!r.actual_source){excluded.push(r.id??null);continue;}
+   const actual=r.actual/1000,appropriation=r.appropriation/1000,share=actual/fiscal.base.expenditure;
+   if(share>1){excluded.push(r.id);continue;}
+   programmes.push({id:r.id,title:r.title,actual,appropriation,execution:100*actual/appropriation,share,source:r.actual_source,variants:fiscal.variants.map(v=>({id:v.id,terminal:v.last.expenditure*share}))});
+  }
+  return {year:fiscal.year,programmes,excluded,note:"Только документированные отдельные госпрограммы федерального бюджета в совпадающем году. Условные суммы последнего периода сохраняют долю фактических расходов каждой программы. Это не утверждённые ассигнования, оценка эффективности или полный перечень. Ведомственные расходы, проекты внутри программ и общие итоги не прибавляются."};
+ }
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -285,8 +321,36 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     }
    }
    const territoryLink=node("a","Настроить территориальные ограничения вручную",regionalHost);territoryLink.href="territorial-plan.html";
-   node("p","Бюджетный план пока не рассчитан. Условные отраслевые и региональные расчёты не доказывают выполнимость траектории ВВП.",result);
-   report={schema:4,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
+   const fiscalHost=node("section","");node("h3","Федеральный бюджет и государственные программы",fiscalHost);
+   status.textContent="Проверка документальных бюджетных итогов…";
+   let fiscal={state:"unavailable",reason:"Бюджетный набор недоступен или не прошёл проверку."};
+   try{
+    const budget=await Provenance.get(m,"federal-budget.json",root);
+    if(token!==serial)return;
+    const analysis=EconomicAIScenario.developmentFiscal(budget.data,plan,Number(m.built.slice(0,4))-1);
+    fiscal={state:"calculated",source:{name:"federal-budget.json",sha256:budget.sha256},...analysis};
+    node("p",analysis.note,fiscalHost);
+    node("p","База "+analysis.year+" г.: доходы "+fmt(analysis.base.revenue)+"; расходы "+fmt(analysis.base.expenditure)+"; сальдо "+fmt(analysis.base.balance)+" млрд руб.",fiscalHost);
+    const bw=node("div","",fiscalHost);bw.className="table-scroll";const bt=node("table","",bw),bh=bt.createTHead().insertRow();
+    for(const label of ["Вариант","Расходы последнего года, млрд руб.","Сальдо последнего года, млрд руб.","Сумма дефицитов, млрд руб.","Среднегодовой рост доходов для баланса в последнем году, %"]){const th=node("th",label,bh);th.scope="col";}
+    const bb=bt.createTBody();for(const v of analysis.variants){const r=bb.insertRow();for(const x of [v.title,fmt(v.last.expenditure),fmt(v.last.balance),fmt(v.cumulativeDeficit),fmt(v.last.requiredRevenueGrowth)])r.insertCell().textContent=x;}
+    fiscal.programmes={state:"unavailable"};
+    try{
+     const source=await Provenance.get(m,"programme-budget.json",root);
+     if(token!==serial)return;
+     const programmes=EconomicAIScenario.developmentProgrammes(source.data,analysis);
+     fiscal.programmes={state:programmes.programmes.length?"calculated":"unavailable",source:{name:"programme-budget.json",sha256:source.sha256},...programmes};
+     node("h4","Условная структура расходов по госпрограммам",fiscalHost);node("p",programmes.note,fiscalHost);
+     if(programmes.programmes.length){
+      const pw=node("div","",fiscalHost);pw.className="table-scroll";const pt=node("table","",pw),ph=pt.createTHead().insertRow();
+      for(const label of ["Программа","Факт, млрд руб.","Исполнение росписи, %",...plan.variants.map(v=>v.title+": млрд руб.")]){const th=node("th",label,ph);th.scope="col";}
+      const pb=pt.createTBody();for(const p of programmes.programmes){const r=pb.insertRow();for(const x of [p.title,fmt(p.actual),fmt(p.execution),...p.variants.map(v=>fmt(v.terminal))])r.insertCell().textContent=x;}
+     }else node("p","Нет программ в сопоставимом базовом году.",fiscalHost);
+    }catch{if(token!==serial)return;node("p","Проверенный набор государственных программ недоступен.",fiscalHost);}
+   }catch{if(token!==serial)return;node("p",fiscal.reason,fiscalHost);}
+   if(token!==serial)return;
+   node("p","Условные расчёты пока не образуют согласованный общий план финансирования. Требуются межмодельные связи и дополнительные данные.",result);
+   report={schema:5,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
   finally{button.disabled=false;}
  };
