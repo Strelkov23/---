@@ -643,6 +643,14 @@ with sync_playwright() as p:
         assert evidence_json["snapshot"]["fingerprint"]==manifest["data_fingerprint"]
         assert evidence_json["signals"][0]["id"]=="wdi:SL.UEM.TOTL.ZS"
         assert evidence_json["coverage"]["selected"]==1 and evidence_json["limitations"]
+        page.locator("#registry-signal-history summary").click()
+        page.locator("#registry-history-save").click()
+        assert "Сохранено проверок: 1" in page.locator("#registry-history-status").inner_text()
+        page.locator("#registry-history-save").click()
+        assert "Сохранено проверок: 1" in page.locator("#registry-history-status").inner_text()
+        assert page.locator("#registry-history-compare").is_disabled()
+        page.locator("#registry-signal-history summary").click()
+
         prepared=page.evaluate("(packet)=>DataRegistry.signalKnowledge(packet)",evidence_json)
         if prepared["cards"]:
             page.locator("#registry-signal-ai").click()
@@ -701,6 +709,15 @@ with sync_playwright() as p:
             assert sector_csv.value.suggested_filename=="sector-statistical-warnings.csv"
             sector_content=sector_csv.value.path().read_text(encoding="utf-8-sig")
             assert "agriculture" in sector_content and manifest["files"]["sector-passports.json"]["sha256"] in sector_content
+        page.locator("#registry-signal-history summary").click()
+        assert "Сохранено проверок: 1" in page.locator("#registry-history-status").inner_text()
+        page.locator("#registry-history-save").click()
+        assert "Сохранено проверок: 2" in page.locator("#registry-history-status").inner_text()
+        page.locator("#registry-history-compare").click()
+        assert "Добавлен в подборку" in page.locator("#registry-history-output").inner_text()
+        assert "Не выбран в новом снимке" in page.locator("#registry-history-output").inner_text()
+        page.locator("#registry-history-clear").click()
+        assert "Сохранено проверок: 0" in page.locator("#registry-history-status").inner_text()
         page.locator("#registry-clear").click()
         historical=json.loads(Path("historical.json").read_text())
         debts=[s for s in historical["series"] if s["title"] in ("Кредиторская задолженность организаций: Всего","Кредиторская задолженность организаций: Просроченная") and s["source"].endswith("/data_11_socio_economic_102_v20260313.zip")]

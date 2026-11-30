@@ -145,7 +145,41 @@ const DataRegistry=(()=>{
   const cards=chosen.map((r,i)=>({id:"knowledge-"+(i+1),title:(r.title+" · "+r.id).slice(0,240),description:("Период: "+r.period+"; сравнение: "+r.comparison+"; годовая разность: "+r.change+" "+r.unit+"; робастная оценка: "+r.score+"; число исторических разностей: "+r.n+"; состояние: "+(r.state==="unusual"?"необычное изменение":"порог не достигнут")+"; SHA-256 файла: "+r.source_sha256).slice(0,800),href:"data-registry.html?id="+encodeURIComponent(r.id),limit:("Снимок "+packet.snapshot.fingerprint+". Порог |оценка| ≥ 3,5. Не прогноз, не причинность; выборка не репрезентативна.").slice(0,300)}));
   return {cards,total:packet.signals.length,eligible:eligible.length,omitted:packet.signals.length-cards.length,fingerprint:packet.snapshot.fingerprint};
  }
- return {normalize,filter,observations,periodCoverage,changeSignal,signalBoard,signalClusters,sectorSignals,signalReport,signalKnowledge};
+ // Local research journal. Only persist calculated public data, never chat history.
+ function historyEntry(packet){
+  if(packet?.schema!=="economic-signal-evidence-v1"||!Array.isArray(packet.signals)||!packet.signals.length||packet.signals.length>20||!(/^[a-f0-9]{64}$/i.test(packet.snapshot?.fingerprint||""))||typeof packet.snapshot.built!=="string"||packet.snapshot.built.length>80||packet.method?.type!=="robust_yoy_difference"||packet.method.threshold!==3.5||packet.method.history_max!==8||packet.method.history_min!==5||packet.method.monthly!=="same_calendar_month")throw Error("Некорректный снимок диагностики");
+  const states=["unusual","within","quality","missing","insufficient","no_scale","unsupported","error"],seen=new Set();
+  const signals=packet.signals.map(r=>{
+   if(typeof r.id!=="string"||!r.id||r.id.length>200||seen.has(r.id)||!states.includes(r.state))throw Error("Некорректный ряд");
+   seen.add(r.id);
+   const text=(x,max)=>typeof x==="string"?x.slice(0,max):null;
+   const num=x=>Number.isFinite(x)?x:null;
+   return {id:r.id,title:text(r.title,240),state:r.state,period:text(r.period,20),comparison:text(r.comparison,20),frequency:text(r.frequency,40),unit:text(r.unit,100),score:num(r.score),change:num(r.change),source_sha256:/^[a-f0-9]{64}$/i.test(r.source_sha256||"")?r.source_sha256:null};
+  }).sort((a,b)=>a.id.localeCompare(b.id));
+  return {schema:"economic-signal-history-v1",fingerprint:packet.snapshot.fingerprint,built:packet.snapshot.built,signals};
+ }
+ function appendHistory(history,entry){
+  if(!Array.isArray(history)||entry?.schema!=="economic-signal-history-v1")throw Error("Некорректный журнал");
+  const key=e=>JSON.stringify([e.fingerprint,e.signals.map(r=>r.id)]);
+  return [entry,...history.filter(e=>key(e)!==key(entry))].slice(0,12);
+ }
+ function compareHistory(previous,current){
+  if(previous?.schema!=="economic-signal-history-v1"||current?.schema!=="economic-signal-history-v1")throw Error("Нет двух снимков");
+  const old=new Map(previous.signals.map(r=>[r.id,r])),fresh=new Map(current.signals.map(r=>[r.id,r]));
+  const scored=r=>["unusual","within"].includes(r.state)&&Number.isFinite(r.score)&&Number.isFinite(r.change)&&typeof r.period==="string"&&typeof r.comparison==="string"&&typeof r.unit==="string"&&typeof r.frequency==="string";
+  return [...new Set([...old.keys(),...fresh.keys()])].sort().map(id=>{
+   const a=old.get(id),b=fresh.get(id);let state;
+   if(!a)state="added";else if(!b)state="removed";
+   else if(a.unit!==b.unit||a.frequency!==b.frequency)state="incompatible";
+   else if(!scored(a)||!scored(b))state="unassessed";
+   else if(a.period!==b.period||a.comparison!==b.comparison)state="different_period";
+   else if(a.state!==b.state)state="state_changed";
+   else if(a.score!==b.score||a.change!==b.change)state="value_changed";
+   else state="unchanged";
+   return {id,title:b?.title||a?.title,state,before:a||null,after:b||null,score_delta:["state_changed","value_changed","unchanged"].includes(state)?b.score-a.score:null};
+  });
+ }
+ return {normalize,filter,observations,periodCoverage,changeSignal,signalBoard,signalClusters,sectorSignals,signalReport,signalKnowledge,historyEntry,appendHistory,compareHistory};
 })();
 if(typeof module!=='undefined')module.exports=DataRegistry;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -225,10 +259,48 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   aiPrepare.id="registry-signal-ai";aiPrepare.type="button";aiPrepare.textContent="Подготовить анализ с ИИ";aiPrepare.disabled=true;
   boardStatus.setAttribute("role","status");board.append(boardTitle,boardHelp,boardRun," ",boardExport," ",clusterExport," ",sectorExport," ",reportExport," ",aiPrepare,boardStatus,clusterResults,sectorResults,boardResults);list.before(board);
   let boardRows=[],boardSelection="",clusters=null,sectors=null,sectorHash=null;
+  const historyBox=document.createElement("details"),historyTitle=document.createElement("summary"),historySave=document.createElement("button"),historyClear=document.createElement("button"),historyStatus=document.createElement("p"),historyBefore=document.createElement("select"),historyAfter=document.createElement("select"),historyCompare=document.createElement("button"),historyOutput=document.createElement("div");
+  historyBox.id="registry-signal-history";historyTitle.textContent="История проверок (локально)";historySave.id="registry-history-save";historyClear.id="registry-history-clear";historyCompare.id="registry-history-compare";historyBefore.id="registry-history-before";historyAfter.id="registry-history-after";historyOutput.id="registry-history-output";historyStatus.id="registry-history-status";historyStatus.setAttribute("role","status");
+  historySave.type=historyClear.type=historyCompare.type="button";historySave.textContent="Сохранить текущую проверку";historyClear.textContent="Очистить историю";historyCompare.textContent="Сравнить снимки";historySave.disabled=true;
+  const beforeLabel=document.createElement("label"),afterLabel=document.createElement("label");beforeLabel.append("Предыдущий снимок ",historyBefore);afterLabel.append("Сравниваемый снимок ",historyAfter);
+  historyBox.append(historyTitle,line("Хранение","До 12 явно сохранённых подборок в этом браузере. История не синхронизируется и не обновляется в фоне."),historySave," ",historyClear,historyStatus,beforeLabel,afterLabel,historyCompare,historyOutput);board.append(historyBox);
+  const historyKey="economic-signal-history-v1";let signalHistory=[],historyPersistent=true;
+  function readHistory(){
+   try{
+    const raw=JSON.parse(localStorage.getItem(historyKey)||"[]");
+    if(!Array.isArray(raw)||raw.length>12)throw Error("invalid");
+    signalHistory=raw.map(e=>DataRegistry.historyEntry({schema:"economic-signal-evidence-v1",snapshot:{fingerprint:e.fingerprint,built:e.built},method:{type:"robust_yoy_difference",threshold:3.5,history_max:8,history_min:5,monthly:"same_calendar_month"},signals:e.signals}));
+   }catch{signalHistory=[];historyPersistent=false;}
+  }
+  function persistHistory(){try{localStorage.setItem(historyKey,JSON.stringify(signalHistory));historyPersistent=true;}catch{historyPersistent=false;}}
+  function drawHistory(){
+   historyBefore.replaceChildren();historyAfter.replaceChildren();historyOutput.replaceChildren();
+   signalHistory.forEach((e,i)=>{const label=e.built+" · "+e.signals.length+" рядов · "+e.fingerprint.slice(0,12);historyBefore.add(new Option(label,String(i)));historyAfter.add(new Option(label,String(i)));});
+   if(signalHistory.length>1)historyBefore.value="1";
+   historyCompare.disabled=signalHistory.length<2;historyClear.disabled=!signalHistory.length;
+   historyStatus.textContent="Сохранено проверок: "+signalHistory.length+(historyPersistent?" · локально в браузере":" · только в текущей вкладке");
+  }
+  readHistory();drawHistory();
+  historyClear.onclick=()=>{signalHistory=[];persistHistory();drawHistory();};
+  historyCompare.onclick=()=>{
+   const a=signalHistory[Number(historyBefore.value)],b=signalHistory[Number(historyAfter.value)];historyOutput.replaceChildren();
+   if(!a||!b||a===b){historyOutput.textContent="Выберите два разных снимка.";return;}
+   const labels={added:"Добавлен в подборку",removed:"Не выбран в новом снимке",incompatible:"Несопоставимые единицы или частота",unassessed:"Нет двух рассчитанных оценок",different_period:"Разные отчётные периоды",state_changed:"Изменился статус сигнала",value_changed:"Изменились расчётные значения",unchanged:"Без изменения оценки"};
+   historyOutput.append(line("Ограничение","Сравниваются сохранённые диагностики. Изменение состава не означает исчезновение статистики. Разные отчётные периоды не сравниваются численно; причина изменений не устанавливается."));
+   for(const r of DataRegistry.compareHistory(a,b))historyOutput.append(line(r.title||r.id,labels[r.state]+" · "+(r.before?.period||"—")+" → "+(r.after?.period||"—")+(Number.isFinite(r.score_delta)?" · изменение оценки: "+r.score_delta.toFixed(3):"")));
+  };
+  historySave.onclick=()=>{
+   if(!boardRows.length||rows.filter(r=>saved.has(r.id)).map(r=>r.id).sort().join("\n")!==boardSelection){historyStatus.textContent="Подборка изменилась. Повторите проверку.";return;}
+   try{
+    const packet=DataRegistry.signalReport(boardRows,{built:data.built,fingerprint:manifest.data_fingerprint,registry_sha256:verifiedRegistry.sha256,source_revision:manifest.source_revision,sector_sha256:sectorHash},sectors);
+    signalHistory=DataRegistry.appendHistory(signalHistory,DataRegistry.historyEntry(packet));persistHistory();drawHistory();
+   }catch(e){historyStatus.textContent="Не удалось сохранить: "+e.message;}
+  };
+
   const signalLabels={unusual:"Необычное изменение",error:"Ошибка проверки",quality:"Проблема качества",missing:"Нет годового сравнения",insufficient:"Недостаточно истории",no_scale:"Не определён разброс",unsupported:"Не поддерживается",within:"Порог не достигнут"};
   boardRun.onclick=async()=>{
    const selection=rows.filter(r=>saved.has(r.id));
-   boardRun.disabled=true;aiPrepare.disabled=reportExport.disabled=boardExport.disabled=true;boardRows=[];clusters=null;sectors=null;sectorHash=null;sectorExport.disabled=clusterExport.disabled=true;sectorResults.replaceChildren();clusterResults.replaceChildren();boardResults.replaceChildren();boardStatus.textContent="Проверка выбранных рядов…";
+   boardRun.disabled=true;historySave.disabled=true;aiPrepare.disabled=reportExport.disabled=boardExport.disabled=true;boardRows=[];clusters=null;sectors=null;sectorHash=null;sectorExport.disabled=clusterExport.disabled=true;sectorResults.replaceChildren();clusterResults.replaceChildren();boardResults.replaceChildren();boardStatus.textContent="Проверка выбранных рядов…";
    const selectedIds=selection.map(r=>r.id).sort().join("\n");
    try{
     boardRows=await DataRegistry.signalBoard(selection,path=>Provenance.get(manifest,path,root),data.built);
@@ -258,7 +330,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
      }
      if(!sectors.profiles.length)sectorResults.append(line("Результат","В подборке нет рядов с точной связью с отраслевыми паспортами."));
     }catch(e){sectorResults.append(line("Отраслевой анализ недоступен",e.message));}
-    boardSelection=selectedIds;aiPrepare.disabled=reportExport.disabled=boardExport.disabled=false;clusterExport.disabled=!clusters.groups.length;sectorExport.disabled=!sectors?.profiles.some(p=>p.groups.length);
+    boardSelection=selectedIds;historySave.disabled=false;aiPrepare.disabled=reportExport.disabled=boardExport.disabled=false;clusterExport.disabled=!clusters.groups.length;sectorExport.disabled=!sectors?.profiles.some(p=>p.groups.length);
    }catch(e){boardStatus.textContent="Проверка не завершена: "+e.message;}
    finally{boardRun.disabled=false;}
   };
