@@ -70,3 +70,18 @@ console.log('Sector momentum comparison tests passed');
  const a={code:'x',year:2024,utilization_pct:80};assert.equal(P.observation([a],'x',2024).state,'ready');assert.equal(P.observation([a,a],'x',2024).state,'ambiguous');assert.equal(P.observation([a],'x',2023).state,'missing');
  console.log('Sector potential tests passed');
 }
+
+{
+ const I=require('./sector-investment.js');
+ const p={years:3,lag:2,retirement:0,demandGrowth:10,target:80,capitalCost:2,price:3,variableCost:1,discount:0,budget:20};
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b);
+ const s=I.assess(80,p);near(s.rows[0].output,100);near(s.rows[1].output,100);near(s.rows[2].commissioned,10);near(s.rows[2].output,108);
+ near(s.npv,-44);near(s.totalInvestment,60);near(s.pendingCapacity,20);assert.equal(s.payback,null);
+ const zero=I.assess(80,{...p,budget:0});near(zero.npv,0);assert.equal(zero.payback,null);
+ const reduced=I.simulate(80,{...p,retirement:10,budget:0});near(reduced.rows[0].capacity,112.5);near(reduced.rows[1].capacity,101.25);
+ const d=I.assess(80,{...p,discount:10});near(d.npv,-20/1.1-20/1.21-4/1.331);
+ const r=I.compare(80,p,0,20);near(r.npvDifference,-44);
+ const profitable=I.assess(80,{...p,years:4,lag:1,price:100});assert.equal(profitable.payback,2);assert.equal(profitable.discountedPayback,2);
+ assert.throws(()=>I.assess(0,p));assert.throws(()=>I.assess(80,{...p,capitalCost:0}));assert.throws(()=>I.assess(80,{...p,lag:1.5}));
+ console.log('Sector investment tests passed');
+}
