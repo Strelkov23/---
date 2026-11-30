@@ -158,6 +158,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    table(output,['Группа','Вес, %','Изменение индекса, %','Прямой эффект, п.п.','Косвенный эффект, п.п.','Вклад в корзину, п.п.','Неперенесённый эффект, п.п.'],r.rows.map(a=>[a.name,...[a.weight*100,a.change,a.direct,a.indirect,a.contribution,a.unpassed].map(fmt)]));exp.disabled=false;
   }catch(e){status.textContent='Расчёт недоступен: '+e.message;}};
   exp.onclick=()=>{if(!latest)return;const {r,p}=latest;csv('sector-price-transmission.csv',[['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Индекс корзины',r.basket],['Вклад импорта',r.basketImport],['Вклад остатка',r.basketResidual],['Группа','Шок импорта','Шок остатка','Перенос','Вес','Изменение','Импортный эффект','Остаточный эффект','Неперенесённый эффект','Вклад в корзину','Прямой эффект','Раунд 1','Раунд 2','Раунд 3','Раунд 4','Раунд 5','Остаток'],...r.rows.map((a,i)=>[a.name,p.importShock[i],p.residualShock[i],p.passThrough[i],a.weight,a.change,a.importEffect,a.residualEffect,a.unpassed,a.contribution,...a.rounds,a.tail])]);};
+  EconomicModelEvidence.attach(exp,()=>latest?EconomicModelEvidence.packet('price',latest.r,latest.p,{fingerprint:manifest.data_fingerprint,sha256:entry.sha256}):null,status);
   run.disabled=false;run.onclick();
  }catch(e){status.textContent='Проверенные данные недоступны: '+e.message;}
 });
