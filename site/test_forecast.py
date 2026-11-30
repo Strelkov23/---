@@ -31,3 +31,35 @@ class ForecastTests(unittest.TestCase):
         self.assertIsNone(f.evaluate([(i,float(i)) for i in range(10)],1,False,None))
     def test_month(self):
         self.assertEqual(f.period_name(f.month_index("2026-12")+1,True),"2027-01")
+
+
+    def test_multivariate_no_future_leakage(self):
+        codes=f.MULTI_CODES
+        def fixture():
+            compare={c:dict(title=c,unit="%",values={str(1990+i):float((i*(j+1))%11+i/4) for i in range(35)}) for j,c in enumerate(codes)}
+            catalog={c:dict(source="https://example.org/"+c) for c in codes}
+            return compare,catalog
+        compare,catalog=fixture()
+        r=f.multivariate(compare,catalog,"2026-11-30")
+        self.assertEqual(r["status"],"calculated")
+        self.assertEqual(len(r["results"]),3)
+        for q in r["results"]:
+            self.assertEqual(len(q["folds"]),5)
+            self.assertTrue(all(x["training_target_end"]==x["origin"] and x["target"]-x["origin"]==q["horizon"] for x in q["folds"]))
+            self.assertEqual([x["target"] for x in q["folds"]],[x["target"] for x in q["baseline_folds"]])
+            self.assertEqual(q["model"]["penalty"],1)
+        origin=r["results"][0]["folds"][0]["origin"]
+        for c in codes:
+            for t in range(origin+1,2025):
+                compare[c]["values"][str(t)]=99999.0
+        changed=f.multivariate(compare,catalog,"2026-11-30")
+        self.assertAlmostEqual(r["results"][0]["folds"][0]["prediction"],changed["results"][0]["folds"][0]["prediction"])
+        compare,catalog=fixture()
+        del compare[codes[1]]["values"]["2020"]
+        self.assertEqual(f.multivariate(compare,catalog,"2026-11-30")["status"],"insufficient")
+        del compare[codes[1]]
+        self.assertEqual(f.multivariate(compare,catalog,"2026-11-30")["status"],"missing_series")
+    def test_ridge_constant_feature(self):
+        point,model=f.ridge([([1,1],3) for _ in range(12)],[1,1])
+        self.assertEqual(point,3)
+        self.assertEqual(model["standardized_coefficients"],[0,0])

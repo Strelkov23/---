@@ -119,6 +119,73 @@ def series(code,title,unit,raw,monthly,bounds,source,checked,stamp):
       last=period_name(block[-1][0],monthly) if block else None,
       history=[dict(period=period_name(t,monthly),value=v) for t,v in sorted(raw.items())],results=results,
       status="Рассчитано" if results else "Недостаточно непрерывных наблюдений")
+# Direct horizon ridge regression; only observations at or before each origin.
+# Latest vintage data do not establish historical publication availability.
+MULTI_CODES=("NY.GDP.MKTP.KD.ZG","FP.CPI.TOTL.ZG","NE.GDI.FTOT.ZS","SL.UEM.TOTL.ZS")
+RIDGE=1.0
+MULTI_MIN=12
+def linear_system(A,b):
+    t=[list(r)+[v] for r,v in zip(A,b)]
+    n=len(b)
+    for j in range(n):
+        k=max(range(j,n),key=lambda i:abs(t[i][j]))
+        if abs(t[k][j])<1e-12:raise ValueError("Singular ridge system")
+        t[j],t[k]=t[k],t[j]
+        pivot=t[j][j];t[j]=[v/pivot for v in t[j]]
+        for i in range(n):
+            if i!=j:
+                q=t[i][j];t[i]=[v-q*w for v,w in zip(t[i],t[j])]
+    x=[r[-1] for r in t]
+    if not all(valid(v) for v in x) or any(abs(sum(v*w for v,w in zip(r,x))-z)>1e-7*max(1,abs(z)) for r,z in zip(A,b)):
+        raise ValueError("Ridge equation residual")
+    return x
+def ridge(train,x):
+    if len(train)<MULTI_MIN:raise ValueError("Insufficient training")
+    n=len(x);mu=[mean(a[j] for a,y in train) for j in range(n)]
+    scale=[math.sqrt(mean((a[j]-mu[j])**2 for a,y in train)) for j in range(n)]
+    scale=[v if v>1e-12 else 1.0 for v in scale]
+    z=[[(a[j]-mu[j])/scale[j] for j in range(n)] for a,y in train]
+    center=mean(y for a,y in train)
+    A=[[sum(a[i]*a[j] for a in z)+(RIDGE if i==j else 0) for j in range(n)] for i in range(n)]
+    b=[sum(a[j]*(y-center) for a,(_,y) in zip(z,train)) for j in range(n)]
+    beta=linear_system(A,b)
+    point=center+sum(beta[j]*(x[j]-mu[j])/scale[j] for j in range(n))
+    if not valid(point):raise ValueError("Nonfinite ridge forecast")
+    return point,dict(mean=mu,scale=scale,standardized_coefficients=beta,intercept=center,penalty=RIDGE)
+def multivariate(compare,catalog,stamp):
+    cutoff=int(stamp[:4])
+    result=dict(target=MULTI_CODES[0],features=list(MULTI_CODES),method="direct_ridge",penalty=RIDGE,
+        min_train=MULTI_MIN,holdout=HOLDOUT,results=[],history=[],sources=[],notice="Последние редакции; признаки года отсечения, не фактические даты публикации. Ассоциации не являются причинными эффектами.")
+    if any(c not in compare or c not in catalog for c in MULTI_CODES):
+        result["status"]="missing_series";return result
+    series_map=[{int(k):v for k,v in compare[c]["values"].items() if k.isdigit() and int(k)<cutoff and valid(v)} for c in MULTI_CODES]
+    result["sources"]=[dict(code=c,title=compare[c]["title"],unit=compare[c]["unit"],source=catalog[c]["source"],checked=catalog[c].get("success")) for c in MULTI_CODES]
+    common=set.intersection(*(set(s) for s in series_map))
+    if not common:result["status"]="no_overlap";return result
+    end=max(common);start=end
+    while start-1 in common:start-=1
+    data={t:[s[t] for s in series_map] for t in range(start,end+1)}
+    result["history"]=[dict(year=t,values=v) for t,v in data.items()]
+    result["first"]=start;result["last"]=end
+    for h in (1,2,3):
+        def at(origin):
+            train=[(data[t],data[t+h][0]) for t in range(start,origin-h+1)]
+            point,model=ridge(train,data[origin])
+            return point,model,len(train)
+        origins=list(range(start+h+MULTI_MIN-1,end-h+1))
+        if len(origins)<HOLDOUT:continue
+        folds=[];naive=[]
+        for t in origins[-HOLDOUT:]:
+            point,model,count=at(t);actual=data[t+h][0]
+            folds.append(dict(origin=t,target=t+h,training_n=count,training_target_end=t,prediction=point,actual=actual,error=point-actual))
+            naive.append(dict(origin=t,target=t+h,prediction=data[t][0],actual=actual,error=data[t][0]-actual))
+        point,model,count=at(end);score=metrics(folds);baseline=metrics(naive)
+        errors=sorted(abs(x["error"]) for x in folds);radius=errors[math.ceil(.8*len(errors))-1]
+        result["results"].append(dict(horizon=h,origin=end,target=end+h,point=point,low=point-radius,high=point+radius,
+            training_n=count,model=model,holdout=score,baseline=baseline,folds=folds,baseline_folds=naive,
+            skill_vs_last_pct=100*(1-score["mae"]/baseline["mae"]) if baseline["mae"]>0 else None))
+    result["status"]="calculated" if result["results"] else "insufficient"
+    return result
 def publish(out,stamp):
     compare=json.loads((out/"compare.json").read_text());catalog=json.loads((out/"catalog.json").read_text())
     current_year=int(stamp[:4]);rows=[]
@@ -151,7 +218,7 @@ def publish(out,stamp):
         if t in raw:raise ValueError("Duplicate monthly observation")
         raw[t]=r["value"]
     rows.append(series("INDUSTRY_YOY","Индекс промышленного производства к тому же месяцу предыдущего года","% (прошлый год = 100)",raw,True,(0,None),primary,min((r["verified"] for r in eligible),default=None),stamp))
-    data=dict(built=stamp,methods=LABELS,series=rows,notice="Последние редакции исторических наблюдений; не реальное историческое наличие данных. Диапазон — описательный по пяти контрольным ошибкам, не вероятностный интервал.")
+    data=dict(built=stamp,methods=LABELS,series=rows,multivariate=multivariate(compare,catalog,stamp),notice="Последние редакции исторических наблюдений; не реальное историческое наличие данных. Диапазон — описательный по пяти контрольным ошибкам, не вероятностный интервал.")
     (out/"forecast.json").write_text(json.dumps(data,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     with (out/"forecast.csv").open("w",encoding="utf-8-sig",newline="") as f:
         w=csv.writer(f);w.writerow(["code","title","unit","source","last_observation","horizon","target","method","point","descriptive_low","descriptive_high","holdout_mae","holdout_rmse","holdout_bias","holdout_n","skill_vs_last_pct","early_range_radius","early_range_covered","early_range_n","selection_cutoff","built"])
