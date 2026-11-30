@@ -3,6 +3,12 @@ on:
   push:
     branches: [economic-ai-v207-live-acceptance]
     paths: ['site/probe_ai_public_release.py', 'site/test_probe_ai_public_release.py', '.github/workflows/ai-live-probe.yml']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'site/probe_ai_public_release.py'
+      - 'site/test_probe_ai_public_release.py'
+      - '.github/workflows/ai-live-probe.yml'
   workflow_dispatch:
     inputs:
       revision:
@@ -49,5 +55,48 @@ jobs:
         with:
           name: public-ai-release-report
           path: public-ai-release-report.json
+          if-no-files-found: warn
+          retention-days: 14
+  cloud-status-observation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Observe public site revision and cloud status without inference
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+          from urllib.request import Request, urlopen
+          result={}
+          targets={
+              "public_revision":"https://strelkov23.github.io/---/source-version.txt",
+              "cloud_status":"https://economic-review-ai.talekseevic46.workers.dev/v1/status",
+          }
+          for key,url in targets.items():
+              try:
+                  request=Request(url,headers={"Cache-Control":"no-cache","Origin":"https://strelkov23.github.io"})
+                  with urlopen(request,timeout=25) as response:
+                      if response.geturl()!=url: raise ValueError("Unexpected redirect")
+                      raw=response.read(32769)
+                  if not raw or len(raw)>32768: raise ValueError("Invalid response size")
+                  if key=="public_revision":
+                      revision=raw.decode().strip()
+                      if not re.fullmatch(r"[a-f0-9]{40}",revision): raise ValueError("Invalid revision")
+                      result[key]={"observed":revision}
+                  else:
+                      status=json.loads(raw)
+                      result[key]={"alive":status.get("status")=="alive","inference_enabled":status.get("inference") is True}
+              except Exception as exc:
+                  result[key]={"error":type(exc).__name__+": "+str(exc)[:200]}
+          result["limit"]="Read-only status. No actual inference, quota usage or exact deployment acceptance demonstrated."
+          pathlib.Path("public-cloud-status.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
+          print(json.dumps(result,ensure_ascii=False))
+          if not result.get("cloud_status",{}).get("alive") or not result.get("cloud_status",{}).get("inference_enabled") or not result.get("public_revision",{}).get("observed"):
+              raise SystemExit("Public availability or enabled inference not confirmed")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: public-cloud-status
+          path: public-cloud-status.json
           if-no-files-found: warn
           retention-days: 14
