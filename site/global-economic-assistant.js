@@ -4191,8 +4191,9 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const ac=new AbortController();activeEvidenceAbort=ac;publicChatAbort=ac;lock(true);evidenceOutput.textContent="Анализ…";
    try{
     const r=await C.requestServerChat(endpoint,prepared.question,{signal:ac.signal,knowledge:prepared.cards,requireKnowledge:true,maxTokens:620,approve:p=>confirm("Передать "+p.sources.length+" из "+prepared.total+" карточек на "+p.endpoint+"? История чата и полный отчёт не передаются. Сервер может хранить запрос.\n"+p.sources.map(x=>x.title).join("\n"))});
-    if(evidence!==prepared||ac.signal.aborted)return;
+    if(evidence!==prepared)return;
     evidenceOutput.replaceChildren();
+    if(ac.signal.aborted){add(evidenceOutput,"p","Анализ отменён.");return;}
     if(!["complete","notice"].includes(r.state)){add(evidenceOutput,"p",r.state==="cancelled"?"Анализ отменён.":"Анализ недоступен.");return;}
     add(evidenceOutput,"strong","Черновик ИИ — требует независимой проверки");const result=add(evidenceOutput,"p",r.answer);result.style.whiteSpace="pre-wrap";
     const audit=C.modelDraftReview(r);
