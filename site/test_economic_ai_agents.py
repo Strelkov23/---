@@ -201,4 +201,29 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(signal_dossiers(agents,signal_memory([r]))['rows'],[])
         agents[1]['items'].append(deepcopy(p))
         with self.assertRaises(ValueError):signal_dossiers(agents,m)
+
+    def test_statistical_dossiers(self):
+        from copy import deepcopy
+        h='a'*64
+        r=dict(id='a',title='Показатель',unit='%',frequency='годовая',source='https://example.org/a',group='wdi',method_definition='Определение')
+        w=dict(r,source_file='compare.json',source_sha256=h,definition_fingerprint=h,period='2025',comparison='2024',change=10,median=0,mad=1,score=6.7448975,n=5)
+        batch=dict(built='2026-11-30T00:00:00+00:00',input_fingerprint=h,file_hashes={'compare.json':h},warnings=[w],scanned=4,states={'unusual':1,'within':2,'missing':1})
+        weekly=dict(current_fingerprint=h,baseline=None,events=[],recurring=[])
+        d=statistical_dossiers(batch,weekly,[r])
+        self.assertEqual((d['scanned'],d['scored'],d['unassessed'],d['warnings']),(4,3,1,1))
+        self.assertEqual(d['rows'][0]['transition'],'no_baseline')
+        self.assertEqual(d['rows'][0]['source_sha256'],h)
+        self.assertTrue(validate_statistical_dossiers(dict(statistical_dossiers=d)))
+        weekly.update(baseline={'observed_at':'2026-11-20'},events=[dict(id='a',kind='incompatible')],recurring=[dict(id='a',periods=['2024','2025'])])
+        q=statistical_dossiers(batch,weekly,[r])
+        self.assertEqual(q['rows'][0]['state'],'verify_source')
+        self.assertEqual(q['rows'][0]['recurring_periods'],['2024','2025'])
+        bad=deepcopy(batch);bad['warnings'][0]['score']=99
+        with self.assertRaises(ValueError):statistical_dossiers(bad,weekly,[r])
+        bad=deepcopy(batch);bad['warnings'][0]['source_sha256']='b'*64
+        with self.assertRaises(ValueError):statistical_dossiers(bad,weekly,[r])
+        bad=deepcopy(d);bad['warnings']=2
+        with self.assertRaises(ValueError):validate_statistical_dossiers(dict(statistical_dossiers=bad))
+        with self.assertRaises(ValueError):statistical_dossiers(batch,weekly,[r,r])
+
 if __name__=="__main__":unittest.main()
