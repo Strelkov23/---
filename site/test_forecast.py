@@ -102,3 +102,33 @@ class ForecastTests(unittest.TestCase):
         changed=f.forecast_agent(f.multivariate(compare,catalog,"2026-11-30"),"2026-11-30")
         self.assertEqual(a["rows"][0]["early_range"]["radius"],changed["rows"][0]["early_range"]["radius"])
         self.assertEqual(f.forecast_agent({"results":[]},"2026-11-30")["status"],"insufficient")
+
+
+    def test_independent_agent_audit(self):
+        from copy import deepcopy
+        from agent_verification import check_sector,check_forecasts,check_signals
+        from economic_ai_agents import sector_dossiers
+        b=dict(names=["A","B"],output=[100,200],flows=[[10,40],[30,20]])
+        p=dict(year=2021,names=b["names"],output=b["output"],A=[[.1,.2],[.3,.1]],imported=[.1,.2])
+        r=sector_dossiers(b,p,{"sectors.json":"a"*64,"price-data.json":"b"*64})
+        self.assertTrue(all(x["state"]=="reproduced" for x in check_sector(r,b,p)))
+        bad=deepcopy(r);bad["rows"][0]["import_direct"]+=1
+        self.assertEqual(check_sector(bad,b,p)[0]["state"],"mismatch")
+        codes=f.MULTI_CODES
+        compare={c:dict(title=c,unit="%",values={str(1970+i):float((i*(j+1))%11+i/4) for i in range(55)}) for j,c in enumerate(codes)}
+        catalog={c:dict(source="https://example.org/"+c) for c in codes}
+        data=dict(multivariate=f.multivariate(compare,catalog,"2026-11-30"))
+        self.assertTrue(all(x["state"]=="reproduced" for x in check_forecasts(data,compare)))
+        bad=deepcopy(data);bad["multivariate"]["results"][0]["holdout"]["mae"]+=1
+        self.assertEqual(check_forecasts(bad,compare)[0]["state"],"mismatch")
+        bad=deepcopy(compare);bad[codes[0]]["values"]["2020"]+=1
+        self.assertTrue(all(x["state"]=="mismatch" for x in check_forecasts(data,bad)))
+        from automatic_signals import diagnostic
+        c=dict(id="s",code="s",group="wdi",title="Test",unit="%",frequency="годовая",source="https://example.org/s",count=10)
+        values={str(2016+i):float(i*i) for i in range(10)}
+        values["2025"]=1000.0
+        row=diagnostic(c,list(values.items()),"2026-11-30");row["history_n"]=row["n"]
+        self.assertEqual(row["state"],"unusual")
+        self.assertEqual(check_signals({"rows":[row]},[c],{"wdi":{"s":{"values":values}}})[0]["state"],"reproduced")
+        row["score"]+=1
+        self.assertEqual(check_signals({"rows":[row]},[c],{"wdi":{"s":{"values":values}}})[0]["state"],"mismatch")
