@@ -464,6 +464,20 @@ with sync_playwright() as p:
         assert "Расчёт недоступен" in page.locator("#cr-status").inner_text()
         page.locator("#cr-ratio-0").fill("3")
         page.locator("#cr-run").click()
+        page.locator("#cr-budget").fill("1000")
+        page.locator("#cr-horizon-run").click()
+        assert "Оптимум проверен" in page.locator("#cr-horizon-status").inner_text()
+        assert page.locator("#cr-horizon-results tbody tr").count()==2
+        with page.expect_download() as horizon:
+            page.locator("#cr-horizon-export").click()
+        assert horizon.value.suggested_filename=="capital-horizon-2021.csv"
+        horizon_text=horizon.value.path().read_text(encoding="utf-8-sig")
+        assert "Верхняя оценка" in horizon_text and "SHA-256" in horizon_text
+        page.locator("#cr-horizon-objective").select_option("terminal")
+        assert page.locator("#cr-horizon-export").is_disabled()
+        page.locator("#cr-horizon-run").click()
+        assert "Оптимум проверен" in page.locator("#cr-horizon-status").inner_text()
+
         page.locator("#dyn-years").fill("3")
         assert page.locator("#global-csv").is_disabled()
         assert page.locator("#global-results tbody tr").count()==0
