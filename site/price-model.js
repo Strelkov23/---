@@ -68,7 +68,27 @@ const PriceModel=(()=>{
   }
   return [...found.values()].sort((a,b)=>a.id-b.id);
  }
- return {linear,matrix,calculate,labor,parseHours};
+ // Conditional transmission with a user-specified fraction of each group's cost shock
+ // passed onward. Unpassed cost pressure is not an observed margin or profit.
+ function transmission(m,p){
+  const n=m.names.length;matrix(m);
+  if(!m.compatible||m.imported.some(v=>v<0)||m.residual.some(v=>v< -1e-9)||m.demand.some(v=>v<0)||sum(m.demand)<=0)throw Error('Несопоставимая база');
+  const valid=(v,lo,hi)=>Array.isArray(v)&&v.length===n&&v.every(x=>finite(x)&&x>=lo&&x<=hi);
+  if(!valid(p.importShock,-100,300)||!valid(p.residualShock,-100,300)||!valid(p.passThrough,0,100))throw Error('Некорректные параметры переноса затрат');
+  const q=p.passThrough.map(v=>v/100),A=m.A.map((_,i)=>m.A.map(r=>q[i]*r[i])),B=A.map((r,i)=>r.map((v,j)=>(i===j?1:0)-v));
+  const rawImport=m.imported.map((v,i)=>v*p.importShock[i]/100),rawResidual=m.residual.map((v,i)=>v*p.residualShock[i]/100);
+  const direct=rawImport.map((v,i)=>q[i]*(v+rawResidual[i]));
+  const total=linear(B,direct),byImport=linear(B,rawImport.map((v,i)=>v*q[i])),byResidual=linear(B,rawResidual.map((v,i)=>v*q[i]));
+  const mul=(a,x)=>a.map(r=>sum(r.map((v,j)=>v*x[j])));
+  const rounds=[direct];for(let i=0;i<5;i++)rounds.push(mul(A,rounds.at(-1)));
+  const tail=total.map((v,i)=>v-sum(rounds.map(r=>r[i])));
+  const incoming=m.A.map((_,i)=>sum(m.A.map((r,j)=>r[i]*total[j])));
+  const denom=sum(m.demand),weights=m.demand.map(v=>v/denom);
+  const rows=m.names.map((name,i)=>({name,weight:weights[i],change:100*total[i],direct:100*direct[i],indirect:100*(total[i]-direct[i]),importEffect:100*byImport[i],residualEffect:100*byResidual[i],unpassed:100*(1-q[i])*(rawImport[i]+rawResidual[i]+incoming[i]),rounds:rounds.map(r=>100*r[i]),tail:100*tail[i],contribution:100*weights[i]*total[i]}));
+  if(rows.some((r,i)=>!finite(r.change)||r.change< -100-1e-7||Math.abs(r.change-r.importEffect-r.residualEffect)>1e-7*Math.max(1,Math.abs(r.change))))throw Error('Не подтверждён баланс индексов');
+  return {rows,basket:100+sum(rows.map(r=>r.contribution)),basketImport:sum(rows.map(r=>r.weight*r.importEffect)),basketResidual:sum(rows.map(r=>r.weight*r.residualEffect)),basketRounds:rounds.map(r=>100*sum(r.map((v,i)=>weights[i]*v))),basketTail:100*sum(tail.map((v,i)=>weights[i]*v))};
+ }
+ return {linear,matrix,calculate,labor,parseHours,transmission};
 })();
 if(typeof module!=='undefined')module.exports=PriceModel;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -111,4 +131,33 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   $('price-form').addEventListener('input',draw);$('price-form').addEventListener('submit',e=>e.preventDefault());$('price-controls').addEventListener('input',draw);$('price-apply').onclick=()=>{const e=$('price-residual');if(e.validity.valid&&Number.isFinite(e.valueAsNumber)){cost.forEach(x=>x.value=e.value);draw()}};$('price-reset').onclick=()=>{$('price-form').reset();cost.forEach(x=>x.value=0);draw()};
   $('price-labor-controls').addEventListener('input',()=>{fileToken++;laborDraw()});$('price-hour-value').addEventListener('input',laborDraw);draw();laborDraw();
  }catch(e){console.error(e);$('price-status').textContent='Не удалось загрузить базовые коэффициенты.'}
+});
+
+if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
+ const $=id=>document.getElementById(id),form=$('price-form');if(!form)return;
+ const section=document.createElement('section');section.id='price-transmission';
+ const make=(tag,txt,parent=section)=>{const e=document.createElement(tag);e.textContent=txt;parent.append(e);return e;};
+ make('h2','Отраслевой перенос затрат и вклад в индекс корзины');
+ make('p','Изменения импортных и остаточных затрат задаются отдельно для каждой группы. Доля переноса — условное допущение о передаче изменения затрат в расчётный индекс, включая поступающие от поставщиков эффекты. Непереданная часть не является измеренной прибылью. Корзина взвешена по отечественному конечному спросу 2021 года; это не ИПЦ и не прогноз инфляции.');
+ const controls=make('div','');controls.className='table-scroll';
+ const status=make('p','Проверка данных…');status.id='pt-status';status.setAttribute('role','status');
+ const run=make('button','Рассчитать перенос'),exp=make('button','Скачать расчёт CSV');run.id='pt-run';exp.id='pt-export';run.type=exp.type='button';run.disabled=exp.disabled=true;
+ const output=make('div','');output.id='pt-results';output.className='table-scroll';
+ form.closest('section')?.after(section);if(!section.isConnected)form.after(section);
+ const fmt=v=>finiteValue(v)?v.toLocaleString('ru-RU',{maximumFractionDigits:4}):'—',finiteValue=Number.isFinite;
+ const table=(host,heads,rows)=>{const t=document.createElement('table'),h=t.createTHead().insertRow(),b=t.createTBody();for(const name of heads){const th=document.createElement('th');th.textContent=name;th.scope='col';h.append(th);}for(const r of rows){const tr=b.insertRow();for(const v of r){const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v;}}host.replaceChildren(t);};
+ try{
+  const manifest=await Provenance.validateManifest(await load('data-manifest.json')),entry=await Provenance.get(manifest,'price-data.json',root),m=entry.data;
+  const inputs=m.names.map((name,i)=>['importShock','residualShock','passThrough'].map((k,j)=>{const e=document.createElement('input');e.type='number';e.id='pt-'+k+'-'+i;e.min=j===2?0:-100;e.max=j===2?100:300;e.step='any';e.value=j===2?100:0;e.setAttribute('aria-label',name+' — '+['импортные затраты','остаточные затраты','доля переноса'][j]);return e;}));
+  table(controls,['Группа','Шок импорта, %','Шок остатка, %','Перенос, %'],m.names.map((name,i)=>[name,...inputs[i]]));
+  let latest=null;const clear=()=>{latest=null;exp.disabled=true;output.replaceChildren();status.textContent='Параметры изменены. Запустите расчёт.';};inputs.flat().forEach(e=>e.oninput=clear);
+  run.onclick=()=>{clear();try{
+   if(inputs.flat().some(e=>e.value===''||!e.validity.valid))throw Error('Проверьте диапазоны');
+   const p={importShock:inputs.map(a=>a[0].valueAsNumber),residualShock:inputs.map(a=>a[1].valueAsNumber),passThrough:inputs.map(a=>a[2].valueAsNumber)},r=PriceModel.transmission(m,p);latest={p,r};
+   status.textContent='Индекс корзины: '+fmt(r.basket)+' · вклад импорта '+fmt(r.basketImport)+' п.п. · вклад остаточных затрат '+fmt(r.basketResidual)+' п.п. Раунды — вычислительное разложение, не сроки.';
+   table(output,['Группа','Вес, %','Изменение индекса, %','Прямой эффект, п.п.','Косвенный эффект, п.п.','Вклад в корзину, п.п.','Неперенесённый эффект, п.п.'],r.rows.map(a=>[a.name,...[a.weight*100,a.change,a.direct,a.indirect,a.contribution,a.unpassed].map(fmt)]));exp.disabled=false;
+  }catch(e){status.textContent='Расчёт недоступен: '+e.message;}};
+  exp.onclick=()=>{if(!latest)return;const {r,p}=latest;csv('sector-price-transmission.csv',[['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Индекс корзины',r.basket],['Вклад импорта',r.basketImport],['Вклад остатка',r.basketResidual],['Группа','Шок импорта','Шок остатка','Перенос','Вес','Изменение','Импортный эффект','Остаточный эффект','Неперенесённый эффект','Вклад в корзину','Прямой эффект','Раунд 1','Раунд 2','Раунд 3','Раунд 4','Раунд 5','Остаток'],...r.rows.map((a,i)=>[a.name,p.importShock[i],p.residualShock[i],p.passThrough[i],a.weight,a.change,a.importEffect,a.residualEffect,a.unpassed,a.contribution,...a.rounds,a.tail])]);};
+  run.disabled=false;run.onclick();
+ }catch(e){status.textContent='Проверенные данные недоступны: '+e.message;}
 });
