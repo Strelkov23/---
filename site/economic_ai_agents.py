@@ -414,6 +414,7 @@ def build(out,previous,stamp,refresh):
     automatic_signals.quality(out,signals_archive,weekly)
     data['statistical_dossiers']=statistical_dossiers(signals_archive["builds"][0],weekly,read(out,"data-registry.json")["rows"])
 
+    data["sector_dossiers"]=sector_dossiers(read(out,"sectors.json"),read(out,"price-data.json"),{name:provenance.file_info(out/name)["sha256"] for name in ("sectors.json","price-data.json")})
     validate(data)
     return data
 # The statistical agent uses the automatic catalogue diagnostic, not inferred causes.
@@ -455,6 +456,52 @@ def validate_statistical_dossiers(d):
             raise ValueError("Invalid statistical dossier")
         ids.add(r["id"])
     return True
+# Structural evidence for every product group, not a current supplier network.
+SECTOR_NOTE="Два раунда отечественных промежуточных затрат по балансу 2021: A и A². Коэффициенты показывают расчётные рубли выпуска на рубль конечного спроса, а не вероятность разрыва поставок, сроки или текущие мощности. Внутригрупповые связи включены; раунды не являются полным мультипликатором."
+def sector_dossiers(balance,prices,hashes):
+    names=balance["names"];n=len(names)
+    if not 1<=n<=100 or any(not isinstance(x,str) or not x for x in names) or len(set(names))!=n:raise ValueError("Invalid product groups")
+    def vector(v):return isinstance(v,list) and len(v)==n and all(finite(x) for x in v)
+    def matrix(v):return isinstance(v,list) and len(v)==n and all(vector(r) for r in v)
+    x=balance["output"];flows=balance["flows"]
+    if not vector(x) or any(v<=0 for v in x) or not matrix(flows) or any(v<0 for r in flows for v in r):raise ValueError("Invalid domestic flows")
+    if prices["year"]!=2021 or prices["names"]!=names or prices["output"]!=x or not matrix(prices["A"]) or not vector(prices["imported"]) or any(v<0 for v in prices["imported"]):raise ValueError("Incompatible price coefficients")
+    A=[[flows[i][j]/x[j] for j in range(n)] for i in range(n)]
+    if any(abs(A[i][j]-prices["A"][i][j])>1e-10*max(1,A[i][j]) for i in range(n) for j in range(n)):raise ValueError("Technical coefficients do not reconcile")
+    if set(hashes)!={"sectors.json","price-data.json"} or any(not re.fullmatch(r"[a-f0-9]{64}",v) for v in hashes.values()):raise ValueError("Invalid sector source hashes")
+    rows=[]
+    for j,name in enumerate(names):
+        direct=[A[i][j] for i in range(n)]
+        indirect=[sum(A[i][k]*A[k][j] for k in range(n)) for i in range(n)]
+        first=sum(direct);second=sum(indirect)
+        upstream=[]
+        for i in sorted(range(n),key=lambda i:(-indirect[i],i)):
+            if indirect[i]<=0:continue
+            via=sorted((dict(group=k,value=A[i][k]*A[k][j]) for k in range(n) if A[i][k]*A[k][j]>0),key=lambda r:(-r["value"],r["group"]))
+            upstream.append(dict(group=i,direct=direct[i],second_round=indirect[i],top_paths=via[:3],other_paths=sum(r["value"] for r in via[3:])))
+        # Sales exposure denominator excludes final demand. Never mix with purchase shares.
+        sales=sum(flows[j])
+        buyers=sorted((dict(group=k,flow=flows[j][k],share=flows[j][k]/sales) for k in range(n) if sales>0 and flows[j][k]>0),key=lambda r:(-r["flow"],r["group"]))
+        suppliers=sorted((dict(group=i,coefficient=v,share=v/first) for i,v in enumerate(direct) if first>0 and v>0),key=lambda r:(-r["coefficient"],r["group"]))
+        import_first=prices["imported"][j];import_second=sum(prices["imported"][i]*direct[i] for i in range(n))
+        rows.append(dict(group=j,name=name,output_million=x[j],domestic_first=first,domestic_second=second,import_direct=import_first,import_via_first_round=import_second,
+            suppliers=suppliers,buyers=buyers,upstream=upstream,sales_million=sales,
+            checks=["Сверить актуальный выпуск и цены с первичными рядами.","Проверить возможность замены конкретных товаров и поставщиков.","Проверить мощности, импортные и трудовые ограничения в отдельной модели."]))
+    return dict(schema=1,year=2021,note=SECTOR_NOTE,names=names,hashes=hashes,rows=rows)
+def validate_sector_dossiers(d):
+    x=d["sector_dossiers"];n=len(x["names"])
+    if x["schema"]!=1 or x["year"]!=2021 or x["note"]!=SECTOR_NOTE or not n or len(x["rows"])!=n or set(x["hashes"])!={"sectors.json","price-data.json"} or any(not re.fullmatch(r"[a-f0-9]{64}",v) for v in x["hashes"].values()):raise ValueError("Invalid sector report")
+    def close(a,b):return finite(a) and finite(b) and abs(a-b)<=1e-9*max(1,abs(a),abs(b))
+    for j,r in enumerate(x["rows"]):
+        if r["group"]!=j or r["name"]!=x["names"][j] or any(not finite(r[k]) or r[k]<0 for k in ("output_million","domestic_first","domestic_second","import_direct","import_via_first_round","sales_million")):raise ValueError("Invalid group result")
+        if not close(sum(a["coefficient"] for a in r["suppliers"]),r["domestic_first"]) or not close(sum(a["flow"] for a in r["buyers"]),r["sales_million"]) or not close(sum(a["second_round"] for a in r["upstream"]),r["domestic_second"]):raise ValueError("Sector totals do not reconcile")
+        for a in r["upstream"]:
+            if not close(sum(p["value"] for p in a["top_paths"])+a["other_paths"],a["second_round"]):raise ValueError("Path totals do not reconcile")
+        for key in ("suppliers","buyers","upstream"):
+            groups=[a["group"] for a in r[key]]
+            if len(groups)!=len(set(groups)) or any(type(i) is not int or not 0<=i<n for i in groups):raise ValueError("Invalid group links")
+        if r["suppliers"] and not close(sum(a["share"] for a in r["suppliers"]),1) or r["buyers"] and not close(sum(a["share"] for a in r["buyers"]),1):raise ValueError("Invalid shares")
+    return True
 def validate(d):
     if d["schema"]!=1 or d["note"]!=NOTE or d["mode"] not in ("scheduled_refresh","offline_build") or datetime.fromisoformat(d["built"]).tzinfo is None:raise ValueError("Invalid agent report")
     if [r["id"] for r in d["agents"]]!=["coverage","discovery","quality","research","forecast","search","diagnostics","planning"]:raise ValueError("Agent registry")
@@ -471,6 +518,7 @@ def validate(d):
     if 'signal_dossiers' in d:
         if 'signal_memory' not in d or d['signal_dossiers']!=signal_dossiers(d['agents'],d['signal_memory']):raise ValueError('Invalid signal dossiers')
     if 'statistical_dossiers' in d:validate_statistical_dossiers(d)
+    if 'sector_dossiers' in d:validate_sector_dossiers(d)
     for d in d["agents"][3]["items"]:
         if not safe_url(d["url"]) or d["kind"] not in ("news","papers"):raise ValueError("Unsafe document")
     return True
