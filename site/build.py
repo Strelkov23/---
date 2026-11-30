@@ -235,6 +235,7 @@ for f in ["iv-lab-nav.js","iv-scenario-store.js","iv-energy-structure.js","iv-or
     shutil.copy(f,out/f)
 shutil.copy("agent-verification.js",out/"agent-verification.js")
 shutil.copy("modeling-agent.js",out/"modeling-agent.js")
+shutil.copy("model-executor.js",out/"model-executor.js")
 page("index.html",Path("home.html").read_text().replace("<!--DIRECTORY-->",navigation.cards()))
 navigation.publish(page)
 write('site-search.json',navigation.search_entries())
