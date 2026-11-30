@@ -188,6 +188,7 @@ with sync_playwright() as p:
     # Do not send the materials to the external provider.
     page.locator("#rp-syn-question").evaluate("(el)=>{el.value='Новый вопрос';el.dispatchEvent(new Event('input',{bubbles:true}))}")
     assert page.locator("#rp-syn-ai").is_disabled()
+    assert not page.locator("#gea-model-evidence").is_visible()
     modified=json.loads(Path(stat.value.path()).read_text())
     row=next(r for r in modified["series"][0]["summary"]["rows"] if r["value"] is not None)
     row["value"]+=max(1,abs(row["value"])*.001)
@@ -216,6 +217,8 @@ with sync_playwright() as p:
     page.locator("#rp-lit-ai").click()
     page.wait_for_function("document.querySelector('#gea-model-preview').textContent.includes('SHA-256 подборки фрагментов')")
     assert "синтетический текст" in page.locator("#gea-model-preview").inner_text()
+    page.locator("#rp-lit-query").fill("Другой запрос")
+    assert not page.locator("#gea-model-evidence").is_visible()
     page.reload(wait_until="load")
     page.locator("#rp-select").select_option(project)
     assert page.locator("#rp-lit-list details").count()==1
