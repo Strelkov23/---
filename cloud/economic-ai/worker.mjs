@@ -189,10 +189,10 @@ export async function handle(request,env){
   dailyLimit(env.DAILY_REQUEST_LIMIT);
   const ip=request.headers.get("CF-Connecting-IP");
   if(!ip||ip.length>64)return err(403,"forbidden");
-  const rate=await env.IP_LIMIT.limit({key:ip});if(rate?.success!==true)return err(429,"busy");
+  const rate=await env.IP_LIMIT.limit({key:ip});if(rate?.success!==true)return json(429,{error:"rate_limited",retry_after_seconds:60});
   const stub=env.ADMISSION.get(env.ADMISSION.idFromName("economic-ai-admission-v1"));
   const admission=await stub.fetch("https://admission.internal/admit",{method:"POST"});
-  if(admission.status===429)return err(429,"busy");
+  if(admission.status===429)return json(429,{error:"daily_limit",reset_at:new Date(Math.floor(Date.now()/86400000+1)*86400000).toISOString()});
   if(admission.status!==204)return err(503,"model_unavailable");
   if(request.signal.aborted)return err(503,"model_unavailable");
   const result=await withDeadline(()=>env.AI.run(MODEL,prepareInference(payload)),45000);
