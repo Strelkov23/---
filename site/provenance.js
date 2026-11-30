@@ -43,6 +43,32 @@ const Provenance=(()=>{
   const {bytes,sha256}=await getBytes(m,name,base);
   return {data:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)),sha256};
  }
- return {digest,validateManifest,verify,get,getBytes,validPath};
+ // Opt-in per-page reader. A hit means previously verified bytes of the exact
+ // current manifest entry, not a new network observation. Default reads remain fresh.
+ function createReader({maxBytes=16*1024*1024,maxEntry=8*1024*1024,maxEntries=32}={}){
+  if(![maxBytes,maxEntry,maxEntries].every(n=>Number.isSafeInteger(n)&&n>0)||maxEntry>maxBytes)throw Error('Недопустимый лимит кеша');
+  const cache=new Map();let used=0,scope=null,generation=0;
+  function clear(){cache.clear();used=0;scope=null;generation++}
+  async function read(m,name,base=''){
+   if(!/\.(?:json|geojson)$/.test(name)||!validPath(name)||!Object.hasOwn(m.files,name)||!validEntry(m.files[name]))throw Error('Некорректный набор');
+   const entry=m.files[name],next=JSON.stringify([base,m.data_fingerprint]);
+   if(next!==scope){clear();scope=next}
+   const token=generation,key=JSON.stringify([name,entry.sha256,entry.bytes]);
+   let value=cache.get(key);
+   if(value){cache.delete(key);cache.set(key,value)}
+   else{
+    value=await getBytes(m,name,base);
+    if(token===generation&&value.bytes.byteLength<=maxEntry&&!cache.has(key)){
+     while(cache.size&&(cache.size>=maxEntries||used+value.bytes.byteLength>maxBytes)){
+      const oldest=cache.keys().next().value;used-=cache.get(oldest).bytes.byteLength;cache.delete(oldest);
+     }
+     cache.set(key,value);used+=value.bytes.byteLength;
+    }
+   }
+   return {data:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(value.bytes)),sha256:value.sha256};
+  }
+  return {get:read,clear,stats:()=>({entries:cache.size,bytes:used})};
+ }
+ return {digest,validateManifest,verify,get,getBytes,validPath,createReader};
 })();
 if(typeof module!=='undefined')module.exports=Provenance;
