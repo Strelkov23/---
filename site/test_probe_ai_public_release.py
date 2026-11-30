@@ -20,7 +20,7 @@ class ProbeTests(unittest.TestCase):
     def test_exact_release(self):
         result = self.run_probe()
         self.assertTrue(result["passed"])
-        self.assertEqual(len(result["checks"]), 8)
+        self.assertEqual(len(result["checks"]), 2+len(SCRIPTS)+len(PAGES))
 
     def test_stale_revision(self):
         self.payload["source-version.txt"] = ("b"*40).encode()
@@ -42,6 +42,19 @@ class ProbeTests(unittest.TestCase):
         self.payload[PAGES[1]] = HTML.replace(SCRIPTS[1].encode(), b'other.js')
         self.assertFalse(self.run_probe()["passed"])
 
+    def test_revision_changes_during_probe(self):
+        reads = 0
+        def reader(b,n,r):
+            nonlocal reads
+            if n=="source-version.txt":
+                reads += 1
+                if reads==2:
+                    return ("b"*40).encode()
+            return self.payload[n]
+        result = probe(BASE, REV, reader, lambda r,n:n.encode())
+        self.assertFalse(result["passed"])
+        self.assertFalse(result["checks"][-1]["pass"])
+
     def test_invalid_inputs(self):
         with self.assertRaises(ValueError):
             probe("http://example.test/", REV)
@@ -57,7 +70,7 @@ class ProbeTests(unittest.TestCase):
             return self.payload[n]
         result = probe(BASE, REV, reader, lambda r,n:n.encode())
         self.assertFalse(result["passed"])
-        self.assertEqual(len(result["checks"]),8)
+        self.assertEqual(len(result["checks"]),2+len(SCRIPTS)+len(PAGES))
 
 if __name__ == "__main__":
     unittest.main()
