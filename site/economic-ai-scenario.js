@@ -189,7 +189,27 @@ const EconomicAIScenario=(function scenarioCore(){
   }
   return {year:fiscal.year,programmes,excluded,note:"Только документированные отдельные госпрограммы федерального бюджета в совпадающем году. Условные суммы последнего периода сохраняют долю фактических расходов каждой программы. Это не утверждённые ассигнования, оценка эффективности или полный перечень. Ведомственные расходы, проекты внутри программ и общие итоги не прибавляются."};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes};
+ // Separate company physical series; no supplier links inferred from common products.
+ function developmentEnterprises(data,plan,closedYear){
+  if(data?.schema!==1||!Array.isArray(data.rows)||!Number.isInteger(closedYear)||!Number.isInteger(plan?.years)||plan.years<1||plan.years>15||!Array.isArray(plan.variants))throw Error("Нет проверенного корпоративного набора.");
+  const counts=new Map();
+  for(const r of data.rows)counts.set(r.id,(counts.get(r.id)||0)+1);
+  const rows=[],excluded=[];
+  for(const r of data.rows){
+   if(r.origin==="external_compilation")continue;
+   if(typeof r.id!=="string"||!r.id||counts.get(r.id)!==1||r.verification!=="document_rechecked"||!Number.isInteger(r.year)||r.year>closedYear||!Number.isFinite(r.value)||r.value<0||typeof r.title!=="string"||!r.title||typeof r.unit!=="string"||!r.unit||typeof r.scope!=="string"||!r.scope||typeof r.source!=="string"||!/^https:\/\//.test(r.source)||typeof r.checked!=="string"||!Number.isFinite(Date.parse(r.checked))){excluded.push({id:r.id??null,reason:"missing_or_unverified"});continue;}
+   const scenarios=plan.variants.map(v=>{
+    const growth=v.params.growth;
+    if(!Number.isFinite(growth)||growth< -10||growth>20)throw Error("Некорректный темп.");
+    const periods=Array.from({length:plan.years},(_,i)=>({year:r.year+i+1,value:r.value*(1+growth/100)**(i+1)}));
+    if(periods.some(p=>!Number.isFinite(p.value)))throw Error("Некорректный результат.");
+    return {id:v.id,title:v.title,periods,terminal:periods.at(-1).value};
+   });
+   rows.push({id:r.id,title:r.title,scope:r.scope,unit:r.unit,year:r.year,base:r.value,source:r.source,reference:r.reference??null,checked:r.checked,newerUnverified:!!r.newer_unverified,limit:r.limit??null,scenarios});
+  }
+  return {rows,excluded,note:"Отдельные показатели корпоративного раскрытия, сверенные с документами, не независимый аудит. Для каждого показателя условно применяется численно равный темп сценария. Это иллюстрация траектории, а не прогноз предприятия, не проверка мощности и не план поставок. Периоды отсчитываются от последнего проверенного года каждого ряда; разные единицы и контуры не суммируются. Связи поставщиков и потребителей требуют отдельных подтверждённых данных."};
+ }
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -350,7 +370,23 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    }catch{if(token!==serial)return;node("p",fiscal.reason,fiscalHost);}
    if(token!==serial)return;
    node("p","Условные расчёты пока не образуют согласованный общий план финансирования. Требуются межмодельные связи и дополнительные данные.",result);
-   report={schema:5,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
+   const enterpriseHost=node("section","");node("h3","Предприятия: физические показатели",enterpriseHost);
+   status.textContent="Проверка корпоративных наблюдений…";
+   let enterprises={state:"unavailable",reason:"Сверенные корпоративные наблюдения недоступны."};
+   try{
+    const source=await Provenance.get(m,"economic-ai-physical.json",root);
+    if(token!==serial)return;
+    const c=EconomicAIScenario.developmentEnterprises(source.data,plan,Number(m.built.slice(0,4))-1);
+    enterprises={state:c.rows.length?"calculated":"unavailable",source:{name:"economic-ai-physical.json",sha256:source.sha256},...c};
+    node("p",c.note,enterpriseHost);node("p","Доступно рядов: "+c.rows.length+"; исключено: "+c.excluded.length+".",enterpriseHost);
+    if(c.rows.length){
+     const ew=node("div","",enterpriseHost);ew.className="table-scroll";const et=node("table","",ew),eh=et.createTHead().insertRow();
+     for(const label of ["Показатель","База, год","Единица","Факт",...plan.variants.map(v=>v.title+": конец горизонта")]){const th=node("th",label,eh);th.scope="col";}
+     const eb=et.createTBody();for(const p of c.rows){const r=eb.insertRow();const cell=r.insertCell();const link=node("a",p.title,cell);link.href=p.source;for(const x of [p.year,p.unit,fmt(p.base),...p.scenarios.map(v=>fmt(v.terminal))])r.insertCell().textContent=x;}
+    }else node("p","Нет подходящих наблюдений.",enterpriseHost);
+   }catch{if(token!==serial)return;node("p",enterprises.reason,enterpriseHost);}
+   if(token!==serial)return;
+   report={schema:6,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
   finally{button.disabled=false;}
  };
