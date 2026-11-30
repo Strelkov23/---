@@ -1,0 +1,106 @@
+"""Acceptance checks on published data, browser interaction and reproducible model exports."""
+import json
+import os
+import math
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+manifest=json.loads(Path("data-manifest.json").read_text())
+capital=json.loads(Path("capital-data.json").read_text())["capacity"]
+year=max(r["year"] for r in capital)
+valid=[r for r in capital if r["year"]==year and isinstance(r["utilization_pct"],(int,float)) and 0<r["utilization_pct"]<=100
+       and sum(q["year"]==year and q["code"]==r["code"] for q in capital)==1]
+assert len(valid)>=3,"Insufficient unambiguous product observations"
+product=valid[0]["code"]
+models={
+ "sp-potential":("sp-potential-export","capital-data.json"),
+ "sp-investment":("sp-investment-export","capital-data.json"),
+ "sp-policy":("sp-policy-export","capital-data.json"),
+ "sp-fiscal":("sp-fiscal-export","capital-data.json"),
+ "sp-credit":("sp-credit-export","capital-data.json"),
+ "sp-portfolio":("sp-portfolio-export","capital-data.json"),
+ "sp-resilience":("sp-resilience-export","price-data.json"),
+ "sp-integrated":("sp-integrated-export","capital-data.json"),
+}
+def open_panel(page,selector):
+    panel=page.locator("#"+selector)
+    details=panel.locator(":scope > details")
+    if details.count() and details.get_attribute("open") is None:
+        details.locator("summary").click()
+    return panel
+
+def ready(page,button):
+    page.wait_for_function("(id)=>{const e=document.getElementById(id);return e&&!e.disabled}",arg=button,timeout=30000)
+def export(page,button,source):
+    ready(page,button)
+    with page.expect_download() as download:
+        page.locator("#"+button).click()
+    d=json.loads(Path(download.value.path()).read_text())
+    assert d["schema"]==1 and d["fingerprint"]==manifest["data_fingerprint"],button
+    sha=d.get("source_sha256") or d.get("hashes",{}).get(source)
+    assert sha==manifest["files"][source]["sha256"],button
+    assert isinstance(d["result"],dict) and d["result"],button
+    return d
+
+def finite_result(x):
+    if isinstance(x,float):assert math.isfinite(x)
+    elif isinstance(x,list):
+        for v in x:finite_result(v)
+    elif isinstance(x,dict):
+        for v in x.values():finite_result(v)
+
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path=os.environ.get("CHROME_BIN","/usr/bin/google-chrome"),args=["--no-sandbox","--disable-dev-shm-usage"])
+    page=browser.new_page(viewport={"width":1440,"height":900},accept_downloads=True)
+    errors=[]
+    page.on("pageerror",lambda e:errors.append(str(e)))
+    from urllib.parse import urlencode
+    params={}
+    for prefix in ("sp-potential","sp-investment","sp-policy","sp-fiscal","sp-credit","sp-integrated"):
+        params[prefix+"-year"]=year
+        params[prefix+"-product"]=product
+    page.goto("http://localhost:8765/sector-passports.html?"+urlencode(params)+"#sp-integrated",wait_until="load")
+    page.wait_for_function("document.querySelector('#sp-integrated details').open")
+    for section,(button,source) in models.items():
+        open_panel(page,section)
+        data=export(page,button,source)
+        finite_result(data["result"])
+        if section=="sp-integrated":
+            for variant in ("A","B"):
+                r=data["result"][variant]
+                assert all(abs(row["residual"])<1e-6*max(1,abs(row["resource"])) for row in r["rows"])
+                t=r["totals"]
+                assert math.isclose(t["producerPV"]+t["publicPV"]+t["bankPV"],t["resourcePV"],rel_tol=1e-8,abs_tol=1e-6)
+    # Changing input must invalidate the previous export until a fresh calculation.
+    field=page.locator("#sp-integrated-form input[type=number]").first
+    field.fill("3")
+    assert page.locator("#sp-integrated-export").is_disabled()
+    page.locator("#sp-integrated-form button[type=submit]").click()
+    d=export(page,"sp-integrated-export","capital-data.json")
+    assert len(d["result"]["A"]["rows"])==3
+    assert not errors,errors
+
+    for route,section,button,source in (
+        ("technology.html","tech-appraisal","tech-appraisal-export","price-data.json"),
+        ("labor.html","labor-workforce","workforce-export","labor-data.json"),
+        ("prices.html","trade-exposure","trade-exposure-export","price-data.json"),
+        ("territorial-plan.html","territorial-placement","placement-export","regional-manufacturing.json"),
+    ):
+        page.goto("http://localhost:8765/"+route,wait_until="load")
+        panel=open_panel(page,section)
+        if section=="territorial-placement":
+            page.wait_for_function("document.querySelectorAll('#placement-fields input').length>0",timeout=30000)
+            panel.locator("button[type=submit]").click()
+        d=export(page,button,source)
+        finite_result(d["result"])
+        assert not errors,errors
+    page.close()
+    mobile=browser.new_page(viewport={"width":390,"height":844},accept_downloads=True)
+    mobile.goto("http://localhost:8765/sector-passports.html?"+urlencode(params),wait_until="load")
+    assert mobile.locator("#sp-investment details").get_attribute("open") is None
+    mobile.locator(".rm-quick-nav a[href='#sp-investment']").click()
+    assert mobile.locator("#sp-investment details").get_attribute("open") is not None
+    ready(mobile,"sp-investment-export")
+    assert mobile.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
+    browser.close()
+print("Sector model browser acceptance: 12 reproducible exports, input invalidation, mobile navigation")
