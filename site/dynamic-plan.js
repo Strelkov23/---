@@ -148,11 +148,20 @@ const DynamicPlan=(()=>{
   const n=m.names.length,T=p.years;
   if(n>25||T>10)throw Error('Оптимизация доступна для не более 25 групп и 10 периодов');
   const B=p.budget,retention=p.depreciation.map(v=>1-v/100),initial=reference.initial;
+  const labor=p.fullLabor??null;
+  if(labor!==null&&(!finite(labor.cap)||labor.cap<0||labor.cap>1e12||!Array.isArray(labor.intensity)||labor.intensity.length!==n||labor.intensity.some(v=>!finite(v)||v<0||v>1e9)||!labor.intensity.some(v=>v>0)||!Array.isArray(labor.productivity)||labor.productivity.length!==n||labor.productivity.some(v=>!finite(v)||v< -10||v>20)))throw Error('Некорректные допущения полного труда');
+  const laborPeriods=reference.rows.map((r,t)=>{
+   if(!labor)return {need:null,upper:1,coefficients:null};
+   const coefficients=labor.intensity.map((v,i)=>v/(1+labor.productivity[i]/100)**(t+1));
+   const need=sum(r.groups.map((g,i)=>g.targetOutput*coefficients[i]));
+   if(!finite(need))throw Error('Некорректная потребность в труде');
+   return {need,upper:need>0?Math.min(1,labor.cap/need):1,coefficients};
+  });
   const idx=(t,i)=>T+t*n+i,size=T+T*n;
   const A=[],b=[],labels=[],row=()=>Array(size).fill(0);
   const add=(a,v,label)=>{A.push(a);b.push(v);labels.push(label)};
   for(let t=0;t<T;t++){
-   const limit=row();limit[t]=1;add(limit,1,'alpha:'+t);
+   const limit=row();limit[t]=1;add(limit,laborPeriods[t].upper,'alpha/labor:'+t);
    const budget=row();for(let i=0;i<n;i++)budget[idx(t,i)]=1;add(budget,B>0?1:0,'budget:'+t);
    for(let i=0;i<n;i++){
     const target=reference.rows[t].groups[i].target,base=initial[i]*retention[i]**(t+1),scale=Math.max(1,target,base,B);
@@ -172,16 +181,20 @@ const DynamicPlan=(()=>{
     const start=stock[i],retained=start*retention[i],investment=Math.max(0,lp.x[idx(t,i)]*B),end=retained+investment,target=reference.rows[t].groups[i].target,targetOutput=reference.rows[t].groups[i].targetOutput;
     return {name,start,retained,replacement:start-retained,investment,end,target,targetOutput,capacity:end/p.ratio[i],gap:Math.max(0,target-end)};
    });
-   const investment=sum(groups.map(g=>g.investment)),alpha=Math.min(1,...groups.map(g=>g.target>0?g.end/g.target:1));
+   const investment=sum(groups.map(g=>g.investment)),capacityUpper=Math.min(1,...groups.map(g=>g.target>0?g.end/g.target:1)),alpha=Math.min(capacityUpper,laborPeriods[t].upper);
+   const laborUsed=labor?laborPeriods[t].need*alpha:null;
+   if(labor&&laborUsed>labor.cap+1e-6*Math.max(1,labor.cap))throw Error('Нарушено трудовое ограничение');
    if(investment>B+1e-6*Math.max(1,B)||lp.x[t]>alpha+1e-6||groups.some(g=>!Object.values(g).slice(1).every(finite)||Math.abs(g.end-g.retained-g.investment)>1e-8*Math.max(1,g.end)))throw Error('Нарушена допустимость инвестиционного календаря');
    const targetOutput=reference.rows[t].targetOutput;
-   rows.push({year:t+1,alpha,investment,targetOutput,balancedCapacity:alpha*targetOutput,gap:sum(groups.map(g=>g.gap)),groups});
+   rows.push({year:t+1,alpha,capacityUpper,laborUpper:laborPeriods[t].upper,laborNeed:laborPeriods[t].need,laborUsed,laborBinding:!!labor&&alpha<1&&Math.abs(alpha-laborPeriods[t].upper)<1e-8,investment,targetOutput,balancedCapacity:alpha*targetOutput,gap:sum(groups.map(g=>g.gap)),groups});
    stock=groups.map(g=>g.end);
   }
   const scoreOf=rs=>objective==='terminal'?rs.at(-1).balancedCapacity:sum(rs.map(r=>r.balancedCapacity));
+  const clipped=rs=>rs.map((r,t)=>{const alpha=Math.min(r.alpha,laborPeriods[t].upper);return {...r,alpha,balancedCapacity:alpha*r.targetOutput};});
+  const referenceRows=clipped(reference.rows),localRows=clipped(local.rows);
   const score=scoreOf(rows),primal=lp.objective*weightScale,upper=lp.dualObjective*weightScale;
-  if(Math.abs(score-primal)>tolerance||score>upper+tolerance||[reference,local].some(r=>scoreOf(r.rows)>score+tolerance))throw Error('Не подтверждена цель оптимизации горизонта');
-  return {objective,rows,score,upper,gap:lp.gap*weightScale,tolerance,variables:size,constraints:A.length,totalInvestment:sum(rows.map(r=>r.investment)),comparison:[{id:'maintenance',score:scoreOf(reference.rows),terminal:reference.rows.at(-1).alpha},{id:'maximin',score:scoreOf(local.rows),terminal:local.rows.at(-1).alpha}]};
+  if(Math.abs(score-primal)>tolerance||score>upper+tolerance||[referenceRows,localRows].some(r=>scoreOf(r)>score+tolerance))throw Error('Не подтверждена цель оптимизации горизонта');
+  return {objective,rows,score,upper,gap:lp.gap*weightScale,tolerance,variables:size,constraints:A.length,totalInvestment:sum(rows.map(r=>r.investment)),laborEnabled:!!labor,comparison:[{id:'maintenance',score:scoreOf(referenceRows),terminal:referenceRows.at(-1).alpha},{id:'maximin',score:scoreOf(localRows),terminal:localRows.at(-1).alpha}]};
  }
  return {calculate,allocateNext,compare,sensitivity,laborNeed,laborUpper,paramRows,capitalReproduction,capitalMaximin,capitalHorizon};
 })();
@@ -289,21 +302,33 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   make('h3','Оптимизация всего инвестиционного горизонта',optSection);
   make('p','Линейная модель распределяет инвестиции по всем периодам одновременно. Цель — сумма условного сбалансированного выпуска на конец периодов либо выпуск в последнем периоде. Не ВВП, не прогноз, не оценка общественного благосостояния. До 10 периодов. Оптимизатор не минимизирует общий расход при равной цели.',optSection);
   const ol=make('label','Цель',optSection),objective=make('select','',ol);objective.id='cr-horizon-objective';objective.replaceChildren(new Option('Суммарный выпуск за горизонт','cumulative'),new Option('Выпуск в конце горизонта','terminal'));
+  const laborLabel=make('label','Учитывать общий трудовой ресурс ',optSection),laborEnabled=make('input','',laborLabel);laborEnabled.type='checkbox';laborEnabled.id='cr-full-labor';
+  const laborPanel=make('div','',optSection);laborPanel.hidden=true;
+  make('p','Полные трудовые коэффициенты задаются пользователем в человеко-летах на млрд ₽ выпуска 2021 года; рост производительности — по каждой группе за период. Лимит относится ко всему модельному выпуску, а не только приросту. Не статистика занятости. Стратегии сравнения сохраняют свои инвестиционные календари, выпуск ограничивается трудом.',laborPanel);
+  const laborCap=field(laborPanel,'Общий доступный труд, человеко-лет за период','cr-full-labor-cap','',0,1e12);
+  const laborTable=make('div','',laborPanel);laborTable.className='table-scroll';
+  const laborInputs=m.names.map((name,i)=>{const g=document.createElement('div');return [field(g,'Трудоёмкость: '+name,'cr-labor-intensity-'+i,'',0,1e9),field(g,'Рост производительности: '+name,'cr-labor-productivity-'+i,0,-10,20)];});
+  table(laborTable,['Группа','Человеко-лет на млрд ₽','Рост производительности, %'],m.names.map((name,i)=>[name,...laborInputs[i]]));
   const optRun=make('button','Оптимизировать горизонт',optSection),optExport=make('button','Скачать календарь CSV',optSection);optRun.type=optExport.type='button';optRun.id='cr-horizon-run';optExport.id='cr-horizon-export';optExport.disabled=true;
   const optStatus=make('p','',optSection),optTable=make('div','',optSection);optStatus.id='cr-horizon-status';optStatus.setAttribute('role','status');optTable.id='cr-horizon-results';optTable.className='table-scroll';
   let optimized=null;
   const clearOpt=()=>{optimized=null;optExport.disabled=true;optTable.replaceChildren();optStatus.textContent='Параметры изменены. Запустите оптимизацию.'};
-  for(const e of [years,budget,...inputs.flat(),objective]){e.addEventListener('input',clearOpt);e.addEventListener('change',clearOpt);}
+  for(const e of [years,budget,...inputs.flat(),objective,laborEnabled,laborCap,...laborInputs.flat()]){e.addEventListener('input',clearOpt);e.addEventListener('change',clearOpt);}
+  laborEnabled.addEventListener('change',()=>{laborPanel.hidden=!laborEnabled.checked;});
   optRun.onclick=()=>{
    clearOpt();try{
     if([years,budget,...inputs.flat()].some(e=>e.value===''||!e.validity.valid))throw Error('Проверьте параметры');
     const p={years:years.valueAsNumber,budget:budget.valueAsNumber,ratio:inputs.map(a=>a[0].valueAsNumber),depreciation:inputs.map(a=>a[1].valueAsNumber),growth:inputs.map(a=>a[2].valueAsNumber)};
+    if(laborEnabled.checked){
+     if([laborCap,...laborInputs.flat()].some(e=>e.value===''||!e.validity.valid))throw Error('Заполните все трудовые коэффициенты и лимит');
+     p.fullLabor={cap:laborCap.valueAsNumber,intensity:laborInputs.map(a=>a[0].valueAsNumber),productivity:laborInputs.map(a=>a[1].valueAsNumber)};
+    }
     const r=DynamicPlan.capitalHorizon(m,p,objective.value,ResourcePlan.solve);optimized={r,p};
     optStatus.textContent='Оптимум проверен: '+fmt(r.score)+' млрд ₽ · верхняя оценка '+fmt(r.upper)+' · невязка '+r.gap.toExponential(3)+' · инвестиции '+fmt(r.totalInvestment)+' млрд ₽ · восстановление базы: '+fmt(r.comparison[0].score)+' · локальный максимум: '+fmt(r.comparison[1].score);
-    table(optTable,['Период','Доля мощности, %','Условный сбалансированный выпуск','Инвестиции','Дефицит капитала'],r.rows.map(a=>[a.year,fmt(100*a.alpha),fmt(a.balancedCapacity),fmt(a.investment),fmt(a.gap)]));optExport.disabled=false;
+    table(optTable,['Период','Доля выпуска, %','Условный сбалансированный выпуск','Инвестиции','Дефицит капитала','Труд для цели','Использовано труда','Трудовой предел, %'],r.rows.map(a=>[a.year,fmt(100*a.alpha),fmt(a.balancedCapacity),fmt(a.investment),fmt(a.gap),fmt(a.laborNeed),fmt(a.laborUsed),r.laborEnabled?fmt(100*a.laborUpper):'—']));optExport.disabled=false;
    }catch(e){optStatus.textContent='Оптимизация недоступна: '+e.message;}
   };
-  optExport.onclick=()=>{if(!optimized)return;const {r,p}=optimized;csv('capital-horizon-2021.csv',[['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Цель',r.objective],['Значение цели',r.score],['Верхняя оценка',r.upper],['Невязка',r.gap],['Бюджет периода',p.budget],['Период','Группа','Капиталоёмкость','Амортизация, %','Рост спроса, %','Запас на начало','Амортизация','Инвестиции','Запас на конец','Целевой запас','Дефицит','Доля мощности'],...r.rows.flatMap(a=>a.groups.map((g,i)=>[a.year,g.name,p.ratio[i],p.depreciation[i],p.growth[i],g.start,g.replacement,g.investment,g.end,g.target,g.gap,a.alpha]))])};
+  optExport.onclick=()=>{if(!optimized)return;const {r,p}=optimized;csv('capital-horizon-2021.csv',[['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Цель',r.objective],['Значение цели',r.score],['Верхняя оценка',r.upper],['Невязка',r.gap],['Бюджет периода',p.budget],['Общий трудовой лимит',p.fullLabor?.cap??'не задан'],['Период','Группа','Капиталоёмкость','Амортизация, %','Рост спроса, %','Запас на начало','Амортизация','Инвестиции','Запас на конец','Целевой запас','Дефицит','Доля выпуска','Трудоёмкость базы','Рост производительности','Общая потребность труда','Общий использованный труд'],...r.rows.flatMap(a=>a.groups.map((g,i)=>[a.year,g.name,p.ratio[i],p.depreciation[i],p.growth[i],g.start,g.replacement,g.investment,g.end,g.target,g.gap,a.alpha,p.fullLabor?.intensity[i]??'',p.fullLabor?.productivity[i]??'',a.laborNeed??'',a.laborUsed??'']))])};
   run.disabled=false;run.onclick();
  }catch(e){status.textContent='Баланс недоступен: '+e.message}
 });
