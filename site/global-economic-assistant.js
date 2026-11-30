@@ -4105,7 +4105,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
   };
  }
  // A detached, explicitly prepared statistical evidence selection, not chat history.
- if(["scenario.html","prices.html","forecast.html","technology.html"].includes(page)){
+ if(["scenario.html","prices.html","forecast.html","technology.html","sector-passports.html","labor.html"].includes(page)){
   const evidenceBox=add(form,"details","");evidenceBox.id="gea-model-evidence";evidenceBox.hidden=true;
   add(evidenceBox,"summary","Результаты расчётной модели");
   const evidencePreview=add(evidenceBox,"div","");evidencePreview.id="gea-model-preview";

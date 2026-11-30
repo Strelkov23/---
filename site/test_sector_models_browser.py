@@ -66,6 +66,10 @@ with sync_playwright() as p:
         data=export(page,button,source)
         finite_result(data["result"])
         if section=="sp-integrated":
+            page.locator("#"+button+"-ai").click()
+            assert manifest["data_fingerprint"] in page.locator("#gea-model-preview").inner_text()
+            assert page.locator("#gea-model-send").is_visible()
+            # Local preview only; no cloud requests.
             for variant in ("A","B"):
                 r=data["result"][variant]
                 assert all(abs(row["residual"])<1e-6*max(1,abs(row["resource"])) for row in r["rows"])
