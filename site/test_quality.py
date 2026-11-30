@@ -38,6 +38,12 @@ class QualityTests(unittest.TestCase):
             "freshness.json":{"schema":1,"built":"2026-11-24","rows":[{"id":"fixture","state":"waiting"}]},
         }
         for name,value in self.data.items():self.put(name,value)
+        self.put("data-registry.json",{"rows":[dict(id="wdi:X",group="wdi",code="X",title="Fixture",unit="%",frequency="годовая",territory="Россия",mode="auto",source="https://example.org/a",count=1)]})
+        import automatic_signals
+        automatic_signals.publish(lambda *args:None,self.out,self.prev,"2026-11-24")
+        # Other quality fixtures need the generated page's internal link targets.
+        (self.out/"automatic-signals.html").write_text("",encoding="utf-8")
+
         fd.publish(self.out,self.prev,"2026-11-24",False)
         sr.publish(self.out,self.prev,"2026-11-24",False)
         import enterprise_sources
@@ -86,8 +92,12 @@ class QualityTests(unittest.TestCase):
         r=self.report()
         self.assertFalse(r["errors"])
         self.assertEqual(r["counts"]["indicators_with_data"],1)
+        self.assertEqual(r["counts"]["automatic_signal_scanned"],1)
         self.assertTrue(r["warnings"])
         self.assertEqual(len(r["files"]["archive.json"]["sha256"]),64)
+    def test_missing_automatic_monitoring(self):
+        (self.out/"automatic-signals.json").unlink()
+        self.assertTrue(any("Автоматический статистический мониторинг" in e for e in self.report()["errors"]))
     def test_bank_scope(self):
         feeds={
             "capital":{"target_cohort":["1","2","3"],"rows":[{"registration_number":"1","verification":"html"},{"registration_number":"2","verification":"documentary"},{"registration_number":"9","verification":"html"}]},
