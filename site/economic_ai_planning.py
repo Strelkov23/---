@@ -79,7 +79,7 @@ def model_passports(out,planning,stamp):
         except (OSError,ValueError,TypeError):
             files[name]=dict(name=name,status="unavailable",sha256=None,bytes=None)
     def base_ok(v):
-        return isinstance(v.get("names"),list) and len(v["names"])==19 and len(set(v["names"]))==19 and isinstance(v.get("output"),list) and len(v["output"])==19 and all(finite(x) and x>0 for x in v["output"])
+        return isinstance(v.get("names"),list) and len(v["names"])==19 and all(isinstance(n,str) and n for n in v["names"]) and len(set(v["names"]))==19 and isinstance(v.get("output"),list) and len(v["output"])==19 and all(finite(x) and x>0 for x in v["output"])
     def matrix_ok(v,k):
         a=v.get(k)
         return isinstance(a,list) and len(a)==19 and all(isinstance(r,list) and len(r)==19 and all(finite(x) for x in r) for r in a)
