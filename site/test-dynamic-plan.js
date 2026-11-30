@@ -135,3 +135,20 @@ near(zeroLabor.score,0);
 assert.throws(()=>d.capitalHorizon(m,{...horizonParams,fullLabor:{...fullLabor,intensity:[0,0]}},'terminal',lpSolver));
 assert.throws(()=>d.capitalHorizon(m,{...horizonParams,fullLabor:{...fullLabor,productivity:[-100,0]}},'terminal',lpSolver));
 console.log('Full labor and capital: total-output labor budget, sector productivity and zero labor verified');
+
+
+const fullImports={cap:10,intensity:[.1,.2],reduction:[0,0]};
+const importPlan=d.capitalHorizon(m,{...horizonParams,budget:10000,fullImports},'cumulative',lpSolver);
+near(importPlan.rows[0].importNeed,32);
+near(importPlan.rows[0].importUsed,10);
+near(importPlan.rows[0].alpha,10/32);
+assert.ok(importPlan.rows.every(r=>r.importBinding&&r.importUsed<=10+1e-8));
+const efficient=d.capitalHorizon(m,{...horizonParams,budget:10000,fullImports:{...fullImports,reduction:[10,20]}},'cumulative',lpSolver);
+near(efficient.rows[0].importNeed,26.8);
+assert.ok(efficient.score>importPlan.score);
+const combined=d.capitalHorizon(m,{...horizonParams,budget:10000,fullImports,fullLabor},'cumulative',lpSolver);
+assert.ok(combined.rows.every(r=>r.importUsed<=10+1e-8&&r.laborUsed<=100+1e-8));
+const noImports=d.capitalHorizon(m,{...horizonParams,budget:10000,fullImports:{...fullImports,cap:0}},'terminal',lpSolver);
+near(noImports.score,0);
+assert.throws(()=>d.capitalHorizon(m,{...horizonParams,fullImports:{...fullImports,reduction:[51,0]}},'terminal',lpSolver));
+console.log('Full intermediate import limits, compound efficiency, joint constraints and zero import verified');
