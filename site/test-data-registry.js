@@ -130,3 +130,17 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  assert.throws(()=>R.signalReport(items,{...meta,fingerprint:"invalid"}));assert.throws(()=>R.signalReport([],meta));
  console.log("Evidence report: explicit fields, null handling, provenance and research limitations passed");
 }
+
+
+{
+ const snapshot={fingerprint:"a".repeat(64)};
+ const signal=(i,state="unusual")=>({id:"wdi:"+i,title:"Ряд "+i,state,period:"2025",comparison:"2024",unit:"%",change:0,score:4,n:7,source_sha256:"b".repeat(64)});
+ const report={schema:"economic-signal-evidence-v1",snapshot,signals:[...Array.from({length:6},(_,i)=>signal(i)),signal(6,"missing"),{...signal(7),source_sha256:null}]};
+ const result=R.signalKnowledge(report);
+ assert.equal(result.total,8);assert.equal(result.eligible,6);assert.equal(result.omitted,3);assert.equal(result.cards.length,5);
+ assert.equal(result.cards[0].id,"knowledge-1");assert.ok(result.cards[0].description.includes("0 %"));assert.ok(result.cards[0].description.includes("b".repeat(64)));
+ assert.equal(result.cards[0].href,"data-registry.html?id=wdi%3A0");assert.ok(result.cards[0].limit.includes(snapshot.fingerprint));
+ assert.deepEqual(R.signalKnowledge({...report,signals:[signal(6,"missing")]}).cards,[]);
+ assert.throws(()=>R.signalKnowledge({...report,snapshot:{fingerprint:"invalid"}}));
+ console.log("Statistical AI handoff: bounded evidence, provenance, explicit omissions and no unsupported signals passed");
+}
