@@ -72,12 +72,12 @@ with sync_playwright() as p:
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с ростом ВВП 4%")
     page.locator("#dev-plan-run").click()
     ready(page,"dev-plan-download")
-    assert page.locator("#dev-plan-result table").count()==2
+    assert page.locator("#dev-plan-result table").count()==3
     assert "Отраслевой стресс-тест рассчитан" in page.locator("#dev-plan-status").inner_text()
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==2
+    assert scenario["schema"]==3
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -87,6 +87,13 @@ with sync_playwright() as p:
     stress=scenario["sector"]["variants"][-1]
     assert stress["state"]=="calculated" and len(stress["rows"])==5
     assert all(0<=r["alpha"]<=1 and r["actualImport"]<=500+1e-6 for r in stress["rows"])
+    cap=scenario["capacity"]
+    assert cap["state"]=="calculated" and cap["products"]
+    assert cap["source"]["sha256"]==manifest["files"]["capital-data.json"]["sha256"]
+    assert len({r["code"] for r in cap["products"]})==len(cap["products"])
+    for row in cap["products"]:
+        assert 0<row["utilization"]<=100
+        assert math.isclose(row["headroom"],100*(100/row["utilization"]-1),rel_tol=1e-8,abs_tol=1e-8)
     finite_result(scenario)
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
     assert page.locator("#dev-plan-download").is_disabled()
