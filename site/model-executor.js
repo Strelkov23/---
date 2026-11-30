@@ -41,6 +41,8 @@ const ModelExecutor=(()=>{
    headers=["Период","Доля выпуска, %","Выпуск, млрд ₽","Инвестиции, млрд ₽"];rows=result.rows.map(r=>[r.year,r.alpha*100,r.balancedCapacity,r.investment]);
   }
   if(!summary.every(r=>Number.isFinite(r[1]))||rows.some(r=>r.some(v=>typeof v==="number"&&!Number.isFinite(v))))throw Error("Некорректный результат");
+  // Reject nonfinite values in the full export as well as the visible summary.
+  JSON.stringify(result,(key,v)=>{if(typeof v==="number"&&!Number.isFinite(v))throw Error("Некорректное число полного расчёта");return v;});
   return {model:id,parameters:{...p},limit:spec.limit,summary,headers,rows,result};
  }
  return {definitions,run};
