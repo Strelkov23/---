@@ -185,3 +185,16 @@ console.log('Sector momentum comparison tests passed');
  assert.throws(()=>F.assess(80,p,{taxRate:101,grant:0}));assert.throws(()=>F.assess(80,p,{taxRate:20,grant:21}));
  console.log('Sector fiscal tests passed');
 }
+
+{
+ const C=require('./sector-credit.js');
+ const p={years:3,lag:1,retirement:0,demandGrowth:10,target:80,capitalCost:2,price:3,variableCost:1,discount:0,fixedCost:50,initialCash:0,dscrThreshold:1.2};
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b);
+ const a={budget:20,share:100,rate:10,term:2};
+ const r=C.assess(80,p,a);near(r.rows[0].service,0);assert.equal(r.rows[0].dscr,null);near(r.rows[1].interest,2);near(r.rows[1].principal,10);near(r.rows[2].principal,20);near(r.rows[2].interest,3);near(r.endDebt,30);near(r.borrowTotal-r.principalTotal,r.endDebt);near(r.interestTotal,5);near(r.liabilityAdjustedPV,r.pv-30);
+ const c=C.compare(80,p,a,{...a,rate:20});near(c.A.extraOutput,c.B.extraOutput);near(c.B.interestTotal,10);near(c.A.pv-c.B.pv,5);
+ const no=C.assess(80,p,{...a,share:0});assert.equal(no.minDSCR,null);near(no.endDebt,0);
+ const loss=C.assess(80,{...p,fixedCost:500},a);assert.ok(loss.cashGap>0);assert.equal(loss.breaches,2);near(loss.endCash,0);
+ assert.throws(()=>C.assess(80,p,{...a,term:0}));assert.throws(()=>C.assess(80,p,{...a,rate:101}));
+ console.log('Sector credit tests passed');
+}
