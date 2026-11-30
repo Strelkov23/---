@@ -52,6 +52,25 @@ class AutomaticSignalTests(unittest.TestCase):
             self.assertEqual(len(changed["builds"]),2)
             self.assertEqual(changed["builds"][0]["states"],{"within":1})
             self.assertEqual(changed["builds"][0]["warnings"],[])
+            review=a.read(out,"weekly-signals.json")
+            counts=a.quality(out,changed,review)
+            self.assertEqual(counts["automatic_signal_scanned"],1)
+            self.assertEqual(counts["automatic_signal_warnings"],0)
+            self.assertEqual(counts["automatic_signal_builds"],2)
+            with self.assertRaises(ValueError):
+                a.quality(out,changed,dict(review,scanned=99))
+            tampered=json.loads(json.dumps(changed))
+            tampered["builds"][0]["states"]["within"]=2
+            with self.assertRaises(ValueError):
+                a.quality(out,tampered,review)
+            put(prev,"automatic-signals.json",changed)
+            put(out,"compare.json",{"X":{"values":dict(zip(map(str,range(2017,2026)),[10,11,13,16,20,21,23,26,55]))}})
+            returned=a.publish(lambda *_:None,out,prev,"2026-12-01")
+            self.assertEqual(len(returned["builds"]),3)
+            self.assertEqual(returned["builds"][0]["input_fingerprint"],returned["builds"][2]["input_fingerprint"])
+            self.assertNotEqual(returned["builds"][0]["input_fingerprint"],returned["builds"][1]["input_fingerprint"])
+            self.assertEqual(a.quality(out,returned,a.read(out,"weekly-signals.json"))["automatic_signal_builds"],3)
+
             self.assertEqual(len(a.history(changed["builds"][0],{"schema":1,"method":a.METHOD,"builds":[dict(first["builds"][0],input_fingerprint=str(i)) for i in range(20)]})),12)
 
 
