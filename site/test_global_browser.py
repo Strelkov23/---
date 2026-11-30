@@ -591,6 +591,9 @@ with sync_playwright() as p:
         automatic=json.loads(Path("automatic-signals.json").read_text(encoding="utf-8"))
         weekly=json.loads(Path("weekly-signals.json").read_text(encoding="utf-8"))
         assert automatic["builds"][0]["input_fingerprint"]==weekly["current_fingerprint"]
+        assert page.locator("#automatic-signal-scope").count()==1
+        assert sum(g["catalogue"] for g in automatic["builds"][0]["scope"].values())==len(json.loads(Path("data-registry.json").read_text())["rows"])
+        assert sum(g["eligible"] for g in automatic["builds"][0]["scope"].values())==automatic["builds"][0]["scanned"]
         assert page.locator("#weekly-statistical-review").count()==1
         assert page.locator("details").filter(has_text="рядов ·").count()==len(automatic["builds"])
         assert page.locator('a[href="weekly-signals.json"]').count()>=1
