@@ -93,11 +93,25 @@ const DynamicPlan=(()=>{
    return {key,label,dir,base:p[key],value,changed:value!==p[key],alpha:last.alpha,deltaPP:(last.alpha-baseline)*100,realized:last.realized};
   }));
  }
+ // Exact one-period maximin via monotone budget feasibility.
+ function capitalMaximin(retained,target,budget){
+  if(!Array.isArray(retained)||!Array.isArray(target)||!target.length||retained.length!==target.length||[...retained,...target,budget].some(v=>!finite(v)||v<0))throw Error('Некорректные ограничения инвестиций');
+  const required=a=>target.map((v,i)=>Math.max(0,a*v-retained[i]));
+  const cost=a=>sum(required(a));
+  let lo=0,hi=1;
+  if(cost(1)<=budget)lo=1;
+  else for(let j=0;j<64;j++){const mid=(lo+hi)/2;if(cost(mid)<=budget)lo=mid;else hi=mid;}
+  const invest=required(lo),used=sum(invest);
+  const alpha=Math.min(1,...target.map((v,i)=>v>0?(retained[i]+invest[i])/v:1));
+  if(used>budget+1e-8*Math.max(1,budget)||Math.abs(alpha-lo)>1e-8||hi-lo>1e-8&&lo!==1)throw Error('Не подтверждён максимум общей доли');
+  return {alpha,invest,used,upper:lo===1?1:hi};
+ }
  // Capital stock is a user-calibrated proxy in base-year valuation, not observed assets.
  function capitalReproduction(m,p){
   const n=m.names?.length;
   if(!Number.isInteger(n)||n<1||n>100||new Set(m.names).size!==n||![m.output,m.demand].every(v=>Array.isArray(v)&&v.length===n&&v.every(x=>finite(x)&&x>=0))||m.output.some(v=>v<=0)||!Array.isArray(m.effects)||m.effects.length!==n||m.effects.some(r=>!Array.isArray(r)||r.length!==n||r.some(v=>!finite(v)||v<0)))throw Error('Некорректный баланс');
   if(!Number.isInteger(p.years)||p.years<1||p.years>15||!finite(p.budget)||p.budget<0||p.budget>1e7||!['ratio','depreciation','growth'].every(k=>Array.isArray(p[k])&&p[k].length===n)||p.ratio.some(v=>!finite(v)||v<.1||v>20)||p.depreciation.some(v=>!finite(v)||v<0||v>100)||p.growth.some(v=>!finite(v)||v<0||v>20))throw Error('Некорректные допущения капитала');
+  const strategy=p.strategy??'maintenance';if(!['maintenance','maximin'].includes(strategy))throw Error('Неизвестная стратегия');
   const output=m.output.map(v=>v/1000),initial=output.map((v,i)=>v*p.ratio[i]);
   let funded=[...initial],ideal=[...initial];const rows=[];
   const proportional=(needs,budget)=>{const total=sum(needs),factor=total>0?Math.min(1,budget/total):0;return needs.map(v=>v*factor);};
@@ -109,7 +123,10 @@ const DynamicPlan=(()=>{
    // First restore baseline stock, then fund remaining target including previously commissioned expansion.
    const maintenance=retained.map((v,i)=>Math.max(0,initial[i]-v));
    const expansion=retained.map((v,i)=>Math.max(0,target[i]-v-maintenance[i]));
-   const first=proportional(maintenance,p.budget),second=proportional(expansion,Math.max(0,p.budget-sum(first)));
+   const optimum=capitalMaximin(retained,target,p.budget);
+   let first,second;
+   if(strategy==='maintenance'){first=proportional(maintenance,p.budget);second=proportional(expansion,Math.max(0,p.budget-sum(first)));}
+   else{first=optimum.invest.map((v,i)=>Math.min(v,maintenance[i]));second=optimum.invest.map((v,i)=>Math.max(0,v-first[i]));}
    const groups=m.names.map((name,i)=>{
     const replacement=funded[i]-retained[i],idealInvestment=Math.max(0,target[i]-idealRetained[i]),required=maintenance[i]+expansion[i],invest=first[i]+second[i],end=retained[i]+invest;
     return {name,ratio:p.ratio[i],depreciation:p.depreciation[i],growth:p.growth[i],start:funded[i],replacement,retained:retained[i],target:target[i],targetOutput:targetOutput[i],maintenance:maintenance[i],expansion:expansion[i],required,idealInvestment,invest,maintenanceFunded:first[i],expansionFunded:second[i],end,capacity:end/p.ratio[i],capitalGap:Math.max(0,target[i]-end),baselineGap:Math.max(0,initial[i]-end)};
@@ -117,12 +134,13 @@ const DynamicPlan=(()=>{
    const total=k=>sum(groups.map(g=>g[k])),invest=total('invest'),required=total('required');
    const alpha=Math.min(1,...groups.map(g=>g.targetOutput>0?g.capacity/g.targetOutput:1));
    if(groups.some(g=>!Object.values(g).slice(1).every(finite)||g.end<0||g.invest>g.required+1e-8*Math.max(1,g.required)||Math.abs(g.end-g.start+g.replacement-g.invest)>1e-8*Math.max(1,g.end,g.start))||invest>p.budget+1e-8*Math.max(1,p.budget))throw Error('Проверка воспроизводства не пройдена');
-   rows.push({year,groups,alpha,required,invest,idealInvestment:total('idealInvestment'),replacement:total('replacement'),maintenance:total('maintenance'),expansion:total('expansion'),capitalGap:total('capitalGap'),baselineGap:total('baselineGap'),budget:p.budget,unusedBudget:Math.max(0,p.budget-invest),targetOutput:total('targetOutput'),balancedCapacity:alpha*total('targetOutput')});
+   if(alpha>optimum.alpha+1e-8||strategy==='maximin'&&Math.abs(alpha-optimum.alpha)>1e-8)throw Error('Не подтверждена оптимальность распределения');
+   rows.push({year,groups,alpha,localOptimum:optimum.alpha,required,invest,idealInvestment:total('idealInvestment'),replacement:total('replacement'),maintenance:total('maintenance'),expansion:total('expansion'),capitalGap:total('capitalGap'),baselineGap:total('baselineGap'),budget:p.budget,unusedBudget:Math.max(0,p.budget-invest),targetOutput:total('targetOutput'),balancedCapacity:alpha*total('targetOutput')});
    funded=groups.map(g=>g.end);ideal=groups.map((g,i)=>idealRetained[i]+g.idealInvestment);
   }
-  return {initial,rows,totalInvestment:sum(rows.map(r=>r.invest)),totalIdealInvestment:sum(rows.map(r=>r.idealInvestment)),finalGap:rows.at(-1).capitalGap};
+  return {initial,rows,strategy,totalInvestment:sum(rows.map(r=>r.invest)),totalIdealInvestment:sum(rows.map(r=>r.idealInvestment)),finalGap:rows.at(-1).capitalGap};
  }
- return {calculate,allocateNext,compare,sensitivity,laborNeed,laborUpper,paramRows,capitalReproduction};
+ return {calculate,allocateNext,compare,sensitivity,laborNeed,laborUpper,paramRows,capitalReproduction,capitalMaximin};
 })();
 if(typeof module!=='undefined')module.exports=DynamicPlan;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -198,7 +216,8 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  const controls=make('div','');controls.className='project-controls';
  const field=(parent,label,id,v,min,max,step='any')=>{const l=make('label',label,parent),e=make('input','',l);e.id=id;e.type='number';e.value=String(v);e.min=String(min);e.max=String(max);e.step=step;return e};
  const years=field(controls,'Периодов','cr-years',5,1,15,'1'),budget=field(controls,'Инвестиционный бюджет за период, млрд ₽','cr-budget',1000,0,10000000);
- make('p','Бюджет сначала пропорционально направляется на восстановление базового запаса, затем на расширение до целевого выпуска. Это заданное правило распределения, а не оптимум. Импорт, труд и цены не моделируются; предельная общая доля выпуска относится только к условным мощностям.');
+ const strategyLabel=make('label','Правило распределения',controls),strategy=make('select','',strategyLabel);strategy.id='cr-strategy';strategy.replaceChildren(new Option('Сначала восстановление базового капитала','maintenance'),new Option('Максимум общей доли целевого выпуска','maximin'));
+ make('p','Сравниваются два правила: приоритет восстановления базы и максимум общей доли целевого выпуска на конец каждого периода с минимальным расходом для этой доли. Второй вариант оптимален только для текущего периода, не для всего горизонта. Импорт, труд и цены не моделируются.');
  const status=make('p','Загрузка баланса…');status.id='cr-status';status.setAttribute('role','status');
  const inputHost=make('div','');inputHost.className='table-scroll';
  const run=make('button','Рассчитать воспроизводство'),exp=make('button','Скачать расчёт CSV');run.id='cr-run';exp.id='cr-export';run.type=exp.type='button';run.disabled=exp.disabled=true;
@@ -213,16 +232,16 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   const inputs=m.names.map((name,i)=>{const group=document.createElement('div');return ['ratio','depreciation','growth'].map((k,j)=>{const e=field(group,['Капиталоёмкость: ','Амортизация: ','Рост спроса: '][j]+name,'cr-'+k+'-'+i,[3,5,3][j],[.1,0,0][j],[20,100,20][j]);return e;})});
   table(inputHost,['Группа','Капиталоёмкость','Амортизация, %','Рост конечного спроса, %'],m.names.map((name,i)=>[name,...inputs[i]]));
   let latest=null;const reset=()=>{latest=null;exp.disabled=true;result.replaceChildren();detail.replaceChildren();pick.replaceChildren();status.textContent='Параметры изменены. Запустите расчёт.'};
-  for(const e of [years,budget,...inputs.flat()])e.oninput=reset;
+  for(const e of [years,budget,strategy,...inputs.flat()])e.oninput=reset;strategy.onchange=reset;
   const show=()=>{if(!latest)return;const r=latest.rows[Number(pick.value)||0];table(detail,['Группа','Запас на начало','Амортизация','Потребность','Инвестиции','Запас на конец','Дефицит капитала','Мощность на конец'],r.groups.map(g=>[g.name,...[g.start,g.replacement,g.required,g.invest,g.end,g.capitalGap,g.capacity].map(fmt)]))};
   run.onclick=()=>{reset();try{
    if([years,budget,...inputs.flat()].some(e=>e.value===''||!e.validity.valid))throw Error('Проверьте параметры');
-   const p={years:years.valueAsNumber,budget:budget.valueAsNumber,ratio:inputs.map(a=>a[0].valueAsNumber),depreciation:inputs.map(a=>a[1].valueAsNumber),growth:inputs.map(a=>a[2].valueAsNumber)};
-   latest=DynamicPlan.capitalReproduction(m,p);status.textContent='Инвестиции за горизонт: '+fmt(latest.totalInvestment)+' млрд ₽ · потребность полностью обеспеченной траектории: '+fmt(latest.totalIdealInvestment)+' млрд ₽ · конечный дефицит капитала: '+fmt(latest.finalGap)+' млрд ₽. Все суммы в оценке 2021 года.';
-   table(result,['Период','Амортизация','Потребность при текущем запасе','Инвестиции','Дефицит базового капитала','Дефицит до цели','Общая доля мощности, %'],latest.rows.map(r=>[r.year,...[r.replacement,r.required,r.invest,r.baselineGap,r.capitalGap,r.alpha*100].map(fmt)]));
+   const p={years:years.valueAsNumber,budget:budget.valueAsNumber,strategy:strategy.value,ratio:inputs.map(a=>a[0].valueAsNumber),depreciation:inputs.map(a=>a[1].valueAsNumber),growth:inputs.map(a=>a[2].valueAsNumber)};
+   latest=DynamicPlan.capitalReproduction(m,p);const alternative=DynamicPlan.capitalReproduction(m,{...p,strategy:p.strategy==='maintenance'?'maximin':'maintenance'});status.textContent='Инвестиции за горизонт: '+fmt(latest.totalInvestment)+' млрд ₽ · потребность полностью обеспеченной траектории: '+fmt(latest.totalIdealInvestment)+' млрд ₽ · конечный дефицит капитала: '+fmt(latest.finalGap)+' млрд ₽ · другая стратегия: конечная доля '+fmt(alternative.rows.at(-1).alpha*100)+'%, инвестиции '+fmt(alternative.totalInvestment)+' млрд ₽. Все суммы в оценке 2021 года.';
+   table(result,['Период','Амортизация','Потребность при текущем запасе','Инвестиции','Дефицит базового капитала','Дефицит до цели','Общая доля мощности, %','Локальный максимум, %'],latest.rows.map(r=>[r.year,...[r.replacement,r.required,r.invest,r.baselineGap,r.capitalGap,r.alpha*100,r.localOptimum*100].map(fmt)]));
    pick.replaceChildren(...latest.rows.map((r,i)=>new Option(String(r.year),String(i))));show();exp.disabled=false;
   }catch(e){status.textContent='Расчёт недоступен: '+e.message;}};
-  pick.onchange=show;exp.onclick=()=>{if(!latest)return;csv('sector-capital-reproduction.csv',[['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Единицы','млрд ₽ в оценке 2021'],['Период','Группа','Капиталоёмкость','Амортизация, %','Рост спроса, %','Бюджет периода','Запас на начало','Амортизация','Потребность полного финансирования','Потребность от текущего запаса','Инвестиции','Замещение базы','Расширение','Запас на конец','Дефицит базы','Дефицит до цели','Мощность','Общая доля мощности'],...latest.rows.flatMap(r=>r.groups.map(g=>[r.year,g.name,g.ratio,g.depreciation,g.growth,r.budget,g.start,g.replacement,g.idealInvestment,g.required,g.invest,g.maintenanceFunded,g.expansionFunded,g.end,g.baselineGap,g.capitalGap,g.capacity,r.alpha]))])};
+  pick.onchange=show;exp.onclick=()=>{if(!latest)return;csv('sector-capital-reproduction.csv',[['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Единицы','млрд ₽ в оценке 2021'],['Стратегия',latest.strategy],['Период','Группа','Капиталоёмкость','Амортизация, %','Рост спроса, %','Бюджет периода','Запас на начало','Амортизация','Потребность полного финансирования','Потребность от текущего запаса','Инвестиции','Замещение базы','Расширение','Запас на конец','Дефицит базы','Дефицит до цели','Мощность','Общая доля мощности'],...latest.rows.flatMap(r=>r.groups.map(g=>[r.year,g.name,g.ratio,g.depreciation,g.growth,r.budget,g.start,g.replacement,g.idealInvestment,g.required,g.invest,g.maintenanceFunded,g.expansionFunded,g.end,g.baselineGap,g.capitalGap,g.capacity,r.alpha]))])};
   run.disabled=false;run.onclick();
  }catch(e){status.textContent='Баланс недоступен: '+e.message}
 });
