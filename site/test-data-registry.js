@@ -154,6 +154,9 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  const compared=R.compareHistory(before,after);
  assert.deepEqual(compared.map(r=>[r.id,r.state]),[["a","state_changed"],["b","different_period"],["c","incompatible"],["d","unassessed"],["e","value_changed"],["f","unchanged"],["g","removed"],["h","added"]]);
  assert.equal(compared[0].score_delta,3);assert.equal(compared[1].score_delta,null);assert.equal(compared[5].score_delta,0);
+ const reordered=R.historyEntry(R.signalReport([row("g"),row("f"),row("e"),row("d"),row("c"),row("b"),row("a")],meta));
+ assert.deepEqual(reordered,before);
+ assert.equal(R.appendHistory([before],reordered).length,1);
  assert.equal(R.appendHistory([before],before).length,1);assert.equal(R.appendHistory([before],after).length,2);
  const entries=Array.from({length:13},(_,i)=>({...before,fingerprint:String(i).padStart(64,"0")}));
  assert.equal(R.appendHistory(entries,after).length,12);
