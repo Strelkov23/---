@@ -140,3 +140,19 @@ console.log('Sector momentum comparison tests passed');
  assert.throws(()=>S.solve(m,{...p,retained:[101,100]}));
  console.log('Sector resilience tests passed');
 }
+
+{
+ const T=require('./technology-appraisal.js');
+ const m={year:2021,compatible:true,names:['A'],A:[[.4]],imported:[.2],residual:[.4],output:[100000],demand:[60000]};
+ const p={years:4,lag:1,ramp:2,discount:0,scope:100,laborShare:50,domesticSaving:10,importSaving:20,productivity:100,laborRealization:50,investment:10,maintenance:1};
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b);
+ const r=T.assess(m,0,p);near(r.saving.domestic,4);near(r.saving.imported,4);near(r.saving.labor,5);near(r.gross,13);
+ assert.deepEqual(r.rows.map(x=>x.adoption),[0,.5,1,1]);near(r.npv,20);near(r.breakEvenInvestment,30);assert.equal(r.payback,3);
+ const d=T.assess(m,0,{...p,discount:10});near(d.npv,-10+6/1.21+12/1.331+12/1.4641);
+ near(T.assess(m,0,{...p,laborRealization:0}).saving.labor,0);
+ near(T.assess(m,0,{...p,productivity:-20}).saving.labor,-2.5);
+ const no=T.assess(m,0,{...p,lag:5});near(no.npv,-10);assert.equal(no.payback,null);
+ const zero=T.assess(m,0,{...p,scope:0});assert.equal(zero.breakEvenInvestment,null);
+ assert.throws(()=>T.compare(m,0,p,{...p,scope:50}));assert.throws(()=>T.assess(m,0,{...p,laborShare:101}));
+ console.log('Technology appraisal tests passed');
+}
