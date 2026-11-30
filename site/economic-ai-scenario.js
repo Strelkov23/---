@@ -104,7 +104,32 @@ const EconomicAIScenario=(function scenarioCore(){
   });
   return {assumptions,variants,note:"Отдельный стресс-тест на балансе отечественной продукции 2021 года: численно одинаковый темп задан всем группам конечного спроса. Это допущение, не перевод роста ВВП в спрос. Лимиты условные; дополнительный спрос и инвестиции выражены в млрд руб. базы модели. Трудовое ограничение здесь не включено. Результаты не суммируются с макросценарием."};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress};
+ // Product-level calibration is separate from the 19-group IO matrix.
+ function developmentCapacity(data,plan,closedYear){
+  if(!Array.isArray(data?.capacity)||!Number.isInteger(closedYear)||!Array.isArray(plan?.variants)||!Number.isInteger(plan.years))throw Error("Некорректная база мощностей");
+  const years=data.capacity.map(r=>r.year).filter(y=>Number.isInteger(y)&&y<=closedYear);
+  if(!years.length)throw Error("Нет закрытых лет");
+  const year=Math.max(...years),groups=new Map();
+  for(const r of data.capacity.filter(r=>r.year===year&&typeof r.code==="string"&&r.code.trim())){
+   const list=groups.get(r.code)||[];list.push(r);groups.set(r.code,list);
+  }
+  const products=[],excluded=[];
+  for(const [code,rows] of groups){
+   const r=rows[0],u=r.utilization_pct;
+   if(rows.length!==1||!Number.isFinite(u)||u<=0||u>100||typeof r.title!=="string"||!r.title.trim()||typeof r.source!=="string"||!r.source.trim()||typeof r.coverage!=="string"||!r.coverage.trim()){
+    excluded.push({code,reason:rows.length!==1?"ambiguous":"incomplete"});continue;
+   }
+   const headroom=100*(100/u-1);
+   const scenarios=plan.variants.map(v=>{
+    const change=100*((1+v.params.growth/100)**plan.years-1);
+    if(!Number.isFinite(change))throw Error("Некорректный темп");
+    return {id:v.id,change,capacityGap:Math.max(0,change-headroom),capacityBinding:change>headroom+1e-8};
+   });
+   products.push({code,title:r.title,group:r.group,year,utilization:u,headroom,source:r.source,coverage:r.coverage,scenarios});
+  }
+  return {year,products:products.sort((a,b)=>a.headroom-b.headroom||a.code.localeCompare(b.code)),excluded,note:"Расчёт только для отдельных видов продукции: неизменная установленная мощность, предельная загрузка 100%, условный прирост выпуска равен накопленному темпу сценария. Это арифметический верхний предел, не прогноз спроса, доступная мощность или оценка всего предприятия. Данные не переносятся на группы МРБ без сопоставления."};
+ }
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -187,8 +212,25 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     const sb=st.createTBody();for(const v of stress.variants){const r=sb.insertRow();r.insertCell().textContent=v.title;if(v.state!=="calculated"){const c=r.insertCell();c.colSpan=4;c.textContent=v.reason;continue;}for(const x of [fmt(v.summary.fraction*100),fmt(v.summary.actualDemand),fmt(v.summary.totalInvestment),v.summary.bottlenecks.join(", ")||"Не выявлены среди мощностей"])r.insertCell().textContent=x;}
    }catch{if(token!==serial)return;node("p",sector.reason,sectorHost);}
    if(token!==serial)return;
+   const capacityHost=node("section","");node("h3","Фактическая загрузка производственных мощностей",capacityHost);
+   let capacity={state:"unavailable",reason:"Данные о загрузке мощностей отсутствуют или не прошли проверку."};
+   try{
+    const observed=await Provenance.get(m,"capital-data.json",root);
+    if(token!==serial)return;
+    const c=EconomicAIScenario.developmentCapacity(observed.data,plan,Number(m.built.slice(0,4))-1);
+    capacity={state:c.products.length?"calculated":"unavailable",source:{name:"capital-data.json",sha256:observed.sha256},...c};
+    node("p",c.note,capacityHost);
+    node("p",c.year+" г. · "+c.products.length+" сопоставимых уникальных продуктовых наблюдений · исключено "+c.excluded.length,capacityHost);
+    if(c.products.length){
+     const dw=node("div","",capacityHost);dw.className="table-scroll";const dt=node("table","",dw),dh=dt.createTHead().insertRow();
+     for(const label of ["Продукция","Загрузка, %","Предельный прирост, %",...plan.variants.map(v=>v.title+": разрыв, п.п.")]){const th=node("th",label,dh);th.scope="col";}
+     const db=dt.createTBody();for(const p of c.products){const r=db.insertRow();for(const value of [p.title,fmt(p.utilization),fmt(p.headroom),...p.scenarios.map(v=>fmt(v.capacityGap))])r.insertCell().textContent=value;}
+     const a=node("a","Подробные продуктовые модели",capacityHost);a.href="sector-passports.html#sp-potential";
+    }else node("p","Нет наблюдений, пригодных для расчёта.",capacityHost);
+   }catch{if(token!==serial)return;node("p",capacity.reason,capacityHost);}
+   if(token!==serial)return;
    node("p","Бюджетные и региональные планы пока не рассчитаны. Стресс-тест не доказывает выполнимость траектории ВВП.",result);
-   report={schema:2,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
+   report={schema:3,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
   finally{button.disabled=false;}
  };
