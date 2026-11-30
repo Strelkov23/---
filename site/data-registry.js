@@ -27,7 +27,30 @@ const DataRegistry=(()=>{
   if(result.length!==r.count)throw Error('Версия набора не совпадает с каталогом: '+r.title+'. Обновите страницу.');
   return result;
  }
- return {normalize,filter,observations};
+ // Coverage within the observed span is not completeness of the source.
+ function periodCoverage(r,rows,built){
+  if(!r||!Array.isArray(rows)||r.territory!=="Россия"||!["годовая","месячная"].includes(r.frequency)||r.mode==="derived"||r.group==="forecast"||r.measurement_kind==="Цель, не фактическое наблюдение")return null;
+  const monthly=r.frequency==="месячная";
+  const key=p=>{
+   if(typeof p!=="string"||!(monthly?/^\d{4}-(0[1-9]|1[0-2])$/:/^\d{4}$/).test(p))return null;
+   const y=Number(p.slice(0,4));if(y<1900||y>2100)return null;
+   return monthly?y*12+Number(p.slice(5,7))-1:y;
+  };
+  const label=k=>monthly?Math.floor(k/12)+"-"+String(k%12+1).padStart(2,"0"):String(k);
+  const ref=typeof built==="string"?key(built.slice(0,monthly?7:4)):null;
+  const counts=new Map();let invalid=0,future=0;
+  for(const row of rows){
+   const k=key(row?.period);
+   if(k===null||row.id!==r.id||row.territory!==r.territory||row.unit!==r.unit||row.kind!=="Наблюдение"||!Number.isFinite(row.value)){invalid++;continue;}
+   if(ref!==null&&k>ref){future++;continue;}
+   counts.set(k,(counts.get(k)||0)+1);
+  }
+  const keys=[...counts.keys()].sort((a,b)=>a-b),first=keys[0],last=keys.at(-1),missing=[],duplicates=[];
+  if(keys.length)for(let k=first;k<=last;k++){const n=counts.get(k)||0;if(!n)missing.push(label(k));else if(n>1)duplicates.push(label(k));}
+  const expected=keys.length?last-first+1:0,unique=keys.length-duplicates.length;
+  return {first:keys.length?label(first):null,last:keys.length?label(last):null,expected,unique,missing,duplicates,invalid,future,coverage:expected?unique/expected:null,lag:ref!==null&&keys.length?ref-last:null,unit:monthly?"месяцев":"лет"};
+ }
+ return {normalize,filter,observations,periodCoverage};
 })();
 if(typeof module!=='undefined')module.exports=DataRegistry;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -55,6 +78,27 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
     const article=document.createElement('article'),title=document.createElement('h3');title.textContent=r.title;article.append(title);
     article.append(line('Набор',labels[r.group]||r.group),line('Код',r.code),line('Единицы и частота',r.unit+' · '+r.frequency),line('Охват',r.territory+' · '+r.count+' записей · '+fmt(r.first)+' — '+fmt(r.last)),line('Режим',modes[r.mode]),line('Последнее успешное получение / проверка источника',r.success),line('Последняя попытка',r.checked),line('Статус',r.status));
     if(r.note)article.append(line('Описание',r.note));
+    if(r.territory==="Россия"&&["годовая","месячная"].includes(r.frequency)&&r.mode!=="derived"&&r.group!=="forecast"&&r.measurement_kind!=="Цель, не фактическое наблюдение"){
+     const coverage=document.createElement("details"),summary=document.createElement("summary"),result=document.createElement("div");
+     summary.textContent="Полнота временного ряда";result.setAttribute("aria-live","polite");coverage.append(summary,result);article.append(coverage);
+     let loaded=false,loading=false;
+     coverage.addEventListener("toggle",async()=>{
+      if(!coverage.open||loaded||loading)return;
+      loading=true;result.textContent="Проверка наблюдений…";
+      try{
+       if(r.count>50000)throw Error("Ряд слишком велик для проверки в браузере");
+       const path=["capital","capacity"].includes(r.group)?"capital-data.json":r.file;
+       const dataFile=await Provenance.get(manifest,path,root),audit=DataRegistry.periodCoverage(r,DataRegistry.observations(r,dataFile.data),data.built);
+       if(!audit)throw Error("Неподдерживаемая периодичность");
+       result.replaceChildren();
+       result.append(line("Интервал наблюдений",fmt(audit.first)+" — "+fmt(audit.last)),line("Однозначные периоды / внутри интервала",audit.unique+" / "+audit.expected),line("Заполненность",audit.coverage===null?"Нет наблюдений":(audit.coverage*100).toFixed(1)+"%"),line("Внутренние пропуски",audit.missing.length?audit.missing.join(", "):"Нет"),line("Повторяющиеся периоды",audit.duplicates.length?audit.duplicates.join(", "):"Нет"),line("Некорректные / будущие записи",audit.invalid+" / "+audit.future),line("Отставание последнего периода от сборки",audit.lag===null?"—":audit.lag+" "+audit.unit));
+       result.append(line("Ограничение","Проверяется только интервал между первым и последним наблюдениями. Отставание не означает нарушение графика публикации. Пропуски не заменяются нулями; повторные периоды исключены из однозначного покрытия."));
+       loaded=true;
+      }catch(e){result.textContent="Проверка не завершена: "+e.message+". Закройте и откройте блок для повтора.";}
+      finally{loading=false;}
+     });
+    }
+
     const method=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Методика и ограничения';method.append(summary,line('Тип показателя',r.measurement_kind),line('Уровень описания',({explained:'Локальное пояснение; не полная верификация методики',source:'Требуется изучить методику первоисточника',calculated:'Расчёт сайта'})[r.method_level]),line('Определение',r.method_definition),line('Формула или способ получения',r.method_formula),line('Сопоставимость',r.method_caution),line('Версия паспорта',r.method_version),link('Метаданные источника',r.method_url),' · ',link('Методология сайта',r.method_anchor));if(r.group==='wdi'){method.append(line('Статус метаданных WDI',r.provider_metadata_status),line('Дата получения определения',r.provider_metadata_seen));if(r.provider_definition)method.append(line('Оригинальное определение WDI (EN)',r.provider_definition));if(r.provider_organization)method.append(line('Поставщик данных (EN)',r.provider_organization))}article.append(method);
     const actions=document.createElement('div');actions.className='registry-actions';const destination=new URL(r.page,location.href),supported=dynamicPages.has(destination.pathname.split('/').at(-1));if(pinned&&supported)destination.searchParams.set('snapshot',pinned);actions.append(link(pinned&&!supported?'Открыть текущий раздел':'Открыть раздел',destination.href),link('Файл данных',pinned?root+(['capital','capacity'].includes(r.group)?'capital-data.json':r.file):r.file),link('Первоисточник',r.source));
     const button=document.createElement('button');button.type='button';button.textContent=saved.has(r.id)?'Убрать из сохранённых':'Сохранить ряд';button.setAttribute('aria-pressed',String(saved.has(r.id)));button.onclick=()=>{if(saved.has(r.id))saved.delete(r.id);else saved.add(r.id);persist();if(p().onlySelected)draw();else{button.textContent=saved.has(r.id)?'Убрать из сохранённых':'Сохранить ряд';button.setAttribute('aria-pressed',String(saved.has(r.id)));selectedStatus()}};

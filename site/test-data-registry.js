@@ -32,3 +32,20 @@ const original={...w,group:'finance_original',code:'A.sales',count:1};
 const sourceRow={code:'A',metric:'sales',year:2025,value:0,sign:'numeric',source:'https://data.nalog.ru/a.xlsx',sheet:'Лист',row:4,column:2};
 const originalRows=R.observations(original,{years:[{success:'2026-11-25',sha256:'a'.repeat(64),status:'Импортировано',rows:[sourceRow,{...sourceRow,year:2024,value:null,sign:'negative_unspecified'},{...sourceRow,metric:'assets',value:11}]}]});
 assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert.ok(originalRows[0].note.includes('4:2'));assert.equal(originalRows[0].source,sourceRow.source);
+
+{
+ const series={...w,frequency:"годовая",mode:"auto",count:5};
+ const obs=(period,value=1)=>({id:series.id,period,value,unit:series.unit,territory:series.territory,kind:"Наблюдение"});
+ const report=R.periodCoverage(series,[obs("2020",0),obs("2022"),obs("2022"),obs("2024"),obs("2027"),obs("2024-01")],"2026-11-30");
+ assert.deepEqual(report.missing,["2021","2023"]);assert.deepEqual(report.duplicates,["2022"]);
+ assert.equal(report.expected,5);assert.equal(report.unique,2);assert.equal(report.coverage,.4);
+ assert.equal(report.invalid,1);assert.equal(report.future,1);assert.equal(report.lag,2);
+ const monthly={...series,frequency:"месячная"};
+ const months=R.periodCoverage(monthly,[obs("2023-12"),obs("2024-02",0)],"2024-03-01");
+ assert.deepEqual(months.missing,["2024-01"]);assert.equal(months.lag,1);
+ assert.equal(R.periodCoverage({...series,territory:"85 территорий"},[],"2026-11-30"),null);
+ assert.equal(R.periodCoverage({...series,mode:"derived"},[],"2026-11-30"),null);
+ assert.equal(R.periodCoverage(series,[],"2026-11-30").coverage,null);
+ assert.equal(R.periodCoverage(series,[{...obs("2024"),unit:"USD"}],"2026-11-30").invalid,1);
+ console.log("Published series coverage, gaps, duplicate periods and vintage lag checks passed");
+}
