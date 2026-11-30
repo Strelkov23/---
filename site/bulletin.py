@@ -29,6 +29,9 @@ def publish(page,out):
             body+=f'<p><small>{escape(r["published"][:10])} · {escape(r["source"])}</small><br><a href="{escape(r["url"],quote=True)}">{escape(r["title"])}</a></p>'
         if not items:body+='<p>За эти семь дней в рубрике нет публикаций.</p>'
         body+=f'<p><a href="sector-{group}.html">Структура отрасли по балансу 2021 года</a> · <a href="index.html?sector={topic}&amp;start={start}&amp;end={today}#archive">Все материалы рубрики за период</a></p></section>'
+    if (out/'weekly-signals.json').is_file():
+        from automatic_signals import review_html
+        body+=review_html(read(out,'weekly-signals'))
     page('week.html',body)
     prev=Path('../history/published')
     journal=read(prev,'changes') if (prev/'changes.json').exists() else []
