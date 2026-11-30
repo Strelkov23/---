@@ -129,7 +129,31 @@ const EconomicAIScenario=(function scenarioCore(){
   }
   return {year,products:products.sort((a,b)=>a.headroom-b.headroom||a.code.localeCompare(b.code)),excluded,note:"Расчёт только для отдельных видов продукции: неизменная установленная мощность, предельная загрузка 100%, условный прирост выпуска равен накопленному темпу сценария. Это арифметический верхний предел, не прогноз спроса, доступная мощность или оценка всего предприятия. Данные не переносятся на группы МРБ без сопоставления."};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity};
+ // Regional allocation uses only comparable regional and national shipment observations.
+ function developmentRegional(data,plan,closedYear,atlas,sample,territorial){
+  if(!Array.isArray(data?.groups)||!Array.isArray(data?.rows)||!Array.isArray(plan?.variants)||!Number.isInteger(plan.years)||!Number.isInteger(closedYear))throw Error("Некорректный региональный набор");
+  const groups=[],cap=10;
+  for(const g of data.groups.filter(g=>["total","mining_total","energy_total"].includes(g.id))){
+   const years=[...new Set(data.rows.filter(r=>r.group===g.id&&Number.isInteger(r.year)&&r.year<=closedYear).map(r=>r.year))].sort((a,b)=>b-a);
+   if(!years.length){groups.push({id:g.id,title:g.title||g.id,state:"unavailable",reason:"Нет закрытого года."});continue;}
+   const year=years[0];
+   try{
+    const prepared=territorial.prepare(data,g.id,year,atlas,sample);
+    const eligible=prepared.rows.filter(r=>r.eligible);
+    if(!eligible.length||!Number.isFinite(prepared.national)||prepared.national<=0||!Number.isFinite(prepared.coverage))throw Error("Нет сопоставимой базы");
+    const rows=eligible.map(r=>({key:r.key,base:r.value,cap,weight:1})),by=new Map(eligible.map(r=>[r.key,r]));
+    const variants=plan.variants.map(v=>{
+     const change=100*((1+v.params.growth/100)**plan.years-1);
+     if(!Number.isFinite(change)||change<0)return {id:v.id,title:v.title,state:"unsupported",reason:"Модель распределяет только неотрицательный прирост отгрузок."};
+     const result=territorial.allocate(rows,prepared.national*change/100);
+     return {id:v.id,title:v.title,state:"calculated",change,target:result.target,achieved:result.achieved,shortfall:result.shortfall,feasible:result.feasible,regions:result.rows.map(r=>({...r,region:by.get(r.key).region,edition:by.get(r.key).edition,version:by.get(r.key).version,sourceRow:by.get(r.key).row}))};
+    });
+    groups.push({id:g.id,title:g.title||g.id,state:"calculated",year,national:prepared.national,total:prepared.total,coverage:prepared.coverage,regions:eligible.length,excluded:prepared.excluded,ambiguous:prepared.ambiguous,variants});
+   }catch{groups.push({id:g.id,title:g.title||g.id,year,state:"unavailable",reason:"Нет проверенной сопоставимой региональной и национальной базы."});}
+  }
+  return {cap,groups,note:"Самостоятельный условный расчёт по номинальным отгрузкам выбранного базового года (млн руб.). Накопленный темп ВВП используется только как численно равное допущение о приросте отгрузок, а не как прогноз. Условный предел каждого региона — 10% за весь горизонт; это не наблюдаемая мощность. Варианты распределяют цель от национальной базы только среди непересекающихся сопоставимых регионов; непокрытая часть не экстраполируется. Разделы не суммируются с ВВП и МРБ."};
+ }
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -229,8 +253,40 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     }else node("p","Нет наблюдений, пригодных для расчёта.",capacityHost);
    }catch{if(token!==serial)return;node("p",capacity.reason,capacityHost);}
    if(token!==serial)return;
-   node("p","Бюджетные и региональные планы пока не рассчитаны. Стресс-тест не доказывает выполнимость траектории ВВП.",result);
-   report={schema:3,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
+   const regionalHost=node("section","");node("h3","Территориальное распределение прироста",regionalHost);
+   status.textContent="Проверка сопоставимости региональных отгрузок…";
+   const regional={state:"unavailable",datasets:[]};
+   for(const name of ["regional-manufacturing.json","regional-mining-energy.json"]){
+    try{
+     const source=await Provenance.get(m,name,root);
+     if(token!==serial)return;
+     const r=EconomicAIScenario.developmentRegional(source.data,plan,Number(m.built.slice(0,4))-1,ManufacturingAtlas,RegionalStats.sample,TerritorialPlan);
+     regional.datasets.push({source:{name,sha256:source.sha256},...r});
+     if(r.groups.some(g=>g.state==="calculated"&&g.variants.some(v=>v.state==="calculated")))regional.state="calculated";
+    }catch{if(token!==serial)return;regional.datasets.push({source:{name},state:"unavailable",reason:"Проверенный набор недоступен."});}
+   }
+   if(token!==serial)return;
+   for(const d of regional.datasets){
+    if(!d.groups){node("p",d.source.name+": "+d.reason,regionalHost);continue;}
+    node("p",d.note,regionalHost);
+    for(const g of d.groups){
+     node("h4",g.title,regionalHost);
+     if(g.state!=="calculated"){node("p",g.reason,regionalHost);continue;}
+     node("p",g.year+" г. · "+g.regions+" регионов · "+fmt(g.coverage)+"% национальных отгрузок в выборке · исключено "+g.excluded+" строк.",regionalHost);
+     const rw=node("div","",regionalHost);rw.className="table-scroll";const rt=node("table","",rw),rh=rt.createTHead().insertRow();
+     for(const label of ["Вариант","Цель, млн руб.","Распределено, млн руб.","Нераспределённая цель, млн руб."]){const th=node("th",label,rh);th.scope="col";}
+     const rb=rt.createTBody();for(const v of g.variants){const r=rb.insertRow();r.insertCell().textContent=v.title;if(v.state!=="calculated"){const c=r.insertCell();c.colSpan=3;c.textContent=v.reason;continue;}for(const x of [fmt(v.target),fmt(v.achieved),fmt(v.shortfall)])r.insertCell().textContent=x;}
+     const selected=g.variants.find(v=>v.id==="target"&&v.state==="calculated")||g.variants.find(v=>v.id==="central"&&v.state==="calculated")||g.variants.find(v=>v.state==="calculated");
+     if(selected){
+      const detail=node("details","",regionalHost);node("summary","Распределение по регионам: "+selected.title,detail);
+      const tw=node("div","",detail);tw.className="table-scroll";const t=node("table","",tw),h=t.createTHead().insertRow();for(const label of ["Регион","Базовые отгрузки, млн руб.","Равномерный прирост, млн руб."]){const th=node("th",label,h);th.scope="col";}
+      const tb=t.createTBody();for(const v of [...selected.regions].sort((a,b)=>b.balanced-a.balanced)){const row=tb.insertRow();for(const value of [v.region,fmt(v.base),fmt(v.balanced)])row.insertCell().textContent=value;}
+     }
+    }
+   }
+   const territoryLink=node("a","Настроить территориальные ограничения вручную",regionalHost);territoryLink.href="territorial-plan.html";
+   node("p","Бюджетный план пока не рассчитан. Условные отраслевые и региональные расчёты не доказывают выполнимость траектории ВВП.",result);
+   report={schema:4,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
   finally{button.disabled=false;}
  };
