@@ -125,6 +125,7 @@ jobs:
           node test-sme-finance.js
           node test-project-search.js
           python3 test_global_reference.py
+          python3 test_release_interface_gate.py
       - name: Build from the saved archive without refreshing sources
         run: |
           mkdir -p monitor/data
