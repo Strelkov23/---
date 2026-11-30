@@ -12,8 +12,9 @@ const EconomicModelEvidence=(()=>{
  };
  function packet(kind,r,p,meta){
   const d=defs[kind];if(!d||!r||!p||!meta||!hash(meta.fingerprint)||!hash(meta.sha256))throw Error('Нет проверенного расчёта');
+  if(kind==='capital'&&r.importEnabled&&!hash(meta.importSha256))throw Error('Нет проверенного источника импортных коэффициентов');
   const cards=[];const add=(title,desc,limit=d.limit)=>{
-   const description=desc+' · SHA-256 исходных данных: '+meta.sha256;
+   const description=desc+' · SHA-256 исходных данных: '+meta.sha256+(kind==='capital'&&r.importEnabled?' · SHA-256 импорта: '+meta.importSha256:'');
    if(description.length>800||limit.length>300||cards.length>=5)throw Error('Превышен размер карточки');
    cards.push({id:'knowledge-'+(cards.length+1),title,description,limit,href:d.href});
   };
