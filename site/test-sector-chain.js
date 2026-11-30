@@ -171,3 +171,17 @@ console.log('Sector momentum comparison tests passed');
  assert.throws(()=>T.solve([{...rows[0],cost:0}],100,60));
  console.log('Territorial placement tests passed');
 }
+
+{
+ const F=require('./sector-fiscal.js');
+ const p={years:2,lag:1,retirement:0,demandGrowth:10,target:80,capitalCost:2,price:3,variableCost:1,discount:0,privateBudget:0,fixedCost:50,referenceRate:20,publicLimit:20};
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b);
+ const a=F.assess(80,p,{taxRate:20,grant:0});near(a.totals.receipts,60);near(a.totals.deltaResourcePV,0);near(a.totals.deltaProducerPV,0);
+ const b=F.assess(80,p,{taxRate:10,grant:0});near(b.totals.extraOutput,0);near(b.totals.deltaBudgetPV,-30);near(b.totals.deltaProducerPV,30);near(b.totals.deltaResourcePV,0);
+ const c=F.assess(80,p,{taxRate:20,grant:20});near(c.totals.extraOutput,8);near(c.totals.grant,40);near(c.totals.deltaResourcePV,-24);
+ near(c.totals.deltaProducerPV+c.totals.deltaBudgetPV,c.totals.deltaResourcePV);
+ const d=F.assess(80,{...p,fixedCost:300},{taxRate:100,grant:0});near(d.totals.receipts,0);
+ const e=F.assess(80,{...p,discount:10},{taxRate:10,grant:0});near(e.totals.deltaBudgetPV,-15/1.1-15/1.21);
+ assert.throws(()=>F.assess(80,p,{taxRate:101,grant:0}));assert.throws(()=>F.assess(80,p,{taxRate:20,grant:21}));
+ console.log('Sector fiscal tests passed');
+}
