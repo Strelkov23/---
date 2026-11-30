@@ -272,6 +272,8 @@ with m.connect() as food_db:
 with m.connect() as electricity_db:
     electricity_balance.publish(out,electricity_balance.sync(electricity_db,m.now(),"--refresh" in sys.argv))
 data_registry.publish(page,out,m.now())
+import automatic_signals
+automatic_signals.publish(page,out,Path("../history/published"),m.now())
 
 import atlas
 atlas.publish(page, out)
