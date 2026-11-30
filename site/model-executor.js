@@ -1,0 +1,88 @@
+/* Allowlisted model execution, using the existing checked calculation engines.
+   No eval, external model requests, or inferred numerical assumptions. */
+const ModelExecutor=(()=>{
+ const A=typeof module!=="undefined"?require("./aggregate-leontief.js"):AggregateLeontief;
+ const P=typeof module!=="undefined"?require("./price-model.js"):PriceModel;
+ const T=typeof module!=="undefined"?require("./technology.js"):Technology;
+ const D=typeof module!=="undefined"?require("./dynamic-plan.js"):DynamicPlan;
+ const R=typeof module!=="undefined"?require("./resource-plan.js"):ResourcePlan;
+ const bounds=(v,l,h)=>Number.isFinite(v)&&v>=l&&v<=h;
+ const definitions={
+  balance:{title:"Изменение конечного спроса",file:"sectors.json",fields:[["group","Группа","group"],["amount","Изменение спроса, млрд ₽","number",-10000,10000]],limit:"Валовой выпуск, не ВВП. Фиксированная технология 2021; без ресурсных ограничений."},
+  price:{title:"Перенос затрат",file:"price-data.json",fields:[["importShock","Изменение импортных затрат, %","number",-100,300],["residualShock","Изменение остаточных затрат, %","number",-100,300],["passThrough","Доля переноса затрат, %","number",0,100]],limit:"Одинаковые параметры для всех групп. Индекс отечественного конечного спроса, не ИПЦ."},
+  substitution:{title:"Замещение промежуточного импорта",file:"price-data.json",fields:[["buyer","Покупатель","group"],["supplier","Отечественный поставщик","group"],["share","Доля замещения, %","number",0,100],["costRatio","Коэффициент стоимости","number",.1,3],["growth","Прирост спроса, %","number",0,20],["spare","Резерв выпуска, %","number",0,100],["importLimit","Лимит импорта, млрд ₽","number",0,10000000]],limit:"Один маршрут замещения; не подтверждает физическую заменяемость. Стоимость перехода не моделируется."},
+  capital:{title:"Оптимизация капитала",file:"sectors.json",fields:[["years","Горизонт, периодов","number",1,10],["budget","Бюджет за период, млрд ₽","number",0,10000000],["ratio","Капиталоёмкость","number",.1,20],["depreciation","Амортизация, %","number",0,100],["growth","Прирост спроса за период, %","number",0,20],["objective","Критерий","objective"]],limit:"Единые коэффициенты по группам; полная модель запаса капитала без трудового и импортного лимитов. Не фактические фонды и не прогноз."}
+ };
+ function run(id,m,p){
+  if(!Object.hasOwn(definitions,id)||!m||!Array.isArray(m.names)||!m.names.length||m.names.length>25||!p||typeof p!=="object"||Array.isArray(p))throw Error("Недопустимый расчёт");
+  const spec=definitions[id],n=m.names.length,keys=spec.fields.map(a=>a[0]);
+  if(Object.keys(p).length!==keys.length||keys.some(k=>!Object.hasOwn(p,k)))throw Error("Заполните все параметры; лишние параметры запрещены");
+  for(const [k,label,type,lo,hi] of spec.fields){
+   const v=p[k];if(type==="group"?!(Number.isInteger(v)&&v>=0&&v<n):type==="objective"?!["cumulative","terminal"].includes(v):!bounds(v,lo,hi))throw Error("Проверьте параметр: "+label);
+  }
+  const fill=v=>Array(n).fill(v);
+  let result,summary,rows,headers;
+  if(id==="balance"){
+   const y=fill(0);y[p.group]=p.amount*1000;result=A.multi(m,y);
+   summary=[["Изменение спроса, млрд ₽",result.netDemand/1000],["Изменение выпуска, млрд ₽",result.total/1000],["Невязка, млн ₽",result.residual],["Отрицательный выпуск, групп",result.negativeOutput.length]];
+   headers=["Группа","Изменение спроса, млрд ₽","Изменение выпуска, млрд ₽"];rows=result.names.map((name,i)=>[name,result.y[i]/1000,result.x[i]/1000]);
+  }else if(id==="price"){
+   result=P.transmission(m,{importShock:fill(p.importShock),residualShock:fill(p.residualShock),passThrough:fill(p.passThrough)});
+   summary=[["Индекс корзины",result.basket],["Импортный вклад, п.п.",result.basketImport],["Остаточный вклад, п.п.",result.basketResidual]];
+   headers=["Группа","Изменение индекса, %","Вклад, п.п."];rows=result.rows.map(r=>[r.name,r.change,r.contribution]);
+  }else if(id==="substitution"){
+   result=T.substitute(m,{growth:p.growth,spare:p.spare,importLimit:p.importLimit,routes:[{buyer:p.buyer,supplier:p.supplier,share:p.share,costRatio:p.costRatio}]});
+   summary=[["Импорт до, млрд ₽",result.base.totalImports],["Импорт после, млрд ₽",result.changed.totalImports],["Достижимая доля спроса, %",100*result.changed.alpha],["Невязка, млрд ₽",result.changed.residual]];
+   headers=["Группа","Выпуск до, млрд ₽","Выпуск после, млрд ₽"];rows=result.rows.map(r=>[r.name,r.outputBase,r.outputChanged]);
+  }else{
+   if(!Number.isInteger(p.years))throw Error("Горизонт должен быть целым");
+   result=D.capitalHorizon(m,{years:p.years,budget:p.budget,ratio:fill(p.ratio),depreciation:fill(p.depreciation),growth:fill(p.growth)},p.objective,R.solve);
+   summary=[["Цель, млрд ₽",result.score],["Верхняя оценка, млрд ₽",result.upper],["Невязка цели, млрд ₽",result.gap],["Инвестиции, млрд ₽",result.totalInvestment]];
+   headers=["Период","Доля выпуска, %","Выпуск, млрд ₽","Инвестиции, млрд ₽"];rows=result.rows.map(r=>[r.year,r.alpha*100,r.balancedCapacity,r.investment]);
+  }
+  if(!summary.every(r=>Number.isFinite(r[1]))||rows.some(r=>r.some(v=>typeof v==="number"&&!Number.isFinite(v))))throw Error("Некорректный результат");
+  return {model:id,parameters:{...p},limit:spec.limit,summary,headers,rows,result};
+ }
+ return {definitions,run};
+})();
+if(typeof module!=="undefined")module.exports=ModelExecutor;
+if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
+ const $=id=>document.getElementById(id),status=$("mx-status");if(!status)return;
+ const pick=$("mx-model"),fields=$("mx-fields"),run=$("mx-run"),exp=$("mx-export"),out=$("mx-result");
+ const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
+ let seq=0,source=null,controls=[],report=null;
+ const clear=()=>{seq++;report=null;exp.disabled=true;out.replaceChildren();};
+ try{
+  const manifest=await Provenance.validateManifest(await load("data-manifest.json"));
+  pick.replaceChildren(...Object.entries(ModelExecutor.definitions).map(([id,d])=>new Option(d.title,id)));
+  const select=async()=>{
+   clear();const token=seq,id=pick.value,d=ModelExecutor.definitions[id];source=null;run.disabled=true;fields.replaceChildren();status.textContent="Проверка исходных данных…";
+   try{
+    const verified=await Provenance.get(manifest,d.file,root);if(token!==seq)return;
+    source=verified;controls=d.fields.map(([k,label,type,lo,hi])=>{
+     const l=add(fields,"label",label+" "),e=add(l,type==="number"?"input":"select","");e.id="mx-"+k;
+     if(type==="number"){e.type="number";e.min=lo;e.max=hi;e.step="any";e.required=true;}
+     else if(type==="group")e.replaceChildren(new Option("Выберите группу",""),...source.data.names.map((n,i)=>new Option(n,String(i))));
+     else e.replaceChildren(new Option("Выберите критерий",""),new Option("Суммарный выпуск","cumulative"),new Option("Конечный выпуск","terminal"));
+     e.oninput=()=>{clear();status.textContent="Параметры изменены. "+d.limit;};e.onchange=e.oninput;return [k,type,e];
+    });
+    status.textContent=d.limit;run.disabled=false;
+   }catch(e){if(token===seq)status.textContent="Данные недоступны: "+e.message;}
+  };
+  run.onclick=()=>{
+   clear();try{
+    if(!source||controls.some(([k,t,e])=>e.value===""||!e.validity.valid))throw Error("Явно задайте все параметры");
+    const p=Object.fromEntries(controls.map(([k,t,e])=>[k,t==="objective"?e.value:Number(e.value)]));
+    const r=ModelExecutor.run(pick.value,source.data,p);
+    report={schema:1,kind:"executed_model",fingerprint:manifest.data_fingerprint,source:{name:ModelExecutor.definitions[pick.value].file,sha256:source.sha256},...r};
+    status.textContent="Расчёт выполнен. "+r.limit;
+    const fmt=v=>typeof v==="number"?v.toLocaleString("ru-RU",{maximumSignificantDigits:9}):String(v);
+    for(const [k,v] of r.summary)add(out,"p",k+": "+fmt(v));
+    const table=add(out,"table",""),h=table.createTHead().insertRow(),b=table.createTBody();for(const k of r.headers){const th=add(h,"th",k);th.scope="col";}for(const row of r.rows){const tr=b.insertRow();row.forEach(v=>tr.insertCell().textContent=fmt(v));}
+    exp.disabled=false;
+   }catch(e){status.textContent="Расчёт отклонён: "+e.message;}
+  };
+  exp.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="executed-economic-model.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+  pick.onchange=select;await select();
+ }catch(e){status.textContent="Расчётный модуль недоступен: "+e.message;}
+});
