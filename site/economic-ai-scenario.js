@@ -85,7 +85,26 @@ const EconomicAIScenario=(function scenarioCore(){
   });
   return {base,years,changes,variants,assumptions:{capitalRatio:3,depreciation:5,budget:20},note:"Исторические квантили роста задают условные траектории, не вероятности и не прогноз. Производительность и занятость — исторические медианы. Капитал/ВВП, выбытие и инвестиционный бюджет — условные параметры."};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan};
+ // Separate IO stress exercise: GDP growth is not an IO demand forecast.
+ function developmentSectorStress(matrix,plan,calculate){
+  if(!Array.isArray(matrix?.names)||!matrix.names.length||!Array.isArray(plan?.variants)||!Number.isInteger(plan.years))throw Error("Недоступен межотраслевой баланс");
+  const assumptions={spare:5,investment:1000,capitalRatio:3,depreciation:5,importLimit:500,allocation:"maximin"};
+  const variants=plan.variants.map(v=>{
+   const rate=v.params.growth;
+   if(!Number.isFinite(rate)||rate<0||rate>20)return {id:v.id,title:v.title,state:"unsupported",reason:"Модель дополнительных мощностей поддерживает только неотрицательный рост спроса."};
+   const params={...assumptions,years:plan.years,growth:matrix.names.map(()=>rate)};
+   try{
+    const rows=calculate(matrix,params),last=rows.at(-1);
+    if(rows.length!==plan.years||![last?.alpha,last?.actualDemand,last?.demand,last?.actualImport].every(Number.isFinite)||last.alpha<0||last.alpha>1||!Array.isArray(last.groups))throw Error("Invalid sector result");
+    const bottlenecks=last.groups.filter(g=>g.binding).map(g=>g.name);
+    const totalInvestment=rows.slice(0,-1).reduce((a,r)=>a+r.investment,0);
+    if(!Number.isFinite(totalInvestment))throw Error("Invalid investment");
+    return {id:v.id,title:v.title,state:"calculated",params,rows,summary:{fraction:last.alpha,demand:last.demand,actualDemand:last.actualDemand,imports:last.actualImport,totalInvestment,bottlenecks}};
+   }catch{return {id:v.id,title:v.title,state:"unavailable",reason:"Не удалось проверить результат межотраслевой модели."};}
+  });
+  return {assumptions,variants,note:"Отдельный стресс-тест на балансе отечественной продукции 2021 года: численно одинаковый темп задан всем группам конечного спроса. Это допущение, не перевод роста ВВП в спрос. Лимиты условные; дополнительный спрос и инвестиции выражены в млрд руб. базы модели. Трудовое ограничение здесь не включено. Результаты не суммируются с макросценарием."};
+ }
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -153,8 +172,23 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const details=node("details","");node("summary","Допущения и источники",details);
    node("p",plan.note,details);node("p","Производительность: "+fmt(plan.variants[0].params.productivity)+"% в год; доступная занятость: "+fmt(plan.variants[0].params.laborGrowth)+"% в год; капитал/ВВП: 3; выбытие: 5%; инвестиционный бюджет: 20% предыдущего ВВП.",details);
    for(const code of [ReproductionPlan.codes.gdp,ReproductionPlan.codes.labor,ReproductionPlan.codes.unemployment]){const p=node("p","",details);node("a",code,p).href="indicator-"+code+".html";}
-   node("p","Ограничение: пока рассчитываются только макроэкономические потребности в капитале и труде; отраслевые, бюджетные и региональные планы не сгенерированы.",result);
-   report={schema:1,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" условных сценария. Облачный ИИ для этого расчёта не требуется.";
+   const sectorHost=node("section","");node("h3","Отраслевой стресс-тест",sectorHost);
+   status.textContent="Макросценарии готовы. Проверка межотраслевого баланса…";
+   let sector={state:"unavailable",reason:"Межотраслевые данные недоступны или не прошли проверку."};
+   try{
+    const io=await Provenance.get(m,"sectors.json",root);
+    if(token!==serial)return;
+    const stress=EconomicAIScenario.developmentSectorStress(io.data,plan,DynamicPlan.calculate);
+    sector={state:stress.variants.some(v=>v.state==="calculated")?"calculated":"unavailable",source:{name:"sectors.json",sha256:io.sha256},...stress};
+    node("p",stress.note,sectorHost);
+    node("p","Условные ограничения: резерв мощностей 5%; ежегодные дополнительные инвестиции до 1000 млрд руб.; дополнительный импорт до 500 млрд руб.; капиталоёмкость 3; выбытие 5%.",sectorHost);
+    const sw=node("div","",sectorHost);sw.className="table-scroll";const st=node("table","",sw),sh=st.createTHead().insertRow();
+    for(const label of ["Вариант","Выполнимая доля спроса, %","Дополнительный спрос в конце горизонта, млрд руб.","Инвестиции до последнего периода, млрд руб.","Ограничивающие группы"]){const th=node("th",label,sh);th.scope="col";}
+    const sb=st.createTBody();for(const v of stress.variants){const r=sb.insertRow();r.insertCell().textContent=v.title;if(v.state!=="calculated"){const c=r.insertCell();c.colSpan=4;c.textContent=v.reason;continue;}for(const x of [fmt(v.summary.fraction*100),fmt(v.summary.actualDemand),fmt(v.summary.totalInvestment),v.summary.bottlenecks.join(", ")||"Не выявлены среди мощностей"])r.insertCell().textContent=x;}
+   }catch{if(token!==serial)return;node("p",sector.reason,sectorHost);}
+   if(token!==serial)return;
+   node("p","Бюджетные и региональные планы пока не рассчитаны. Стресс-тест не доказывает выполнимость траектории ВВП.",result);
+   report={schema:2,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
   finally{button.disabled=false;}
  };
