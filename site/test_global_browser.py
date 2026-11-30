@@ -643,6 +643,25 @@ with sync_playwright() as p:
         assert evidence_json["snapshot"]["fingerprint"]==manifest["data_fingerprint"]
         assert evidence_json["signals"][0]["id"]=="wdi:SL.UEM.TOTL.ZS"
         assert evidence_json["coverage"]["selected"]==1 and evidence_json["limitations"]
+        prepared=page.evaluate("(packet)=>DataRegistry.signalKnowledge(packet)",evidence_json)
+        if prepared["cards"]:
+            page.locator("#registry-signal-ai").click()
+            assert page.locator("#gea-signal-evidence").is_visible()
+            assert "1 из 1" in page.locator("#gea-signal-preview").inner_text()
+            page.locator("#gea-close").click()
+        else:
+            page.locator("#registry-signal-ai").click()
+            assert "Нет рассчитанных сигналов" in page.locator("#registry-signal-status").inner_text()
+        # A controlled fixture exercises the preview even when the real archive has insufficient history.
+        fixture={"cards":[{"id":"knowledge-1","title":"Тестовый статистический сигнал","description":"Период: 2025; годовая разность: 2; робастная оценка: 4","limit":"Не прогноз, не причинность.","href":"data-registry.html?id=wdi%3ASL.UEM.TOTL.ZS"}],"total":3,"eligible":1,"fingerprint":manifest["data_fingerprint"]}
+        accepted=page.evaluate("(detail)=>!document.dispatchEvent(new CustomEvent('economic-signal-evidence',{detail,cancelable:true}))",fixture)
+        assert accepted
+        assert page.locator("#gea-signal-evidence").is_visible()
+        assert "1 из 3" in page.locator("#gea-signal-preview").inner_text()
+        assert "Тестовый статистический сигнал" in page.locator("#gea-signal-preview").inner_text()
+        assert page.locator("#gea-signal-output").inner_text()==""
+        page.locator("#gea-close").click()
+
 
         assert "Одновременные статистические сигналы" in page.locator("#registry-signal-clusters").inner_text()
         assert "Не включено в сравнение" in page.locator("#registry-signal-clusters").inner_text()
@@ -669,6 +688,7 @@ with sync_playwright() as p:
         assert page.locator("#registry-signal-export").is_disabled()
         assert "Подборка изменилась" in page.locator("#registry-signal-status").inner_text()
         assert page.locator("#registry-signal-report").is_disabled()
+        assert page.locator("#registry-signal-ai").is_disabled()
         page.goto("http://localhost:8765/data-registry.html?id=wdi%3ANV.AGR.TOTL.KD.ZG",wait_until="load")
         page.wait_for_function("document.querySelector('#registry-status').textContent.includes('Найдено: 1 из')")
         page.locator("#registry-list article button").first.click()
