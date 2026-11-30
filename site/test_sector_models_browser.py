@@ -173,14 +173,28 @@ with sync_playwright() as p:
     page.locator("#rp-syn-question").fill("Как связаны допущения и динамика выпуска?")
     page.locator("#rp-syn-build").click()
     assert page.locator("#rp-syn-preview article").count()==5
+    page.locator("#rp-syn-check").click()
+    page.wait_for_function("document.querySelector('#rp-syn-check-status').textContent.includes('Статистический ряд: совпадает с повторным расчётом')",timeout=30000)
+    assert "Эксперимент: совпадает с повторным расчётом" in page.locator("#rp-syn-check-status").inner_text()
+    assert not page.locator("#rp-syn-ai").is_disabled()
     with page.expect_download() as syn:
         page.locator("#rp-syn-save").click()
     assert "Статистические наблюдения" in Path(syn.value.path()).read_text()
+    assert 'Сверка с опубликованными данными' in Path(syn.value.path()).read_text()
     page.locator("#rp-syn-ai").click()
     assert page.locator("#gea-model-send").is_visible()
     assert "Как связаны допущения" in page.locator("#gea-model-preview").inner_text()
     # Do not send the materials to the external provider.
     page.locator("#rp-syn-question").evaluate("(el)=>{el.value='Новый вопрос';el.dispatchEvent(new Event('input',{bubbles:true}))}")
+    assert page.locator("#rp-syn-ai").is_disabled()
+    modified=json.loads(Path(stat.value.path()).read_text())
+    row=next(r for r in modified["series"][0]["summary"]["rows"] if r["value"] is not None)
+    row["value"]+=max(1,abs(row["value"])*.001)
+    page.locator("#rp-syn-file").set_input_files({"name":"changed-report.json","mimeType":"application/json","buffer":json.dumps(modified).encode()})
+    page.wait_for_function("!document.querySelector('#rp-syn-build').disabled")
+    page.locator("#rp-syn-build").click()
+    page.locator("#rp-syn-check").click()
+    page.wait_for_function("document.querySelector('#rp-syn-check-status').textContent.includes('Статистический ряд: обнаружены расхождения')",timeout=30000)
     assert page.locator("#rp-syn-ai").is_disabled()
     # User-supplied test passage is synthetic, not a quotation attributed to the actual article.
     page.locator("#rp-lit-location").evaluate("(el)=>{el.closest('details').open=true}")
