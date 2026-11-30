@@ -3230,3 +3230,22 @@ console.log("16 agent coordination checks passed");}
  A.throws(()=>C.mergeResearchCards("",[]));
  console.log("Unified research archive merge checks passed");
 }
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const r={id:"wdi:example",title:"Валовой внутренний продукт",unit:"руб.",territory:"Россия"};
+ const ok=()=>true;
+ A.equal(C.publishedSeriesSelection([r],"показатель: wdi:example",ok),r);
+ A.equal(C.publishedSeriesSelection([r],"Последнее значение показателя Валовой внутренний продукт?",ok),r);
+ A.equal(C.publishedSeriesSelection([r],"Валовой внутренний продукт 2022",ok),null);
+ A.equal(C.publishedSeriesSelection([r,{...r,id:"other"}],r.title,ok),null);
+ A.equal(C.publishedSeriesSelection([r],r.id,()=>false),null);
+ A.equal(C.localKnowledgeQuestion("показатель: wdi:example"),true);
+ const summary={registryId:r.id,title:r.title,unit:r.unit,period:"2024",value:123,limit:"Опубликованный ряд",url:"https://example.org/data",checked:"2025-01-01"};
+ const card=C.publishedSeriesKnowledge(summary,r,"a".repeat(64));
+ A.ok(card.description.includes("2024 · 123 руб."));
+ A.ok(card.limit.includes("Снимок aaaaaaaaaaaaaaaa"));
+ A.equal(C.publishedSeriesKnowledge({...summary,unit:"USD"},r,"a".repeat(64)),null);
+ A.equal(C.publishedSeriesKnowledge(summary,r,"invalid"),null);
+ console.log("Exact published observation knowledge checks passed");
+}
