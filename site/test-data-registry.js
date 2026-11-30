@@ -66,3 +66,22 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  assert.equal(R.changeSignal(monthly,[...data,obs("2025-02",999)],"2026-11-30").change,29);
  console.log("Robust year-over-year change signals, gaps and no-look-ahead checks passed");
 }
+
+
+(async()=>{
+ const row=(id,code,extra={})=>({...w,id,code,title:id,count:9,frequency:"годовая",mode:"auto",file:"wdi.json",...extra});
+ const a=row("a","A"),b=row("b","B"),bad=row("bad","X",{file:"broken.json"}),other=row("regional","C",{territory:"Регионы"}),wrong=row("wrong","A",{count:8});
+ const values=arr=>({values:Object.fromEntries(arr.map((value,i)=>[2018+i,value]))});
+ const data={A:values([10,11,13,14,17,18,20,21,50]),B:values([10,11,13,14,17,18,20,21,23])};
+ const calls=[];
+ const load=async path=>{calls.push(path);if(path==="broken.json")throw Error("integrity failure");return {data,sha256:"abc"};};
+ const result=await R.signalBoard([b,a,bad,other,wrong],load,"2026-11-30");
+ assert.deepEqual(result.map(r=>[r.id,r.state]),[["a","unusual"],["bad","error"],["wrong","error"],["regional","unsupported"],["b","within"]]);
+ assert.equal(result[0].source_sha256,"abc");assert.equal(result[0].gaps,0);assert.equal(result[0].coverage,1);
+ assert.deepEqual(calls,["wdi.json","broken.json"]);assert.match(result[1].error,/integrity failure/);
+ await assert.rejects(R.signalBoard([],load,"2026-11-30"));
+ await assert.rejects(R.signalBoard(Array(21).fill(a),load,"2026-11-30"));
+ await assert.rejects(R.signalBoard([{...a,count:50001}],load,"2026-11-30"));
+ await assert.rejects(R.signalBoard([{...a,count:-1}],load,"2026-11-30"));
+ console.log("Signal dashboard: snapshot provenance, cache, quality states, partial failure and bounded selection passed");
+})().catch(error=>{console.error(error);process.exitCode=1;});
