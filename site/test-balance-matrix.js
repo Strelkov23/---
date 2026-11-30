@@ -16,3 +16,23 @@ assert.equal(B.network(B.prepare({names:['A'],flows:[[0]]}),'value',null,10).cov
 assert.equal(B.network(B.prepare({names:['A','B'],flows:[[1,-1],[2,3]]}),'outputs',null,10).comparable,2);
 const network=B.network(B.prepare(real),'value',null,20);
 assert.equal(network.edges.length,20);assert.ok(network.coverage>0&&network.coverage<=100);
+
+
+const L=require('./aggregate-leontief.js');
+const toy={names:['A','B'],output:[100,100],demand:[70,70],flows:[[20,10],[10,20]],effects:[[90,10],[10,90]]};
+const scenario=L.scenario(toy,0,100);
+assert.ok(Math.abs(scenario.x[0]-126.984126984)<1e-8);
+assert.ok(Math.abs(scenario.x[1]-15.873015873)<1e-8);
+assert.ok(scenario.bound<1&&scenario.residual<1e-8);
+assert.deepEqual(scenario.baseline,[0,0]);
+for(let i=0;i<2;i++)assert.ok(Math.abs(scenario.rounds.reduce((s,r)=>s+r[i],0)+scenario.tail[i]-scenario.x[i])<1e-8);
+assert.equal(L.scenario(toy,0,0).multiplier,null);
+assert.throws(()=>L.scenario(toy,0,-1));
+assert.throws(()=>L.prepare({...toy,flows:[[100,100],[100,100]]}));
+assert.equal(L.prepare({...toy,flows:[[20,-10],[10,20]]}).signed,true);
+const actual=L.scenario(real,0,100000);
+assert.equal(actual.x.length,19);
+assert.ok(actual.x.every(Number.isFinite));
+assert.ok(actual.bound<1&&actual.residual<1e-5);
+assert.ok(actual.detailed?.length===19);
+console.log('Aggregated Leontief model: independent solution, convergence, baseline, decomposition and actual balance passed');
