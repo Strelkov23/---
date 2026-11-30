@@ -1368,6 +1368,21 @@ with sync_playwright() as p:
         page.locator("#al-tech-pct").fill("101")
         page.locator("#al-multi-run").click()
         assert "Расчёт недоступен" in page.locator("#al-multi-status").inner_text()
+        page.locator("#al-multi-0").fill("100")
+        page.locator("#al-multi-1").fill("0")
+        page.locator("#al-cap-budget").fill("1")
+        page.locator("#al-cap-run").click()
+        assert page.locator("#al-cap-results tbody tr").count()==19
+        assert ("Допустимый масштаб" in page.locator("#al-cap-status").inner_text() or "Нет допустимого масштаба" in page.locator("#al-cap-status").inner_text())
+        with page.expect_download() as capacity:
+            page.locator("#al-cap-export").click()
+        assert capacity.value.suggested_filename=="leontief-capacity.csv"
+        assert manifest["data_fingerprint"] in capacity.value.path().read_text(encoding="utf-8-sig")
+        page.locator("#al-cap-0").fill("101")
+        assert page.locator("#al-cap-export").is_disabled()
+        page.locator("#al-cap-run").click()
+        assert "Расчёт недоступен" in page.locator("#al-cap-status").inner_text()
+
 
 
         assert page.locator("#bm-table td button").count()==361
