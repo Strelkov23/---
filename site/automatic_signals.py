@@ -8,6 +8,7 @@ import json
 import math
 import re
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from statistics import median
 from urllib.parse import urlencode
 
@@ -111,6 +112,85 @@ def history(batch, old):
         batch = dict(batch, first_seen=batch["built"])
     return [batch] + [b for b in previous if b.get("input_fingerprint") != batch["input_fingerprint"]][:MAX_BUILDS-1]
 
+def timestamp(value):
+    dt = datetime.fromisoformat(value)
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+def weekly_review(data):
+    builds = data["builds"]
+    latest = builds[0]
+    cutoff = timestamp(latest["built"]) - timedelta(days=7)
+    candidates = []
+    for b in builds:
+        for field in ("built", "first_seen"):
+            if field in b and "diagnostics" in b and timestamp(b[field]) <= cutoff:
+                candidates.append((timestamp(b[field]), b, field))
+    baseline = max(candidates, key=lambda x:x[0]) if candidates else None
+    current = {r["id"]:r for r in latest.get("diagnostics",[])}
+    previous = {r["id"]:r for r in baseline[1]["diagnostics"]} if baseline else {}
+    names = {r["id"]:r["title"] for b in builds for r in b.get("warnings",[])}
+    events = []
+    for ident in sorted(current.keys() | previous.keys()) if baseline else []:
+        a,b = previous.get(ident),current.get(ident)
+        if not ((a and a["state"] == "unusual") or (b and b["state"] == "unusual")):
+            continue
+        if not a or not b:
+            kind = "coverage_changed"
+        elif not a.get("definition_fingerprint") or a["definition_fingerprint"] != b.get("definition_fingerprint") or a["unit"] != b["unit"] or a["frequency"] != b["frequency"]:
+            kind = "incompatible"
+        elif a["state"] not in ("unusual","within") or b["state"] not in ("unusual","within"):
+            kind = "unassessed"
+        elif a["state"] == "within":
+            kind = "new_signal"
+        elif b["state"] == "within":
+            kind = "below_threshold"
+        else:
+            kind = "still_flagged"
+        events.append({"id":ident,"title":names.get(ident,ident),"kind":kind,"before":a,"after":b})
+    # Two distinct reference periods, not repeated builds of the same annual/monthly observation.
+    repeated = {}
+    for batch in builds:
+        for r in batch.get("warnings",[]):
+            if not r.get("definition_fingerprint") or not r.get("period"):
+                continue
+            key = (r["id"],r["definition_fingerprint"])
+            repeated.setdefault(key,set()).add(r["period"])
+    recurring = []
+    for r in latest.get("warnings",[]):
+        periods = sorted(repeated.get((r["id"],r.get("definition_fingerprint")),set()))
+        if len(periods) >= 2:
+            recurring.append({"id":r["id"],"title":r["title"],"periods":periods,"frequency":r["frequency"]})
+    return dict(schema=1,built=latest["built"],window_start=cutoff.isoformat(),current_fingerprint=latest["input_fingerprint"],
+                baseline=None if baseline is None else {"observed_at":baseline[0].isoformat(),"field":baseline[2],"input_fingerprint":baseline[1]["input_fingerprint"]},
+                scanned=latest["scanned"],states=latest["states"],events=events,recurring=recurring,
+                note="Сравнение с ближайшим сохранённым снимком не позднее границы семи дней; не точный недельный ряд. Повтор сигнала в разных отчётных периодах не доказывает непрерывность или структурный кризис.")
+
+def review_html(review):
+    esc = lambda v: html.escape(str(v),quote=True)
+    names = {"coverage_changed":"Изменение охвата","incompatible":"Несопоставимые определения","unassessed":"Нет сопоставимой оценки","new_signal":"Порог превышен","below_threshold":"Порог больше не превышен","still_flagged":"Сигнал в обоих снимках"}
+    parts = ['<section id="weekly-statistical-review"><h2>Статистическая сводка за неделю</h2><p>'+esc(review["note"])+'</p><p><a href="weekly-signals.json">Доказательная выгрузка JSON</a></p>']
+    if review["baseline"] is None:
+        parts.append('<p>Нет сохранённого сопоставимого снимка не позднее начала семидневного окна. Изменения за неделю не оцениваются.</p>')
+    else:
+        parts.append('<p>Базовый снимок: '+esc(review["baseline"]["observed_at"])+'; текущий: '+esc(review["built"])+'.</p>')
+        counts = Counter(r["kind"] for r in review["events"])
+        parts.append('<p>'+esc(" · ".join(names[k]+": "+str(v) for k,v in sorted(counts.items())) or "В сравниваемых снимках нет рядов с превышением порога.")+'</p>')
+        parts.append('<ul>')
+        for r in review["events"]:
+            href="data-registry.html?"+urlencode({"id":r["id"]})
+            parts.append('<li><a href="'+esc(href)+'">'+esc(r["title"])+'</a> — '+esc(names[r["kind"]])+'</li>')
+        parts.append('</ul>')
+    parts.append('<h3>Повторные сигналы в разных отчётных периодах</h3>')
+    if not review["recurring"]:
+        parts.append('<p>В сохранённых снимках таких повторов не обнаружено.</p>')
+    else:
+        parts.append('<ul>')
+        for r in review["recurring"]:
+            parts.append('<li>'+esc(r["title"])+': '+esc(", ".join(r["periods"]))+'</li>')
+        parts.append('</ul>')
+    parts.append('</section>')
+    return "".join(parts)
+
 def publish(page, out, previous, stamp):
     batch = scan(out, stamp)
     old = read(previous, "automatic-signals.json") if (previous/"automatic-signals.json").is_file() else {}
@@ -133,5 +213,7 @@ def publish(page, out, previous, stamp):
             parts.append('<p>В данном снимке порог не превышен ни одним из рассчитанных рядов. Это не означает отсутствие экономических рисков.</p>')
         parts.append('</details>')
     parts.append('<p>Порог: |робастная оценка| ≥ 3,5; 5–8 исторических годовых разностей. Для месячных рядов используется тот же календарный месяц. Пропуски не заменяются нулями. Сравнение снимков не устанавливает официальные даты пересмотров или причины изменений. Ссылки ведут к текущему каталогу; для исторических результатов используйте сохранённые в JSON отпечатки.</p></section>')
-    page("automatic-signals.html","".join(parts))
+    review = weekly_review(data)
+    (out/"weekly-signals.json").write_text(json.dumps(review,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
+    page("automatic-signals.html","".join(parts)+review_html(review))
     return data
