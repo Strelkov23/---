@@ -55,3 +55,27 @@ document.addEventListener('DOMContentLoaded',async()=>{
   sel.addEventListener('change',refresh);hor.addEventListener('change',draw);refresh();boardPeriods();
  }catch(e){console.error(e);$('forecast-status').textContent='Не удалось загрузить прогнозный архив.'}
 });
+
+
+document.addEventListener('DOMContentLoaded',async()=>{
+ const $=id=>document.getElementById(id),host=$('forecast-multivariate');if(!host)return;
+ const status=$('fm-status'),pick=$('fm-horizon'),exp=$('fm-export'),fmt=v=>Number.isFinite(v)?v.toLocaleString('ru-RU',{maximumSignificantDigits:7}):'—';
+ const table=(parent,heads,rows)=>{const t=document.createElement('table'),h=t.createTHead().insertRow(),b=t.createTBody();for(const name of heads){const th=document.createElement('th');th.textContent=name;th.scope='col';h.append(th);}for(const r of rows){const tr=b.insertRow();for(const v of r){const td=tr.insertCell();td.textContent=v??'—';}}parent.replaceChildren(t);};
+ try{
+  const manifest=await Provenance.validateManifest(await load('data-manifest.json')),entry=await Provenance.get(manifest,'forecast.json',root),d=entry.data.multivariate;
+  if(!d||!Array.isArray(d.results)||!Array.isArray(d.sources))throw Error('Нет многофакторного расчёта');
+  table($('fm-sources'),['Ряд','Единица','Источник','Последняя проверка'],d.sources.map(s=>[s.title,s.unit,s.source,s.checked]));
+  if(!d.results.length){status.textContent='Недостаточно совместных непрерывных наблюдений или отсутствуют исходные ряды.';return;}
+  pick.replaceChildren(...d.results.map(r=>new Option(String(r.horizon)+' г.',String(r.horizon))));pick.disabled=false;
+  const draw=()=>{
+   exp.disabled=true;$('fm-result').replaceChildren();$('fm-folds').replaceChildren();$('fm-coefficients').replaceChildren();
+   const r=d.results.find(a=>a.horizon===Number(pick.value));if(!r)return;
+   status.textContent='Совместная история: '+d.first+'–'+d.last+' · целевой год '+r.target+' · обучающих примеров '+r.training_n+(r.target<Number(entry.data.built.slice(0,4))?' · завершённый период: оценка отсутствующего наблюдения.':'')+' · метод не выбирался на контрольной выборке.';
+   table($('fm-result'),['Метод','Оценка роста, %','MAE, п.п.','RMSE, п.п.','Смещение, п.п.'],[['Ридж-регрессия',fmt(r.point),fmt(r.holdout.mae),fmt(r.holdout.rmse),fmt(r.holdout.bias)],['Последнее значение ВВП',fmt(d.history.at(-1).values[0]),fmt(r.baseline.mae),fmt(r.baseline.rmse),fmt(r.baseline.bias)]]);
+   $('fm-range').textContent='Описательный диапазон: '+fmt(r.low)+' … '+fmt(r.high)+'% · улучшение MAE к наивному: '+(r.skill_vs_last_pct===null?'не определено':fmt(r.skill_vs_last_pct)+'%')+'.';
+   table($('fm-folds'),['Отсечение','Цель','Обучающих примеров','Прогноз, %','Наивный, %','Факт, %','Ошибка, п.п.'],r.folds.map((a,i)=>[a.origin,a.target,a.training_n,fmt(a.prediction),fmt(r.baseline_folds[i].prediction),fmt(a.actual),fmt(a.error)]));
+   table($('fm-coefficients'),['Признак','Среднее обучения','Масштаб','Коэффициент стандартизированного признака'],d.sources.map((s,i)=>[s.title,fmt(r.model.mean[i]),fmt(r.model.scale[i]),fmt(r.model.standardized_coefficients[i])]));
+   exp.disabled=false;exp.onclick=()=>csv('multivariate-gdp-forecast.csv',[['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Цель',r.target],['Горизонт',r.horizon],['Прогноз',r.point],['Нижняя описательная граница',r.low],['Верхняя описательная граница',r.high],['Штраф ridge',r.model.penalty],['Свободный член',r.model.intercept],['Признак','Источник','Среднее','Масштаб','Коэффициент'],...d.sources.map((s,i)=>[s.code,s.source,r.model.mean[i],r.model.scale[i],r.model.standardized_coefficients[i]]),['Отсечение','Цель','Обучающих примеров','Прогноз','Наивный','Факт','Ошибка'],...r.folds.map((a,i)=>[a.origin,a.target,a.training_n,a.prediction,r.baseline_folds[i].prediction,a.actual,a.error])]);
+  };pick.onchange=draw;draw();
+ }catch(e){status.textContent='Проверенный многофакторный расчёт недоступен: '+e.message;}
+});
