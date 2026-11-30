@@ -326,6 +326,62 @@ def signal_dossiers(agents, memory):
     return dict(schema=1,rows=rows,counts={k:sum(r['state']==k for r in rows) for k in order},
                 note='Исследовательские досье по диагностическим сигналам. Сопоставление по идентификатору, периоду, статусу и кодам рядов; ссылки ведут к исходным рядам. Не доказательство причинности, не результат оптимизации и не автоматическое изменение параметров.')
 
+# Thematic discovery from deposited titles, never extraction of an author's conclusion.
+LITERATURE_NOTE="Тематические связи по названиям и метаданным публикаций. Это приглашение к исследованию, не пересказ статьи, не подтверждение её гипотезы и не причинный вывод. Ряды WDI относятся к России; применимость к выборке статьи проверяется отдельно."
+LITERATURE_ROUTES={
+ "Макроэкономика и рост": (["NY.GDP.MKTP.KD.ZG","FP.CPI.TOTL.ZG"],"forecast.html","Как менялись темпы роста и инфляции в сопоставимые годы?"),
+ "Деньги и финансы": (["FM.LBL.BMNY.GD.ZS","FS.AST.PRVT.GD.ZS"],"national.html","Как менялись денежные и кредитные агрегаты относительно ВВП?"),
+ "Труд и доходы": (["SL.UEM.TOTL.ZS","SL.TLF.CACT.ZS"],"labor.html","Какие изменения наблюдались в занятости и участии в рабочей силе?"),
+ "Инвестиции и инновации": (["NE.GDI.FTOT.ZS","GB.XPD.RSDV.GD.ZS"],"scenario.html#cr-horizon","Как менялись доли накопления и расходов на НИОКР?"),
+ "Промышленность и АПК": (["NV.IND.MANF.KD.ZG","NV.AGR.TOTL.KD.ZG"],"sector-passports.html","Как различаются динамики добавленной стоимости обработки и сельского хозяйства?"),
+ "Стратегическое планирование": (["NY.GDP.MKTP.KD.ZG","NE.GDI.FTOT.ZS"],"planning-centre.html","Какие наблюдения пригодны для проверки исходных допущений плана?"),
+ "Энергетика": (["EG.ELC.NUCL.ZS","EG.ELC.COAL.ZS","EG.ELC.NGAS.ZS"],"sector-passports.html","Как изменялась структура электрогенерации по источникам?"),
+ "АПК и продовольствие": (["AG.PRD.FOOD.XD","AG.YLD.CREL.KG"],"sector-passports.html","Как менялись индекс производства продовольствия и урожайность зерновых?"),
+ "Транспорт и логистика": (["IS.RRS.GOOD.MT.K6","IS.AIR.GOOD.MT.K1"],"sector-passports.html","Как менялись грузообороты отдельных видов транспорта?"),
+ "Цифровая экономика": (["IT.NET.USER.ZS","IT.NET.BBND.P2"],"sector-passports.html","Как менялись доступ к интернету и широкополосные подключения?"),
+ "Международная экономика": (["NE.EXP.GNFS.ZS","NE.IMP.GNFS.ZS"],"technology.html","Как менялись доли экспорта и импорта в ВВП?"),
+ "Государство и институты": (["GC.TAX.TOTL.GD.ZS","NE.CON.GOVT.ZS"],"data-registry.html","Как менялись налоговые поступления и государственное потребление в долях ВВП?")
+}
+def literature_dossiers(literature,catalog,hashes):
+    if set(hashes)!={"literature.json","data-registry.json"} or any(not re.fullmatch(r"[a-f0-9]{64}",v) for v in hashes.values()):raise ValueError("Invalid literature hashes")
+    index={}
+    for r in catalog:
+        if r.get("group")=="wdi" and r.get("territory")=="Россия" and r.get("frequency")=="годовая":
+            index.setdefault(r["code"],[]).append(r)
+    papers=literature["articles"];seen=set();eligible=[]
+    for p in sorted(papers,key=lambda r:(str(r.get("published") or ""),str(r.get("doi") or "")),reverse=True):
+        doi=str(p.get("doi","")).strip().lower()
+        if not re.fullmatch(r"10\.\d{4,9}/[^\s<>]+",doi) or len(doi)>300 or doi in seen:continue
+        d=doc(p,"papers")
+        if not d:continue
+        seen.add(doi)
+        topics=set(str(p.get("topics") or "").split(" · "))
+        eligible.append((doi,d,topics))
+    rows=[]
+    for topic,(codes,href,question) in LITERATURE_ROUTES.items():
+        matches=[(doi,d) for doi,d,topics in eligible if topic in topics]
+        inputs=[]
+        for code in codes:
+            candidates=index.get(code,[])
+            r=candidates[0] if len(candidates)==1 else None
+            if r is None:
+                inputs.append(dict(code=code,status="ambiguous" if candidates else "missing"));continue
+            inputs.append(dict(code=code,id=r["id"],title=r["title"],unit=r["unit"],count=r["count"],last=r.get("last"),source=r["source"] if safe_url(r["source"]) else None,status="observed" if r["count"]>0 else "no_observations"))
+        rows.append(dict(topic=topic,matched=len(matches),shown=min(5,len(matches)),papers=[dict(doi=doi,**d) for doi,d in matches[:5]],
+            inputs=inputs,href=href,question=question,
+            state="no_papers" if not matches else "check_inputs" if any(r["status"]!="observed" for r in inputs) else "review_full_text",
+            checks=["Получить и прочитать полный текст; выписать точную формулировку гипотезы, выборку и метод.","Сверить территорию, периоды, определения и единицы с данными.","Заранее определить проверку и условия опровержения; не выводить причинность из тематической связи."]))
+    return dict(schema=1,note=LITERATURE_NOTE,hashes=hashes,catalogue=len(papers),unique_valid=len(eligible),mapped_papers=sum(bool(topics&LITERATURE_ROUTES.keys()) for _,_,topics in eligible),rows=rows)
+def validate_literature_dossiers(d):
+    x=d["literature_dossiers"]
+    if x["schema"]!=1 or x["note"]!=LITERATURE_NOTE or not 0<=x["mapped_papers"]<=x["unique_valid"]<=x["catalogue"] or set(x["hashes"])!={"literature.json","data-registry.json"} or any(not re.fullmatch(r"[a-f0-9]{64}",v) for v in x["hashes"].values()):raise ValueError("Invalid literature report")
+    if [r["topic"] for r in x["rows"]]!=list(LITERATURE_ROUTES):raise ValueError("Invalid literature routes")
+    for r in x["rows"]:
+        codes,href,question=LITERATURE_ROUTES[r["topic"]]
+        if r["href"]!=href or r["question"]!=question or r["shown"]!=len(r["papers"]) or r["shown"]!=min(5,r["matched"]) or not 0<=r["matched"]<=x["unique_valid"] or [a["code"] for a in r["inputs"]]!=codes:raise ValueError("Invalid literature topic")
+        if len({a["doi"] for a in r["papers"]})!=r["shown"] or any(not re.fullmatch(r"10\.\d{4,9}/[^\s<>]+",a["doi"]) or not safe_url(a["url"]) or a["kind"]!="papers" for a in r["papers"]):raise ValueError("Invalid paper reference")
+        if any(a["status"] not in ("observed","no_observations","missing","ambiguous") for a in r["inputs"]):raise ValueError("Invalid observation status")
+    return True
 def build(out,previous,stamp,refresh):
     if datetime.fromisoformat(stamp).tzinfo is None:raise ValueError("Invalid build time")
     memory=read(out,"economic-ai-memory.json");m=memory["latest"]
@@ -401,6 +457,7 @@ def build(out,previous,stamp,refresh):
     planning=read(out,"economic-ai-planning.json")
     agents.append(agent("planning","attention" if planning["counts"]["investigate"] else "waiting" if planning["counts"]["data_required"]+planning["counts"]["refresh_first"]+planning["counts"]["history_required"] else "ok",{"counts":planning["counts"],"note":planning["note"]},["planning-centre.html","economic-ai-planning.json"],planning["rows"]))
     data=dict(schema=1,built=stamp,mode="scheduled_refresh" if refresh else "offline_build",note=NOTE,agents=agents)
+    data["literature_dossiers"]=literature_dossiers(read(out,"literature.json"),read(out,"data-registry.json")["rows"],{name:provenance.file_info(out/name)["sha256"] for name in ("literature.json","data-registry.json")})
     prior,baseline=prior_agent_report(previous,stamp)
     data['continuity']=continuity(agents,stamp,prior,baseline)
     data['research_queue']=research_queue(agents,data['continuity'])
@@ -507,6 +564,7 @@ def validate(d):
     if [r["id"] for r in d["agents"]]!=["coverage","discovery","quality","research","forecast","search","diagnostics","planning"]:raise ValueError("Agent registry")
     for a in d["agents"]:
         if a["state"] not in ("ok","attention","waiting") or not isinstance(a["metrics"],dict) or not isinstance(a["items"],list):raise ValueError("Agent result")
+    if 'literature_dossiers' in d:validate_literature_dossiers(d)
     if 'continuity' in d:validate_continuity(d)
     if 'research_queue' in d:
         if 'continuity' not in d or d['research_queue']!=research_queue(d['agents'],d['continuity']):raise ValueError('Invalid research queue')

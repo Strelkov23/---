@@ -1,6 +1,27 @@
 import unittest
 from economic_ai_agents import *
 class AgentTests(unittest.TestCase):
+    def test_literature_dossiers(self):
+        from copy import deepcopy
+        topic="Макроэкономика и рост"
+        papers=[dict(title="Research "+str(i),doi="10.1234/"+str(i),published="2025-01-"+str(i+1).zfill(2),journal="J",topics=topic) for i in range(7)]
+        papers += [dict(papers[0]),dict(title="Unrelated",doi="10.1234/other",topics="Прочие экономические исследования"),dict(title="Invalid",doi="bad",topics=topic)]
+        series=[dict(group="wdi",territory="Россия",frequency="годовая",code=c,id="wdi-"+c,title=c,unit="%",count=10,last="2024",source="https://example.org/a") for c in LITERATURE_ROUTES[topic][0]]
+        hashes={"literature.json":"a"*64,"data-registry.json":"b"*64}
+        d=literature_dossiers(dict(articles=papers),series,hashes)
+        self.assertEqual((d["catalogue"],d["unique_valid"],d["mapped_papers"]),(10,8,7))
+        r=d["rows"][0]
+        self.assertEqual((r["matched"],r["shown"],r["state"]),(7,5,"review_full_text"))
+        self.assertEqual(r["papers"][0]["doi"],"10.1234/6")
+        self.assertTrue(validate_literature_dossiers(dict(literature_dossiers=d)))
+        ambiguous=literature_dossiers(dict(articles=papers),series+[dict(series[0])],hashes)
+        self.assertEqual(ambiguous["rows"][0]["inputs"][0]["status"],"ambiguous")
+        self.assertEqual(ambiguous["rows"][0]["state"],"check_inputs")
+        bad=deepcopy(d);bad["rows"][0]["papers"][0]["doi"]="bad"
+        with self.assertRaises(ValueError):validate_literature_dossiers(dict(literature_dossiers=bad))
+        empty=literature_dossiers(dict(articles=[]),[],hashes)
+        self.assertTrue(all(r["state"]=="no_papers" for r in empty["rows"]))
+
     def test_links(self):
         self.assertTrue(safe_url("https://example.org/a"))
         self.assertFalse(safe_url("javascript:alert(1)"))
