@@ -603,3 +603,15 @@ main :where(.table-scroll,.atlas-table){max-width:100%;min-width:0;overflow-x:au
  .gea-panel :where(input:not([type=checkbox]):not([type=radio]),select,textarea){font-size:16px}
 }
 @media(max-width:350px){.gea-panel .gea-chat-actions,.gea-panel .gea-chat-toolbar{grid-template-columns:minmax(0,1fr)}}
+
+
+/* Keep research specifications and calculation controls within narrow screens. */
+#modeling-agent,#model-executor{min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere}
+:is(#modeling-agent,#model-executor) :where(label,div,p,ul,li,h3,h4){min-width:0;max-width:100%;overflow-wrap:anywhere}
+:is(#modeling-agent,#model-executor) label{display:grid;grid-template-columns:minmax(0,1fr);gap:.25rem;margin:.5rem 0}
+:is(#modeling-agent,#model-executor) :where(select,input,textarea){display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+:is(#modeling-agent,#model-executor) :where(button,a){max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#ma-assumptions{resize:vertical}
+#mx-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+#mx-result{min-width:0;max-width:100%;overflow-x:auto}
+#mx-result table{min-width:540px}
