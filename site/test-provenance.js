@@ -49,6 +49,34 @@ const P=require('./provenance.js');
   assert.equal(calls,1);assert.ok(rejected.every(x=>x.status==='rejected'));
   globalThis.fetch=async()=>{calls++;return new Response(data)};
   assert.equal((await P.get(m,'a.json')).data.x,1);assert.equal(calls,2);
+  // Opt-in search cache only: byte budget, independent parsed objects, exact snapshot.
+  const reader=P.createReader({maxBytes:14,maxEntry:7,maxEntries:2});
+  calls=0;globalThis.fetch=async()=>{calls++;return new Response(data)};
+  const first=await reader.get(m,'a.json');first.data.x=999;
+  assert.equal((await reader.get(m,'a.json')).data.x,1);assert.equal(calls,1);
+  assert.deepEqual(reader.stats(),{entries:1,bytes:7});
+  const two={...m,files:{...m.files,'b.json':files['a.json'],'c.json':files['a.json']}};
+  await reader.get(two,'b.json');await reader.get(two,'c.json');
+  assert.equal(calls,3);assert.deepEqual(reader.stats(),{entries:2,bytes:14});
+  await reader.get(two,'a.json');assert.equal(calls,4); // least recently used entry was evicted
+  const revised={...otherManifest,data_fingerprint:'f'.repeat(64)};
+  globalThis.fetch=async()=>{calls++;return new Response(other)};
+  assert.equal((await reader.get(revised,'a.json')).data.x,2);assert.equal(calls,5);
+  assert.deepEqual(reader.stats(),{entries:1,bytes:7});
+  assert.equal((await reader.get(revised,'a.json','https://example.org/')).data.x,2);assert.equal(calls,6);
+  reader.clear();assert.deepEqual(reader.stats(),{entries:0,bytes:0});
+  globalThis.fetch=async()=>{calls++;return new Response('broken')};
+  await assert.rejects(reader.get(m,'a.json'));assert.equal(reader.stats().entries,0);
+  globalThis.fetch=async()=>{calls++;return new Response(data)};
+  assert.equal((await reader.get(m,'a.json')).data.x,1);
+  const tiny=P.createReader({maxBytes:6,maxEntry:6,maxEntries:1});
+  const before=calls;await tiny.get(m,'a.json');await tiny.get(m,'a.json');
+  assert.equal(calls-before,2);assert.equal(tiny.stats().bytes,0);
+  // Clearing during a read must not repopulate a retired snapshot.
+  let finish;const delay=new Promise(resolve=>{finish=resolve});
+  reader.clear();globalThis.fetch=async()=>{await delay;return new Response(data)};
+  const pending=reader.get(m,'a.json');reader.clear();finish();await pending;
+  assert.equal(reader.stats().entries,0);
  }finally{globalThis.fetch=originalFetch}
  console.log('Provenance exact-byte verification passed');
 })().catch(e=>{console.error(e);process.exitCode=1});
