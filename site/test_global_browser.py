@@ -1340,6 +1340,18 @@ with sync_playwright() as p:
         assert network.value.suggested_filename=="domestic-intermediate-network-2021.csv"
         assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
         page.wait_for_function("document.querySelector('#bm-status').textContent.startsWith('19 × 19')",timeout=30000)
+        page.wait_for_function("!document.querySelector('#al-export').disabled",timeout=30000)
+        assert page.locator("#al-results tbody tr").count()==19
+        assert "мультипликатор выпуска" in page.locator("#al-status").inner_text()
+        page.locator("#al-amount").fill("0")
+        assert "мультипликатор выпуска: —" in page.locator("#al-status").inner_text()
+        page.locator("#al-amount").fill("100")
+        page.locator("#al-group").select_option("1")
+        with page.expect_download() as aggregate:
+            page.locator("#al-export").click()
+        assert aggregate.value.suggested_filename=="aggregate-leontief.csv"
+        assert manifest["data_fingerprint"] in aggregate.value.path().read_text(encoding="utf-8-sig")
+
         assert page.locator("#bm-table td button").count()==361
         page.locator("#bm-metric").select_option("inputs")
         assert page.locator("#bm-log").is_disabled()
