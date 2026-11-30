@@ -343,6 +343,8 @@ import agent_verification
 agent_verification.publish(out,m.now())
 import agent_coordination
 agent_coordination.publish(out,m.now())
+import research_synthesis
+research_synthesis.publish(out,m.now())
 provenance.publish(page,out,m.now())
 routes.publish(out)
 

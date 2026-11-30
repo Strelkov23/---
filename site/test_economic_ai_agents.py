@@ -272,4 +272,32 @@ class AgentTests(unittest.TestCase):
         p=dict(year=2021,names=["A"],output=[100],A=[[0]],imported=[0])
         self.assertEqual(sector_dossiers(zero,p,hashes)["rows"][0]["upstream"],[])
 
+
+    def test_research_synthesis(self):
+        from copy import deepcopy
+        from research_synthesis import synthesize
+        d=dict(rows=[dict(id="t",year=2025,codes=["A"],value=2,unit="%",status="signal",formula="A-B",title="Test",note="Limit")])
+        p=dict(model_passports=dict(tasks=[dict(id="t",year=2025,source_codes=["A"],state="prepare_assumptions",models=["balance"],question="Check")],models=[dict(id="balance",title="Balance",href="atlas.html",state="needs_assumptions",limit="Conditional",assumptions=["Demand"],checks=["Residual"])]))
+        sig=dict(id="s",title="Signal",period="2025",change=3,unit="%",score=4,source_file="compare.json",source_sha256="a"*64)
+        lit=dict(topic="Growth",inputs=[dict(code="A")],matched=3,papers=[dict(doi="10.1234/1"),dict(doi="10.1234/2"),dict(doi="10.1234/3")],state="review_full_text")
+        unrelated=dict(lit,topic="Other",inputs=[dict(code="AA")])
+        agents=dict(statistical_dossiers=dict(rows=[sig]),literature_dossiers=dict(rows=[lit,unrelated]))
+        a=dict(domains=[dict(domain="sector",state="checked")],rows=[dict(domain=k,id=i,state="reproduced") for k,i in [("signal","s"),("signal_source","s"),("sector","0"),("forecast","1")]])
+        forecast=dict(multivariate=dict(target="A"),forecast_agent=dict(rows=[dict(horizon=1,target=2026,target_status="current_or_future",model_point=3,model_mae=2,baseline_mae=1,comparison=dict(status="baseline_not_beaten"),limit="Five points")]))
+        c=[dict(id="s",code="A")]
+        def run():return synthesize(d,p,agents,a,forecast,c,{})
+        r=run();row=r["rows"][0]
+        self.assertEqual(row["state"],"research_draft")
+        self.assertEqual(len(row["literature"]),1)
+        self.assertEqual(len(row["literature"][0]["papers"]),2)
+        self.assertEqual(row["forecasts"][0]["comparison"],"baseline_not_beaten")
+        a["rows"][0]["state"]="mismatch"
+        self.assertEqual(run()["rows"][0]["blockers"],["arithmetic"])
+        a["rows"][0]["state"]="reproduced";a["domains"][0]["state"]="unavailable"
+        self.assertEqual(run()["rows"][0]["models"][0]["arithmetic"],"unavailable")
+        p["model_passports"]["tasks"][0]["state"]="verify_diagnostic"
+        self.assertIn("diagnostic",run()["rows"][0]["blockers"])
+        d["rows"][0]["year"]=2024
+        with self.assertRaises(ValueError):run()
+
 if __name__=="__main__":unittest.main()

@@ -164,3 +164,45 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
  }
  }catch(e){$("status").textContent="Автоматический обзор недоступен или не прошёл контроль целостности."}
 });
+
+
+document.addEventListener("DOMContentLoaded",async()=>{
+ const host=document.getElementById("eaia-cards");if(!host)return;
+ const add=(p,t,v)=>{const e=document.createElement(t);e.textContent=v;p.append(e);return e;};
+ const section=add(host,"article","");section.className="ac-panel";section.id="eaia-synthesis";section.style.cssText="min-width:0;max-width:100%;overflow-wrap:anywhere";
+ add(section,"h3","Комплексное исследовательское заключение");
+ const status=add(section,"p","Проверка заключений…");status.setAttribute("role","status");
+ try{
+  const manifest=await Provenance.validateManifest(await load("data-manifest.json")),entry=await Provenance.get(manifest,"research-synthesis.json",root),d=entry.data;
+  if(d.schema!==1||!Array.isArray(d.rows))throw Error("Некорректный отчёт");
+  for(const [name,sha] of Object.entries(d.hashes)){if(manifest.files[name]?.sha256!==sha)throw Error("Несовпадение источника: "+name);}
+  status.textContent="Требуют проверки: "+d.counts.verify_first+" · черновики исследований: "+d.counts.research_draft+".";
+  add(section,"p",d.note);
+  const label=add(section,"label","Исследовательская задача ");const pick=add(label,"select","");pick.id="eaia-synthesis-pick";pick.style.cssText="display:block;width:100%;min-width:0;max-width:100%";pick.replaceChildren(...d.rows.map(r=>new Option(r.title,r.id)));
+  const body=add(section,"div","");body.id="eaia-synthesis-result";
+  const fmt=v=>Number.isFinite(v)?v.toLocaleString("ru-RU",{maximumSignificantDigits:7}):"Нет наблюдения";
+  const audit={reproduced:"Арифметика воспроизведена",mismatch:"Несовпадение",unavailable:"Проверка недоступна",not_covered:"Не охвачено перепроверкой"};
+  const modelState={needs_assumptions:"Требуются допущения",review_inputs:"Проверить входы",missing_inputs:"Нет входов"};
+  const forecastState={descriptive_advantage:"Описательное преимущество",fragile_advantage:"Неустойчивое преимущество",baseline_not_beaten:"Преимущество не подтверждено"};
+  let active=null;
+  function draw(){
+   body.replaceChildren();active=d.rows.find(r=>r.id===pick.value);if(!active)return;
+   const r=active,o=r.observation;
+   add(body,"h4",r.title);add(body,"p",r.state==="verify_first"?"Сначала устранить ограничения проверки.":"Черновик исследования: требуется работа исследователя.");
+   if(r.blockers.length)add(body,"p","Блокировки: "+r.blockers.map(k=>({diagnostic:"диагностика",inputs:"входы",arithmetic:"арифметика"})[k]).join(", "));
+   add(body,"h4","Наблюдение");add(body,"p",(o.year??"Нет года")+" · "+fmt(o.value)+" "+o.unit+" · "+o.formula);add(body,"p",o.limit);
+   add(body,"p",r.question);
+   add(body,"h4","Связанные статистические сигналы");if(!r.signals.length)add(body,"p","Нет совпадений по точному коду ряда. Это не отсутствие риска.");
+   for(const s of r.signals)add(body,"p",s.title+" · "+s.period+" · изменение "+fmt(s.change)+" "+s.unit+" · "+audit[s.audit]);
+   add(body,"h4","Библиографические связи (не доказательства)");
+   if(!r.literature.length)add(body,"p","Нет связанных тематических маршрутов.");
+   for(const l of r.literature){add(body,"p",l.topic+" · "+l.matched+" записей · общий код: "+l.shared_codes.join(", "));for(const p of l.papers){const a=add(body,"a",p.title);a.href="https://doi.org/"+p.doi.split("/").map(encodeURIComponent).join("/");a.style.display="block";a.rel="noopener noreferrer";}}
+   if(r.forecasts.length){add(body,"h4","Связанные прогнозы ВВП");for(const p of r.forecasts){add(body,"p",p.target+" · "+fmt(p.point)+"% · "+forecastState[p.comparison]+" · "+audit[p.audit]+(p.target_status==="closed_period"?" · завершённый период":""));add(body,"p",p.limit);}}
+   add(body,"h4","Математические инструменты");
+   for(const m of r.models){add(body,"p",m.title+" · "+modelState[m.state]+" · "+audit[m.arithmetic]);add(body,"p",m.limit);const a=add(body,"a","Открыть инструмент");const u=new URL(m.href,location.href);if(u.origin===location.origin){if(typeof pinned!=="undefined"&&pinned)u.searchParams.set("snapshot",pinned);a.href=u.href;}}
+   add(body,"h4","Порядок дальнейшей проверки");const list=add(body,"ol","");r.next_steps.forEach(s=>add(list,"li",s));
+  }
+  pick.onchange=draw;draw();
+  const exp=add(section,"button","Скачать заключение JSON");exp.type="button";exp.id="eaia-synthesis-export";exp.onclick=()=>{if(!active)return;const u=URL.createObjectURL(new Blob([JSON.stringify({schema:1,built:d.built,fingerprint:manifest.data_fingerprint,report_sha256:entry.sha256,hashes:d.hashes,note:d.note,brief:active},null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="economic-research-brief.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+ }catch(e){status.textContent="Заключения недоступны: "+e.message;}
+});
