@@ -3,6 +3,17 @@ on:
   push:
     branches: [stage-g-accessibility-audit, stage-g-release-integration]
     paths: ['site/**', '.github/workflows/expanded-interface-audit.yml', '.github/workflows/validate.yml']
+  pull_request:
+    branches: [main]
+    paths:
+      - 'site/*.html'
+      - 'site/style.css'
+      - 'site/layout.js'
+      - 'site/interface.js'
+      - 'site/navigation.py'
+      - 'site/layout_audit.py'
+      - 'site/release_interface_gate.py'
+      - '.github/workflows/expanded-interface-audit.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,6 +47,7 @@ jobs:
           trap 'kill $!' EXIT
           curl --retry 5 --retry-connrefused --fail --silent http://localhost:8765/index.html >/dev/null
           CHROME_BIN=$(command -v google-chrome) python ../layout_audit.py http://localhost:8765/ /tmp/expanded-interface-audit
+          python ../release_interface_gate.py /tmp/expanded-interface-audit/report.json --both-themes
       - name: Preserve findings and screenshots
         if: always()
         uses: actions/upload-artifact@v4
