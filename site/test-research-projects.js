@@ -94,3 +94,22 @@ console.log('Research projects: validation, DOI deduplication and non-destructiv
  }
  console.log('Experiment replay: five models, altered results, ledger identities and snapshot rejection passed');
 }
+
+{
+ const S=require('./research-synthesis-report.js'),B=require('./report-builder.js'),D=require('./data-registry.js'),h='c'.repeat(64);
+ const passport={id:'wdi:test',code:'test',group:'wdi',file:'wdi.json',title:'Тестовый ряд',unit:'ед.',territory:'Россия',source:'https://example.org/stats',count:2};
+ const data={test:{values:{2022:100,2024:110}}},entry={data,sha256:h},registry={rows:[passport]},manifest={data_fingerprint:h,files:{'wdi.json':{sha256:h}}};
+ const summary=B.describe(D.observations(passport,data),{start:'2022',end:'2024',territory:'Россия'});
+ const report={schema:1,method_version:'1.0',data_fingerprint:h,start:'2022',end:'2024',series:[{passport,file:'wdi.json',sha256:h,territory:'Россия',summary}]};
+ const verify=r=>S.verifyStatistical(r,0,manifest,registry,entry);
+ assert.equal(verify(report).state,'reproduced');
+ const damaged=JSON.parse(JSON.stringify(report));damaged.series[0].summary.rows[0].value+=1;
+ assert.equal(verify(damaged).state,'mismatch');assert.ok(verify(damaged).differences.includes('summary.rows.0.value'));
+ const subtle=JSON.parse(JSON.stringify(report));subtle.series[0].summary.rows[0].value+=1e-10;
+ assert.equal(verify(subtle).state,'mismatch');
+ const changed=JSON.parse(JSON.stringify(report));changed.series[0].passport.unit='руб.';
+ assert.equal(verify(changed).state,'passport_mismatch');
+ assert.equal(verify({...report,data_fingerprint:'d'.repeat(64)}).state,'snapshot_mismatch');
+ assert.equal(S.verifyStatistical(report,0,manifest,registry,{...entry,sha256:'d'.repeat(64)}).state,'snapshot_mismatch');
+ console.log('Scientific synthesis: exact source levels, passport and snapshot verification passed');
+}
