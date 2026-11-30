@@ -587,6 +587,18 @@ with sync_playwright() as p:
         page.locator("#capacity-query").fill("тракторы")
         page.locator("#capacity-year").select_option("2023")
         assert page.locator("#capacity-table tbody tr").inner_text().find("58,2")>=0
+        page.goto("http://localhost:8765/automatic-signals.html",wait_until="load")
+        automatic=json.loads(Path("automatic-signals.json").read_text(encoding="utf-8"))
+        weekly=json.loads(Path("weekly-signals.json").read_text(encoding="utf-8"))
+        assert automatic["builds"][0]["input_fingerprint"]==weekly["current_fingerprint"]
+        assert page.locator("#automatic-signal-scope").count()==1
+        assert sum(g["catalogue"] for g in automatic["builds"][0]["scope"].values())==len(json.loads(Path("data-registry.json").read_text())["rows"])
+        assert sum(g["eligible"] for g in automatic["builds"][0]["scope"].values())==automatic["builds"][0]["scanned"]
+        assert page.locator("#weekly-statistical-review").count()==1
+        assert page.locator("details").filter(has_text="рядов ·").count()==len(automatic["builds"])
+        assert page.locator('a[href="weekly-signals.json"]').count()>=1
+        page.goto("http://localhost:8765/week.html",wait_until="load")
+        assert page.locator("#weekly-statistical-review").count()==1
         page.goto("http://localhost:8765/data-registry.html",wait_until="load")
         page.wait_for_function("document.querySelector('#registry-status').textContent.includes('Найдено:')")
         assert page.locator("#registry-list article").count()==20
