@@ -48,3 +48,21 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentSectorStress({},plan,D.calculate));
  console.log("Sector stress scenarios, bounded assumptions, unsupported contraction and fail-closed checks passed");
 }
+
+{
+ const record=(code,u,year=2024)=>({code,title:code,year,group:"test",source:"official",coverage:"same product",utilization_pct:u});
+ const plan={years:5,variants:[{id:"low",params:{growth:0}},{id:"high",params:{growth:5}}]};
+ const data={capacity:[record("a",90),record("b",60),record("dup",70),record("dup",70),record("bad",0),record("future",99,2025)]};
+ const result=core.developmentCapacity(data,plan,2024);
+ assert.equal(result.year,2024);assert.deepEqual(result.products.map(p=>p.code),["a","b"]);
+ assert.equal(result.excluded.length,2);
+ assert.ok(result.products[0].scenarios[1].capacityGap>0);
+ assert.equal(result.products[1].scenarios[1].capacityGap,0);
+ assert.equal(result.products[0].scenarios[0].capacityGap,0);
+ const updated=core.developmentCapacity({capacity:[...data.capacity,record("new",80)]},plan,2024);
+ assert.equal(updated.products.length,3);
+ const revised=core.developmentCapacity({capacity:[record("a",50)]},plan,2024);
+ assert.equal(revised.products[0].scenarios[1].capacityGap,0);
+ assert.throws(()=>core.developmentCapacity({capacity:[]},plan,2024));
+ console.log("Verified product capacity coverage, revision sensitivity and ambiguous observations checked");
+}
