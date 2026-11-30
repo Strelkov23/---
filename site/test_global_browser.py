@@ -471,6 +471,12 @@ with sync_playwright() as p:
         with page.expect_download() as horizon:
             page.locator("#cr-horizon-export").click()
         assert horizon.value.suggested_filename=="capital-horizon-2021.csv"
+        page.locator("#cr-horizon-export-ai").click()
+        assert page.locator("#gea-model-evidence").is_visible()
+        assert "Оптимизация инвестиционного горизонта" in page.locator("#gea-model-preview").inner_text()
+        assert "SHA-256" in page.locator("#gea-model-preview").inner_text()
+        assert page.locator("#gea-model-output").inner_text()==""
+        page.locator("#gea-close").click()
         horizon_text=horizon.value.path().read_text(encoding="utf-8-sig")
         assert "Верхняя оценка" in horizon_text and "SHA-256" in horizon_text
         page.locator("#cr-horizon-objective").select_option("terminal")
@@ -572,6 +578,12 @@ with sync_playwright() as p:
         with page.expect_download() as price_transmission:
             page.locator("#pt-export").click()
         assert price_transmission.value.suggested_filename=="sector-price-transmission.csv"
+        page.locator("#pt-export-ai").click()
+        assert page.locator("#gea-model-evidence").is_visible()
+        assert "Отраслевой перенос затрат" in page.locator("#gea-model-preview").inner_text()
+        assert "SHA-256" in page.locator("#gea-model-preview").inner_text()
+        assert page.locator("#gea-model-output").inner_text()==""
+        page.locator("#gea-close").click()
         assert "SHA-256" in price_transmission.value.path().read_text(encoding="utf-8-sig")
         page.locator("#pt-passThrough-0").fill("101")
         page.locator("#pt-run").click()
@@ -616,6 +628,12 @@ with sync_playwright() as p:
         with page.expect_download() as substitution:
             page.locator("#sub-export").click()
         assert substitution.value.suggested_filename=="domestic-import-substitution.csv"
+        page.locator("#sub-export-ai").click()
+        assert page.locator("#gea-model-evidence").is_visible()
+        assert "Замещение импортных промежуточных затрат" in page.locator("#gea-model-preview").inner_text()
+        assert "SHA-256" in page.locator("#gea-model-preview").inner_text()
+        assert page.locator("#gea-model-output").inner_text()==""
+        page.locator("#gea-close").click()
         assert "SHA-256" in substitution.value.path().read_text(encoding="utf-8-sig")
         page.locator("#sub-share-0").fill("101")
         page.locator("#sub-run").click()
@@ -653,6 +671,12 @@ with sync_playwright() as p:
             with page.expect_download() as multi_forecast:
                 page.locator("#fm-export").click()
             assert multi_forecast.value.suggested_filename=="multivariate-gdp-forecast.csv"
+            page.locator("#fm-export-ai").click()
+            assert page.locator("#gea-model-evidence").is_visible()
+            assert "Многофакторная оценка роста ВВП" in page.locator("#gea-model-preview").inner_text()
+            assert "SHA-256" in page.locator("#gea-model-preview").inner_text()
+            assert page.locator("#gea-model-output").inner_text()==""
+            page.locator("#gea-close").click()
             assert "SHA-256" in multi_forecast.value.path().read_text(encoding="utf-8-sig")
         else:
             assert "Недостаточно совместных" in page.locator("#fm-status").inner_text()
