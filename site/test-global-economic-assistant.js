@@ -3264,3 +3264,22 @@ console.log("16 agent coordination checks passed");}
  A.equal(C.missingSeriesKnowledge(r,null,"b".repeat(64)),null);
  console.log("Historical indicator query and missing-period evidence checks passed");
 }
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const shock="Рассчитай шок конечного спроса для группы № 9 на +5% при пределе роста выпуска 10%";
+ const allocation="Оптимизируй распределение ресурсов при лимите конечного спроса 1000 млрд рублей и лимите импортных затрат 200 млрд рублей";
+ const horizon="Смоделируй многолетний план на 3 года с ежегодным лимитом инвестиций 500 млрд рублей и лимитом импортных затрат 200 млрд рублей";
+ A.deepEqual(C.expandedNaturalRoute(shock),{tool:"shock",command:"шок спроса: 9; +5%; предел=10"});
+ A.equal(C.balanceCommand(C.expandedNaturalRoute(shock).command).shock,5);
+ A.equal(C.expandedNaturalRoute(allocation).tool,"allocation");
+ A.equal(C.allocationCommand(C.expandedNaturalRoute(allocation).command).budget,1000);
+ A.equal(C.expandedNaturalRoute(horizon).tool,"horizon");
+ A.equal(C.horizonCommand(C.expandedNaturalRoute(horizon).command).p.years,3);
+ for(const q of [shock,allocation,horizon]){A.equal(C.economicIntent(q).kind,"tool");A.equal(C.chatModeRoute(q,[],false),"archive");}
+ for(const q of [shock.replace("№ 9","№ 20"),shock.replace("+5%","+25%"),allocation.replace("млрд рублей","млн рублей"),horizon.replace("3 года","16 лет"),"Рассчитай шок конечного спроса"]){A.equal(C.expandedNaturalRoute(q),null);A.equal(C.economicIntent(q).kind,"clarify");}
+ A.equal(C.expandedNaturalRoute("Не "+shock),null);
+ A.equal(C.chatModeRoute("оптимизация: бюджет=1000; импорт=200",[],false),"archive");
+ A.equal(C.chatModeRoute("многолетний план: горизонт=3; инвестиции=500; импорт=200",[],false),"archive");
+ console.log("Validated natural-language scenario routes passed");
+}
