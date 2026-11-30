@@ -659,6 +659,19 @@ with sync_playwright() as p:
         page.locator("#registry-signal-export").click()
         assert page.locator("#registry-signal-export").is_disabled()
         assert "Подборка изменилась" in page.locator("#registry-signal-status").inner_text()
+        page.goto("http://localhost:8765/data-registry.html?id=wdi%3ANV.AGR.TOTL.KD.ZG",wait_until="load")
+        page.wait_for_function("document.querySelector('#registry-status').textContent.includes('Найдено: 1 из')")
+        page.locator("#registry-list article button").first.click()
+        page.locator("#registry-signal-run").click()
+        page.wait_for_function("!document.querySelector('#registry-signal-export').disabled")
+        assert "Сельское, лесное хозяйство и рыболовство" in page.locator("#registry-sector-signals").inner_text()
+        if page.locator("#registry-sector-export").is_enabled():
+            with page.expect_download() as sector_csv:
+                page.locator("#registry-sector-export").click()
+            assert sector_csv.value.suggested_filename=="sector-statistical-warnings.csv"
+            sector_content=sector_csv.value.path().read_text(encoding="utf-8-sig")
+            assert "agriculture" in sector_content and manifest["files"]["sector-passports.json"]["sha256"] in sector_content
+        page.locator("#registry-clear").click()
         historical=json.loads(Path("historical.json").read_text())
         debts=[s for s in historical["series"] if s["title"] in ("Кредиторская задолженность организаций: Всего","Кредиторская задолженность организаций: Просроченная") and s["source"].endswith("/data_11_socio_economic_102_v20260313.zip")]
         if len(debts)==2:
