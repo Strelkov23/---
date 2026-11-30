@@ -10,7 +10,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 SCRIPTS = ("global-economic-assistant.js", "economic-ai-page-context.js", "economic-ai-scenario.js")
-PAGES = ("index.html", "historical.html", "papers.html", "analyst-cockpit.html")
+PAGES = ("index.html", "historical.html", "papers.html", "analyst-cockpit.html", "research-projects.html", "technology.html", "report-builder.html", "economic-search.html")
 MAX_BYTES = 8 * 1024 * 1024
 
 class ShellProbe(HTMLParser):
@@ -79,6 +79,7 @@ def probe(base, revision, reader=fetch, source=source_bytes):
             require({"gea-toggle", "gea-panel", "gea-question", "gea-model"} <= parser.ids, "Assistant controls missing")
             require(set(SCRIPTS) <= parser.scripts, "Assistant scripts missing")
         test(name, page_test)
+    test("source-version.txt (final)", revision_test)
     return {"source_revision": revision, "passed": all(x["pass"] for x in results), "checks": results,
             "limit": "Checks exact code and static HTML only. No live model inference or external catalog availability claim."}
 
