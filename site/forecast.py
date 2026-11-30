@@ -152,6 +152,34 @@ def ridge(train,x):
     point=center+sum(beta[j]*(x[j]-mu[j])/scale[j] for j in range(n))
     if not valid(point):raise ValueError("Nonfinite ridge forecast")
     return point,dict(mean=mu,scale=scale,standardized_coefficients=beta,intercept=center,penalty=RIDGE)
+# Paired diagnostics, not statistical significance or automated model selection.
+def paired_review(folds,baseline):
+    if len(folds)!=HOLDOUT or len(baseline)!=len(folds):raise ValueError("Invalid matched forecast sample")
+    pairs=[];seen=set()
+    for a,b in zip(folds,baseline):
+        if (a["origin"],a["target"],a["actual"])!=(b["origin"],b["target"],b["actual"]) or a["target"] in seen or a["target"]<=a["origin"]:raise ValueError("Unmatched forecast sample")
+        seen.add(a["target"])
+        for r in (a,b):
+            if not all(valid(r[k]) for k in ("actual","prediction","error")) or abs(r["error"]-(r["prediction"]-r["actual"]))>1e-8*max(1,abs(r["error"])):raise ValueError("Forecast error mismatch")
+        pairs.append(dict(origin=a["origin"],target=a["target"],model_error=abs(a["error"]),baseline_error=abs(b["error"]),advantage=abs(b["error"])-abs(a["error"])))
+    delta=mean(p["advantage"] for p in pairs)
+    loo=[mean(p["advantage"] for j,p in enumerate(pairs) if j!=i) for i in range(len(pairs))]
+    tol=1e-9*max(1,max(p["model_error"] for p in pairs),max(p["baseline_error"] for p in pairs))
+    status="baseline_not_beaten" if delta<=tol else "fragile_advantage" if min(loo)<=tol else "descriptive_advantage"
+    return dict(status=status,n=len(pairs),mae_advantage=delta,wins=sum(p["advantage"]>tol for p in pairs),ties=sum(abs(p["advantage"])<=tol for p in pairs),
+        losses=sum(p["advantage"]< -tol for p in pairs),leave_one_out_min=min(loo),leave_one_out_max=max(loo),pairs=pairs)
+def forecast_agent(data,stamp):
+    rows=[]
+    for r in data["results"]:
+        pair=paired_review(r["folds"],r["baseline_folds"])
+        early=r.get("early_range")
+        if early is not None:
+            if len(early["folds"])!=HOLDOUT or early["covered"]!=sum(x["covered"] for x in early["folds"]):raise ValueError("Invalid range audit")
+        rows.append(dict(horizon=r["horizon"],origin=r["origin"],target=r["target"],target_status="closed_period" if r["target"]<int(stamp[:4]) else "current_or_future",
+            model_point=r["point"],model_mae=r["holdout"]["mae"],baseline_mae=r["baseline"]["mae"],comparison=pair,early_range=early,
+            action="Проверить модель на новых независимых наблюдениях; не считать преимущество доказанным." if pair["status"]=="descriptive_advantage" else "Не использовать как предпочтительный прогноз без дополнительной проверки.",
+            limit="Пять контрольных точек; исключение одной точки — диагностический тест чувствительности, не доверительный интервал. Последние редакции статистики; нет реальной истории публикаций."))
+    return dict(schema=1,status="reviewed" if rows else "insufficient",rows=rows,note="Оценка многофакторного прогноза по одинаковым контрольным датам. Модель не перенастраивается и победитель не выбирается по этим результатам.")
 def multivariate(compare,catalog,stamp):
     cutoff=int(stamp[:4])
     result=dict(target=MULTI_CODES[0],features=list(MULTI_CODES),method="direct_ridge",penalty=RIDGE,
@@ -179,10 +207,18 @@ def multivariate(compare,catalog,stamp):
             point,model,count=at(t);actual=data[t+h][0]
             folds.append(dict(origin=t,target=t+h,training_n=count,training_target_end=t,prediction=point,actual=actual,error=point-actual))
             naive.append(dict(origin=t,target=t+h,prediction=data[t][0],actual=actual,error=data[t][0]-actual))
+        # Fix the range radius using only errors with targets known at first control origin.
+        dev=[t for t in origins[:-HOLDOUT] if t+h<=folds[0]["origin"]]
+        early_range=None
+        if len(dev)>=MIN_DEVELOPMENT:
+            errors=sorted(abs(at(t)[0]-data[t+h][0]) for t in dev)
+            radius=errors[math.ceil(.8*len(errors))-1]
+            checks=[dict(origin=r["origin"],target=r["target"],low=r["prediction"]-radius,high=r["prediction"]+radius,actual=r["actual"],covered=abs(r["error"])<=radius) for r in folds]
+            early_range=dict(radius=radius,development_n=len(dev),last_development_target=dev[-1]+h,first_control_origin=folds[0]["origin"],covered=sum(x["covered"] for x in checks),folds=checks)
         point,model,count=at(end);score=metrics(folds);baseline=metrics(naive)
         errors=sorted(abs(x["error"]) for x in folds);radius=errors[math.ceil(.8*len(errors))-1]
         result["results"].append(dict(horizon=h,origin=end,target=end+h,point=point,low=point-radius,high=point+radius,
-            training_n=count,model=model,holdout=score,baseline=baseline,folds=folds,baseline_folds=naive,
+            training_n=count,model=model,holdout=score,baseline=baseline,folds=folds,baseline_folds=naive,early_range=early_range,
             skill_vs_last_pct=100*(1-score["mae"]/baseline["mae"]) if baseline["mae"]>0 else None))
     result["status"]="calculated" if result["results"] else "insufficient"
     return result
@@ -219,6 +255,7 @@ def publish(out,stamp):
         raw[t]=r["value"]
     rows.append(series("INDUSTRY_YOY","Индекс промышленного производства к тому же месяцу предыдущего года","% (прошлый год = 100)",raw,True,(0,None),primary,min((r["verified"] for r in eligible),default=None),stamp))
     data=dict(built=stamp,methods=LABELS,series=rows,multivariate=multivariate(compare,catalog,stamp),notice="Последние редакции исторических наблюдений; не реальное историческое наличие данных. Диапазон — описательный по пяти контрольным ошибкам, не вероятностный интервал.")
+    data["forecast_agent"]=forecast_agent(data["multivariate"],stamp)
     (out/"forecast.json").write_text(json.dumps(data,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     with (out/"forecast.csv").open("w",encoding="utf-8-sig",newline="") as f:
         w=csv.writer(f);w.writerow(["code","title","unit","source","last_observation","horizon","target","method","point","descriptive_low","descriptive_high","holdout_mae","holdout_rmse","holdout_bias","holdout_n","skill_vs_last_pct","early_range_radius","early_range_covered","early_range_n","selection_cutoff","built"])

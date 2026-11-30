@@ -38,3 +38,24 @@ assert.throws(()=>P.transmission(m,{...full,importShock:[1]}));
 const z=P.transmission(data,{importShock:data.names.map(()=>10),residualShock:data.names.map(()=>10),passThrough:data.names.map(()=>100)});
 near(z.basket,110);assert.ok(z.rows.every(v=>Math.abs(v.change-10)<1e-6));
 if(!process.argv.includes('--reference'))console.log('Price transmission: exact full-pass parity, partial transmission, decomposition and actual data verified');
+
+
+const executor=require('./model-executor.js');
+const execPrice=executor.run('price',m,{importShock:100,residualShock:0,passThrough:100});
+near(execPrice.result.basket,orig.basket);
+assert.equal(execPrice.rows.length,2);
+assert.throws(()=>executor.run('price',m,{importShock:0,residualShock:0}));
+assert.throws(()=>executor.run('price',m,{importShock:0,residualShock:0,passThrough:100,extra:1}));
+assert.throws(()=>executor.run('price',m,{importShock:0,residualShock:0,passThrough:101}));
+assert.throws(()=>executor.run('constructor',m,{}));
+const execSub=executor.run('substitution',{...m,output:[100000,100000]},{buyer:0,supplier:1,share:50,costRatio:1,growth:0,spare:100,importLimit:10000});
+near(execSub.result.imp[0],.1);
+assert.ok(execSub.result.changed.totalImports<execSub.result.base.totalImports);
+const eb={names:['A','B'],output:[100000,100000],demand:[100000,100000],flows:[[0,0],[0,0]],effects:[[100000,0],[0,100000]],imports:[0,0]};
+const execBalance=executor.run('balance',eb,{group:0,amount:-10});
+near(execBalance.result.total,-10000);
+assert.throws(()=>executor.run('balance',eb,{group:2,amount:0}));
+const execCapital=executor.run('capital',eb,{years:2,budget:0,ratio:1,depreciation:10,growth:0,objective:'terminal'});
+near(execCapital.result.rows[1].alpha,.81);
+assert.throws(()=>executor.run('capital',eb,{years:1.5,budget:0,ratio:1,depreciation:10,growth:0,objective:'terminal'}));
+if(!process.argv.includes('--reference'))console.log('Allowlisted model executor: four model engines, units and strict parameters verified');

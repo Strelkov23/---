@@ -1,7 +1,6 @@
 import unittest
 from economic_ai_agents import *
 class AgentTests(unittest.TestCase):
-
     def test_literature_dossiers(self):
         from copy import deepcopy
         topic="Макроэкономика и рост"
@@ -247,5 +246,30 @@ class AgentTests(unittest.TestCase):
         bad=deepcopy(d);bad['warnings']=2
         with self.assertRaises(ValueError):validate_statistical_dossiers(dict(statistical_dossiers=bad))
         with self.assertRaises(ValueError):statistical_dossiers(batch,weekly,[r,r])
+
+
+    def test_sector_dossiers(self):
+        from copy import deepcopy
+        balance=dict(names=["A","B"],output=[100,200],flows=[[10,40],[30,20]])
+        prices=dict(year=2021,names=balance["names"],output=balance["output"],A=[[.1,.2],[.3,.1]],imported=[.1,.2])
+        hashes={"sectors.json":"a"*64,"price-data.json":"b"*64}
+        d=sector_dossiers(balance,prices,hashes)
+        r=d["rows"][0]
+        self.assertAlmostEqual(r["domestic_first"],.4)
+        self.assertAlmostEqual(r["domestic_second"],.13)
+        self.assertAlmostEqual(r["import_via_first_round"],.07)
+        self.assertAlmostEqual(r["buyers"][0]["share"],.8)
+        self.assertAlmostEqual(r["suppliers"][0]["share"],.75)
+        self.assertAlmostEqual(r["upstream"][0]["second_round"],.07)
+        self.assertTrue(validate_sector_dossiers(dict(sector_dossiers=d)))
+        bad=deepcopy(d);bad["rows"][0]["upstream"][0]["top_paths"][0]["value"]+=1
+        with self.assertRaises(ValueError):validate_sector_dossiers(dict(sector_dossiers=bad))
+        bad=deepcopy(prices);bad["A"][0][0]=.2
+        with self.assertRaises(ValueError):sector_dossiers(balance,bad,hashes)
+        bad=deepcopy(prices);bad["names"].reverse()
+        with self.assertRaises(ValueError):sector_dossiers(balance,bad,hashes)
+        zero=dict(names=["A"],output=[100],flows=[[0]])
+        p=dict(year=2021,names=["A"],output=[100],A=[[0]],imported=[0])
+        self.assertEqual(sector_dossiers(zero,p,hashes)["rows"][0]["upstream"],[])
 
 if __name__=="__main__":unittest.main()
