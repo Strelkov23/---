@@ -77,6 +77,26 @@ def diagnostic(r, pairs, stamp):
         return dict(base, state="no_scale", median=center if number(center) else None, mad=mad)
     return dict(base, state="unusual" if abs(score) >= 3.5 else "within", median=center, mad=mad, score=score)
 
+def scope_summary(catalog, diagnostics):
+    counts = {}
+    assessed = {r["id"]:r["state"] for r in diagnostics}
+    for r in catalog:
+        group = r["group"]
+        g = counts.setdefault(group,{"catalogue":0,"eligible":0,"scored":0,"unusual":0,"unassessed":0,"outside_scope":0})
+        g["catalogue"] += 1
+        if not eligible(r):
+            g["outside_scope"] += 1
+            continue
+        g["eligible"] += 1
+        state = assessed[r["id"]]
+        if state in ("within","unusual"):
+            g["scored"] += 1
+            if state == "unusual":
+                g["unusual"] += 1
+        else:
+            g["unassessed"] += 1
+    return dict(sorted(counts.items()))
+
 def scan(out, stamp):
     catalog = read(out, "data-registry.json")["rows"]
     wdi, national = read(out, "compare.json"), read(out, "national.json")
@@ -100,7 +120,7 @@ def scan(out, stamp):
         rows.append(row)
     counts = dict(Counter(r["state"] for r in rows))
     warnings = [r for r in rows if r["state"] == "unusual"]
-    return dict(built=stamp, input_fingerprint=digest(inputs), file_hashes=hashes, scanned=len(rows), states=counts, warnings=warnings, diagnostics=[{k:r.get(k) for k in ("id","state","period","comparison","frequency","unit","score","change","definition_fingerprint")} for r in rows])
+    return dict(built=stamp, input_fingerprint=digest(inputs), file_hashes=hashes, scanned=len(rows), states=counts, warnings=warnings, scope=scope_summary(catalog,rows), diagnostics=[{k:r.get(k) for k in ("id","state","period","comparison","frequency","unit","score","change","definition_fingerprint")} for r in rows])
 
 def history(batch, old):
     if old.get("schema") != 1 or old.get("method") != METHOD:
@@ -259,6 +279,13 @@ def publish(page, out, previous, stamp):
             parts.append('<p>В данном снимке порог не превышен ни одним из рассчитанных рядов. Это не означает отсутствие экономических рисков.</p>')
         parts.append('</details>')
     parts.append('<p>Порог: |робастная оценка| ≥ 3,5; 5–8 исторических годовых разностей. Для месячных рядов используется тот же календарный месяц. Пропуски не заменяются нулями. Сравнение снимков не устанавливает официальные даты пересмотров или причины изменений. Ссылки ведут к текущему каталогу; для исторических результатов используйте сохранённые в JSON отпечатки.</p></section>')
+    scope = batch["scope"]
+    parts.append('<section id="automatic-signal-scope"><h2>Охват мониторинга</h2><p>Число записей каталога не равно числу независимых экономических показателей. Доля рассчитанных сигналов характеризует охват диагностики, а не состояние экономики. Ряды вне области расчёта и ряды без достаточной истории не считаются нормальными.</p><div style="overflow-x:auto"><table><thead><tr><th>Набор</th><th>В каталоге</th><th>В области расчёта</th><th>Оценено</th><th>Не оценено</th><th>Вне области расчёта</th><th>Сигналы</th></tr></thead><tbody>')
+    group_names={"wdi":"Всемирный банк (WDI)","national":"Российская макростатистика","industry":"Промышленность","cbr":"Банк России","regional":"Региональные данные","capital":"Основные фонды","capacity":"Производственные мощности","finance":"Финансовые показатели","finance_original":"Первичные финансовые таблицы","debt":"Задолженность","cost":"Структура затрат","fbs":"Продовольственные балансы","energy":"Энергетические балансы","forecast":"Прогнозы","budget_law":"Бюджетные законы"}
+    for group,g in scope.items():
+        parts.append('<tr><th scope="row">'+esc(group_names.get(group,group))+'</th>'+''.join('<td>'+esc(g[k])+'</td>' for k in ("catalogue","eligible","scored","unassessed","outside_scope","unusual"))+'</tr>')
+    total={k:sum(g[k] for g in scope.values()) for k in ("catalogue","eligible","scored","unassessed","outside_scope","unusual")}
+    parts.append('<tr><th scope="row">Всего записей</th>'+''.join('<td>'+esc(v)+'</td>' for v in total.values())+'</tr></tbody></table></div></section>')
     review = weekly_review(data)
     (out/"weekly-signals.json").write_text(json.dumps(review,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
     page("automatic-signals.html","".join(parts)+review_html(review))
