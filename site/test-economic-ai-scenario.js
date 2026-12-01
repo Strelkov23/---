@@ -964,3 +964,42 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(core.developmentTaskBatch("Привет",report,[],handlers).state,"unmatched");
  console.log("Task batch: explicit approvals, independent failures, reuse and assumption snapshots");
 }
+
+{
+ const a="a".repeat(64),b="b".repeat(64),c="c".repeat(64),m={data_fingerprint:a,files:{"compare.json":{sha256:b},"economic-ai-agents.json":{sha256:c},"normalized-observations.json":{sha256:b},"sectors.json":{sha256:b}}};
+ const checks=[["macro","Инвестиции","constraint"],["macro","Трудовые ресурсы","within"],["sector","Спрос","constraint"],["capacity","Мощности","within"],["regional","Регионы","within"],["fiscal","Бюджет","within"],["programmes","Программы","unknown"],["enterprises","Предприятия","unknown"]].map(([domain,label,state])=>({domain,label,state}));
+ const report={fingerprint:a,source:{name:"compare.json",sha256:b},variants:[{id:"target"}],review:{variants:[{id:"target",checks,jointFeasibility:"not_established"}]}};
+ const entry={sha256:c,data:{schema:1,built:"2026-01-01",agents:[{id:"planning",state:"attention"},{id:"discovery",state:"ok"}],research_queue:{schema:1,tasks:[{owner:"planning",state:"blocked",blockers:["quality"]}]}}};
+ const publication={schema:1,fingerprint:a,researchQueue:{schema:1,fingerprint:a,agentSha256:c,tasks:[{id:"scenario-sector"}]},researchExecution:{schema:1,fingerprint:a,sources:[{name:"normalized-observations.json",state:"verified",sha256:b}],rows:[{id:"scenario-sector",state:"evidence_found",sources:["normalized-observations.json"],taskResolved:false,findings:[{title:"Reference",kind:"reference_observation",source:"https://example.org/data",dataset:"normalized-observations.json",year:2025},{title:"Unsafe",kind:"document_candidate",source:"javascript:alert(1)",dataset:"normalized-observations.json"}]}]}};
+ const run=(e=entry,p=publication)=>core.developmentAgentBridge(report,m,e,p),r=run();
+ assert.equal(r.counts.tasks,4);assert.equal(r.counts.withHints,1);assert.equal(r.agentSource.sha256,c);
+ const s=r.rows.find(x=>x.id==="sector");assert.equal(s.queueState,"blocked");assert.deepEqual(s.blockers,["quality"]);assert.equal(s.inputs[0].state,"registered");assert.equal(s.hints.length,1);
+ assert.equal(r.rows.find(x=>x.id==="investment").inputs[0].state,"used_in_report");
+ assert.ok(r.rows.every(x=>!x.taskResolved&&!x.planningEligible&&x.hints.every(h=>!h.planningEligible)));
+ assert.equal(run(null).agentSource,null);assert.equal(run(null).counts.withHints,0);
+ assert.equal(run(entry,{...publication,fingerprint:b}).counts.withHints,0);
+ const stale=structuredClone(publication);stale.researchExecution.sources[0].sha256=c;assert.equal(run(entry,stale).counts.withHints,0);
+ assert.throws(()=>core.developmentAgentBridge({...report,fingerprint:b},m,entry,publication));
+ console.log("Agent bridge: current scenario gaps, verified agent states, candidate-only hints and stale hash rejection");
+}
+
+{
+ const R=require("./reproduction-plan.js"),a="a".repeat(64),b="b".repeat(64),c="c".repeat(64),m={built:"2026-12-01",data_fingerprint:a,files:{"compare.json":{sha256:b},"economic-ai-discovery.json":{sha256:c}}};
+ const series=(unit,values)=>({unit,values}),data={
+  "NY.GDP.MKTP.KD":series("долл. США в ценах 2015 года",{2021:100,2022:104,2023:108,2024:112}),
+  "SL.TLF.TOTL.IN":series("человек",{2021:10,2022:10,2023:10,2024:10,2025:10}),
+  "SL.UEM.TOTL.ZS":series("% рабочей силы",{2021:5,2022:5,2023:5,2024:5,2025:5}),
+  "NE.GDI.FTOT.ZS":series("% ВВП",{2021:20,2022:20,2023:20,2024:20})
+ };
+ const base={sha256:b,data},candidate={sha256:c,data:{schema:1,rows:{"NY.GDP.MKTP.KD":{title:"GDP (constant 2015 US$)",status:"ok",url:"https://api.worldbank.org/v2/country/RUS/indicator/NY.GDP.MKTP.KD?format=json&per_page=200",definition:"Constant 2015 US dollars",values:{2021:100,2022:104,2023:108,2024:112,2025:116,2026:120}}}}};
+ const params={years:6,growth:3,productivity:2,laborGrowth:0,capitalRatio:3,depreciation:5,budget:20},initial=R.baselines(data).at(-1),plan={base:initial,years:6,variants:[{id:"central",params,summary:core.summary(R.calculate(initial,params))}]};
+ const run=e=>core.developmentAdmission(base,e,m,plan,R.baselines,R.calculate),r=run(candidate);
+ assert.equal(r.admittedObservations,1);assert.deepEqual(r.rows[0].added,["2025"]);assert.equal(r.rows[0].planningEligible,true);
+ assert.equal(r.experiment.baseYear,2025);assert.equal(r.experiment.params.years,5);assert.equal(r.experiment.summary.year,2030);assert.equal(r.experiment.adopted,false);
+ assert.equal(r.adopted,false);assert.equal(data["NY.GDP.MKTP.KD"].values[2025],undefined);
+ const changed=structuredClone(candidate);changed.data.rows["NY.GDP.MKTP.KD"].values[2022]=999;assert.equal(run(changed).rows[0].state,"conflict");assert.equal(run(changed).experiment,null);
+ const short=structuredClone(candidate);delete short.data.rows["NY.GDP.MKTP.KD"].values[2021];delete short.data.rows["NY.GDP.MKTP.KD"].values[2022];assert.equal(run(short).rows[0].state,"insufficient_overlap");
+ const wrong=structuredClone(candidate);wrong.data.rows["NY.GDP.MKTP.KD"].title="GDP (current US$)";assert.equal(run(wrong).rows[0].state,"metadata_mismatch");
+ assert.equal(run({...candidate,sha256:b}).rows[0].state,"source_unavailable");assert.equal(run(null).admittedObservations,0);
+ console.log("Experimental admission: exact definitions, overlap, conflicts, closed-year cutoff and isolated scenario");
+}

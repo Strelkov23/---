@@ -274,6 +274,36 @@ with sync_playwright() as p:
     assert "Не найдена поддерживаемая тема" in router.inner_text()
     assert router.get_by_role("button",name="Передать результаты ИИ").count()==0
     question.fill("")
+    bridge=scenario["agentBridge"]
+    assert bridge["state"]=="calculated" and bridge["fingerprint"]==scenario["fingerprint"]
+    assert bridge["jointFeasibility"]=="not_established"
+    bh=page.locator("#dev-plan-agent-bridge")
+    assert bh.count()==1
+    bh.locator("summary").first.click()
+    assert "Задач:" in bh.inner_text()
+    reference=next(v for v in scenario["review"]["variants"] if v["id"]==bridge["reference"])
+    assert bridge["counts"]["tasks"]==sum(c["state"]!="within" for c in reference["checks"])
+    if bridge["agentSource"]:
+        assert bridge["agentSource"]["sha256"]==manifest["files"]["economic-ai-agents.json"]["sha256"]
+    for task in bridge["rows"]:
+        assert task["taskResolved"] is False and task["planningEligible"] is False
+        assert all(h["planningEligible"] is False for h in task["hints"])
+        for item in task["inputs"]:
+            if item["state"]!="missing":
+                assert item["sha256"]==manifest["files"][item["name"]]["sha256"]
+    admission=scenario["admission"]
+    assert admission["state"]=="calculated" and admission["adopted"] is False
+    assert admission["fingerprint"]==scenario["fingerprint"]
+    assert len(admission["rows"])==4
+    assert admission["admittedObservations"]==sum(len(r["added"]) for r in admission["rows"])
+    assert all(int(y)<=admission["closedYear"] for r in admission["rows"] for y in r["added"])
+    assert all(r["planningEligible"]==(r["state"]=="experimental_extension") for r in admission["rows"])
+    if admission["experiment"]:
+        assert admission["experiment"]["adopted"] is False
+        assert admission["experiment"]["summary"]["year"]==scenario["base"]["year"]+scenario["years"]
+    ah=page.locator("#dev-plan-admission")
+    ah.locator("summary").click()
+    assert "Допущено новых наблюдений" in ah.inner_text()
     rf=scenario["regionalFiscal"]
     assert rf["state"]=="calculated"
     assert "Территориальные и финансовые условия альтернатив" in page.locator("#dev-plan-result").inner_text()
