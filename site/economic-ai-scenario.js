@@ -194,6 +194,35 @@ const EconomicAIScenario=(function scenarioCore(){
   const sampleBase=sum(regions.map(r=>r.base));
   return {state:"calculated",group:g.id,title:g.title,year:g.year,source:d.source,assumptions:{...p},sampleBase,nationalBase:g.national,sampleCoverage:sampleBase/g.national,totalTarget,base,local,network,recovered:Math.max(0,network.delivered-local.delivered),transportNetworkEstablished:false,jointFeasibility:"not_established",note:"До шести крупнейших сопоставимых регионов выбранной группы по отгрузкам. Отдельный условный эксперимент: прирост потребности и мощности — проценты от номинальных отгрузок одного базового года. Сначала обеспечивается местная потребность, затем избыток распределяется между дефицитными регионами с ограничением каждого направленного потока в процентах от потребности получателя. Максимум доставленной стоимости при фиксированном местном приоритете; не глобальный оптимум при иных правилах. Не наблюдаемый межрегиональный спрос, грузопоток, расстояние, тариф или договор поставки. Внешние регионы не участвуют; результаты не экстраполируются на РФ и не складываются с балансом 2021 г."};
  }
+ // Allocate incremental shipments across the verified regional sample.
+ function developmentRegionalResilience(regional,p,allocate){
+  const unavailable=reason=>({state:"unavailable",reason,capacityVerified:false,jointFeasibility:"not_established"});
+  if(regional?.state!=="calculated"||!Array.isArray(regional.datasets)||typeof allocate!=="function")return unavailable("Нет сопоставимой территориальной базы.");
+  const valid=x=>Number.isFinite(x)&&x>=0,sum=a=>a.reduce((s,x)=>s+x,0),close=(a,b)=>Math.abs(a-b)<=1e-7*Math.max(1,Math.abs(a),Math.abs(b));
+  if(!p||typeof p.group!=="string"||![p.growth,p.cap,p.cut].every(x=>valid(x)&&x<=100))throw Error("Некорректные параметры размещения.");
+  const matches=regional.datasets.flatMap(d=>(d.groups||[]).filter(g=>g.id===p.group&&g.state==="calculated").map(g=>({g,d})));
+  if(matches.length!==1)return unavailable("Нет однозначной группы.");
+  const {g,d}=matches[0],v=g.variants.find(x=>x.id==="target"&&x.state==="calculated")||g.variants.find(x=>x.id==="central"&&x.state==="calculated")||g.variants.find(x=>x.state==="calculated");
+  const regions=v?.regions;
+  if(!Array.isArray(regions)||!regions.length||regions.length>100||!valid(g.national)||g.national===0||!valid(g.total)||new Set(regions.map(r=>r.key)).size!==regions.length||regions.some(r=>typeof r.key!=="string"||typeof r.region!=="string"||!valid(r.base)||r.base===0)||!close(sum(regions.map(r=>r.base)),g.total))return unavailable("Нет сверенного регионального среза.");
+  const maxBase=Math.max(...regions.map(r=>r.base)),target=g.national*p.growth/100,caps=regions.map(r=>r.base*p.cap/100),totalCap=sum(caps),achieved=Math.min(target,totalCap);
+  const traditional=allocate(regions.map(r=>({key:r.key,base:r.base,cap:p.cap,weight:10*r.base/maxBase})),target);
+  if(!close(traditional.achieved,achieved)||traditional.rows?.length!==regions.length||traditional.rows.some((r,i)=>r.key!==regions[i].key))throw Error("Не воспроизведены исходные варианты.");
+  // Minimize the largest absolute regional increment at a fixed total.
+  // For a candidate peak M the attainable total is sum(min(cap_i,M)).
+  let lo=0,hi=Math.max(...caps);
+  if(achieved===0)hi=0;else for(let i=0;i<64;i++){const m=(lo+hi)/2;if(sum(caps.map(x=>Math.min(x,m)))<achieved)lo=m;else hi=m;}
+  const distributed=caps.map(x=>Math.min(x,hi));
+  if(!close(sum(distributed),achieved)||!close(lo,hi)||sum(caps.map(x=>Math.min(x,lo)))>achieved+1e-7*Math.max(1,achieved))throw Error("Не подтверждён минимум максимального прироста.");
+  function describe(id,values){
+   if(values.length!==regions.length||values.some((x,i)=>!valid(x)||x>caps[i]+1e-7*Math.max(1,caps[i]))||!close(sum(values),achieved))throw Error("Нарушен баланс размещения.");
+   const peak=Math.max(...values),loss=peak*p.cut/100;
+   return {id,peak,peakShare:achieved?peak/achieved:null,concentration:achieved?sum(values.map(x=>(x/achieved)**2)):null,worstLoss:loss,worstRemaining:Math.max(0,achieved-loss),active:values.filter(x=>x>1e-9).length,rows:regions.map((r,i)=>({key:r.key,region:r.region,base:r.base,nationalShare:r.base/g.national,sampleShare:r.base/g.total,limit:caps[i],increment:values[i],growth:100*values[i]/r.base,lossIfDisrupted:values[i]*p.cut/100}))};
+  }
+  const balanced=describe("balanced",traditional.rows.map(r=>r.balanced)),concentrated=describe("base_priority",traditional.rows.map(r=>r.priority)),resilient=describe("resilient",distributed);
+  if(resilient.peak>Math.min(balanced.peak,concentrated.peak)+1e-7*Math.max(1,achieved))throw Error("Не подтверждено снижение максимального риска.");
+  return {state:"calculated",group:g.id,title:g.title,year:g.year,source:d.source,assumptions:{...p},national:g.national,sampleBase:g.total,coverage:g.total/g.national,target,achieved,shortfall:Math.max(0,target-achieved),totalCap,balanced,concentrated,resilient,peakLowerBound:lo,capacityVerified:false,jointFeasibility:"not_established",note:"Все сопоставимые регионы выбранной группы. Наблюдаемая специализация здесь представлена только долей региона в отгрузках данной группы, не коэффициентом локализации. Цель — условный прирост от национальной базы, лимиты — проценты от отгрузок каждого региона. Три распределения одного достижимого объёма: равномерный относительный рост; приоритет крупнейшей базы; минимум наибольшего абсолютного прироста региона. Последний максимизирует оставшийся прирост при одинаковой доле потери новых объёмов в одном неизвестном регионе. Не моделирует потери существующих мощностей, стоимость строительства, транспорт, технологическую пригодность или коррелированные шоки. Не подтверждённый инвестиционный план."};
+ }
  // Fiscal sensitivity is based on nominal documentary federal budget totals.
  function developmentFiscal(data,plan,closedYear){
   if(data?.unit!=="млрд руб."||data.scope!=="Федеральный бюджет РФ"||!Array.isArray(data.rows)||!Number.isInteger(closedYear)||!Number.isInteger(plan.years)||plan.years<1||plan.years>15||!Array.isArray(plan.variants))throw Error("Нет сопоставимого федерального бюджета.");
@@ -1402,7 +1431,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentRegionalLogistics,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentSupplyNetwork,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentRegionalLogistics,developmentRegionalResilience,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentSupplyNetwork,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -1660,6 +1689,29 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      }catch{node("p","Не удалось подтвердить территориальный баланс.",output);}
     };
    }else node("p","Нет сопоставимого регионального набора.",logisticsHost);
+   const resilienceHost=node("details","",regionalHost);resilienceHost.id="dev-plan-regional-resilience";node("summary","Размещение прироста и устойчивость региональной структуры",resilienceHost);
+   if(logisticsGroups.length){
+    node("p","Сравните концентрацию в регионах с крупнейшей отраслевой базой и распределение, устойчивое к потере части нового выпуска в одном регионе. Все суммы в млн руб. выбранного базового года.",resilienceHost);
+    const group=node("select","",resilienceHost);group.setAttribute("aria-label","Группа размещения");
+    for(const g of logisticsGroups){const o=node("option",g.title,group);o.value=g.id;}
+    const defs=[["growth","Целевой прирост отгрузок, %",10],["cap","Региональный предел прироста, %",20],["cut","Потеря нового выпуска одного региона, %",50]];
+    const inputs=defs.map(([k,label,value])=>{const l=node("label",label+" ",resilienceHost),a=node("input","",l);a.type="number";a.min=0;a.max=100;a.step="any";a.value=value;a.setAttribute("aria-label",label);return a;});
+    const run=node("button","Сравнить размещение прироста",resilienceHost);run.type="button";const output=node("div","",resilienceHost);output.setAttribute("aria-live","polite");
+    const clear=()=>{output.replaceChildren();if(report)delete report.regionalResilience;};
+    group.onchange=clear;for(const a of inputs)a.oninput=clear;
+    run.onclick=()=>{
+     clear();if(inputs.some(a=>a.value===""||!a.validity.valid)){node("p","Проверьте параметры.",output);return;}
+     try{
+      const r=C.developmentRegionalResilience(regional,{group:group.value,...Object.fromEntries(defs.map((d,i)=>[d[0],inputs[i].valueAsNumber]))},TerritorialPlan.allocate);
+      if(r.state!=="calculated"){node("p",r.reason,output);return;}
+      if(report)report.regionalResilience=r;
+      node("p",r.note,output);node("p","Достижимо "+fmt(r.achieved)+" из "+fmt(r.target)+" млн руб.; охват базы "+fmt(r.coverage*100)+"%.",output);
+      const table=(title,labels,rows)=>{node("h4",title,output);const w=node("div","",output);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();for(const l of labels){const th=node("th",l,h);th.scope="col";}const b=t.createTBody();for(const a of rows){const row=b.insertRow();for(const x of a)row.insertCell().textContent=x;}};
+      table("Альтернативы размещения",["Вариант","Максимальная доля нового выпуска, %","Концентрация HHI","Наибольшая потеря","Остаётся"],[["Равномерный рост",r.balanced],["Крупнейшая база",r.concentrated],["Устойчивое размещение",r.resilient]].map(([label,a])=>[label,a.peakShare===null?"—":fmt(100*a.peakShare),a.concentration===null?"—":fmt(a.concentration),fmt(a.worstLoss),fmt(a.worstRemaining)]));
+      table("Региональная структура",["Регион","Доля отгрузок РФ, %","Лимит","Равномерный","Приоритетный","Устойчивый"],r.resilient.rows.map((a,i)=>[a.region,fmt(a.nationalShare*100),fmt(a.limit),fmt(r.balanced.rows[i].increment),fmt(r.concentrated.rows[i].increment),fmt(a.increment)]));
+     }catch{node("p","Не удалось подтвердить оптимум размещения.",output);}
+    };
+   }else node("p","Нет сопоставимых региональных групп.",resilienceHost);
    const territoryLink=node("a","Настроить территориальные ограничения вручную",regionalHost);territoryLink.href="territorial-plan.html";
    const fiscalHost=node("section","");node("h3","Федеральный бюджет и государственные программы",fiscalHost);
    status.textContent="Проверка документальных бюджетных итогов…";
