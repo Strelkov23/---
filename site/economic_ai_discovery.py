@@ -15,6 +15,7 @@ BATCH=6
 MAX_BATCH=8
 RETRY_BATCH=2
 REFRESH_DAYS=30
+PRIORITY_CATALOG_DAYS=2
 PREFIXES=("NV.","NY.","NE.","BX.","BM.","BN.","FS.","FM.","FP.","SL.","SP.","EG.","AG.","GB.","IT.","IS.","IC.","GC.","DT.","TX.","TM.")
 NOTE="Пилот расширения WDI: оригинальные названия и единицы поставщика; при пустой единице см. название и методику. Годовые наблюдения России, не независимая оценка всей экономики. Не заменяет основной каталог."
 def dt(s):return datetime.fromisoformat(s)
@@ -105,8 +106,8 @@ def refresh_queue(rows,stamp,priority_codes=()):
     for pool in (retry,):
         selected.extend(pool[:budget])
     # Reserve at most two non-error slots, without overriding due dates or retry caps.
-    priority=set(planning_codes(priority_codes))
-    targeted=sorted([x for x in regular+new if x[0] in priority],key=lambda x:(x[1]["checked"] or "",x[0]))[:min(PRIORITY_BATCH,budget-len(selected))]
+    priority={code:i for i,code in enumerate(planning_codes(priority_codes))}
+    targeted=sorted([x for x in regular+new if x[0] in priority],key=lambda x:(x[1]["checked"] or "",priority[x[0]]))[:min(PRIORITY_BATCH,budget-len(selected))]
     selected.extend(targeted)
     used={code for code,_ in targeted}
     regular=[x for x in regular if x[0] not in used]
@@ -141,7 +142,11 @@ def advance(data,excluded,stamp,refresh,metadata_request=None,series_request=Non
     data["planning_priority"]={"requested":list(priority_codes),"attempted":[],"populated":[]}
     if not refresh:return data
     rows=data["rows"]
-    if due(data["catalog_checked"],stamp,7 if data["catalog_status"]=="ok" else 1):
+    # A newly required series should not wait a full weekly catalogue cycle.
+    # Bound early refreshes; unavailable metadata must not cause a request on every build.
+    missing_priority=any(code not in rows for code in priority_codes) and len(rows)<MAX_SERIES
+    catalog_days=(PRIORITY_CATALOG_DAYS if missing_priority else 7) if data["catalog_status"]=="ok" else 1
+    if due(data["catalog_checked"],stamp,catalog_days):
         data["catalog_checked"]=stamp
         try:
             candidates=discover(excluded,metadata_request)
