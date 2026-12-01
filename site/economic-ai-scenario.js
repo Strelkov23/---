@@ -943,6 +943,36 @@ const EconomicAIScenario=(function scenarioCore(){
   if(policy)return {state:"calculated",mode,efficiency,policy:{weights:[...weights],minima:[...minima]},periods,sectors,total,baseline,weightedDemand,minimumAttainment,minimaMet:minimumAttainment===null?null:minimumAttainment>=1-1e-6,investment:sum(periods.map(x=>x.investment)),objectiveValue:value,dualGap:r.gap,jointFeasibility:"not_established",note:"Минимумы относятся к суммарному дополнительному спросу за горизонт, а не к потребительской корзине или ежегодным гарантиям. Максимум минимумов — наибольшая общая доля выполнения заданных порогов; при равной цели выпуск дополнительно не максимизируется; расход минимизируется только при включённом втором этапе. Смешанный критерий — равные веса нормированного приоритетного спроса и доли выполнения минимумов; приоритетный режим не гарантирует минимумы. Все веса и пороги — пользовательские сценарные предпосылки, не официальные нормативы."};
   return {state:"calculated",efficiency,periods,total,baseline,gain:Math.max(0,total-baseline),investment:sum(periods.map(x=>x.investment)),dualGap:r.gap*scale,objective:"maximum_cumulative_additional_final_demand",jointFeasibility:"not_established",note:"Совместный линейный оптимум дополнительного спроса и инвестиций за горизонт; вложения вводятся в следующем периоде, в последний период вложения не начисляются. Учтены заданные мощности, выбытие, бюджет и импорт; трудовой лимит только при наличии коэффициентов. Без социальных минимумов и доказательства финансирования; минимизация вложений — отдельный второй этап. Базовые мощности поддерживаются вне модели. Не прогноз ВВП."};
  }
+ // Sample the investment envelope using two explicitly different objectives.
+ function developmentInvestmentFrontier(matrix,mix,solve,calculate,criteria={volume:80,minimum:50}){
+  const v=mix?.variants?.find(x=>x.id==="uniform"),p=v?.params,n=matrix?.names?.length,T=p?.years;
+  const unavailable=reason=>({state:"unavailable",reason,jointFeasibility:"not_established"});
+  if(mix?.state!=="calculated"||typeof solve!=="function"||typeof calculate!=="function"||!Number.isInteger(n)||n<1||n>25||!Number.isInteger(T)||T<1||T>10||v.rows?.length!==T)return unavailable("Нужен полный исходный сценарий.");
+  if(n*(2*T-1)>190)return unavailable("Для сравнения нескольких бюджетов сократите горизонт расчёта.");
+  if(![criteria?.volume,criteria?.minimum].every(x=>Number.isFinite(x)&&x>=0&&x<=100)||!Number.isFinite(p.investment)||p.investment<0)throw Error("Некорректные пороги или бюджет.");
+  const sum=a=>a.reduce((x,y)=>x+y,0),close=(a,b)=>Math.abs(a-b)<=1e-6*Math.max(1,Math.abs(a),Math.abs(b)),targets=matrix.names.map((_,j)=>sum(v.rows.map(r=>r.groups[j].demand))),totalTarget=sum(targets);
+  if(!(totalTarget>0)||targets.some(x=>!Number.isFinite(x)||x<0))return unavailable("Нет положительного дополнительного спроса для сопоставления.");
+  const policy={mode:"minimum",weights:Array(n).fill(1),minima:Array(n).fill(100)};
+  const shares=p.investment===0?[0]:[0,.25,.5,.75,1],rows=[];
+  function summarize(r,mode){
+   if(r.state!=="calculated")throw Error("Не получен сопоставимый оптимум.");
+   const realized=matrix.names.map((_,j)=>sum(r.periods.map(a=>a.sectors[j].realized))),coverage=r.total/totalTarget,minimum=Math.min(1,...targets.map((x,j)=>x>0?realized[j]/x:1));
+   if(![coverage,minimum,r.investment].every(Number.isFinite)||coverage<0||coverage>1+1e-6||minimum<0||!close(sum(realized),r.total))throw Error("Нарушено сопоставление результатов.");
+   return {mode,total:r.total,coverage,minimum,investment:r.investment,periods:r.periods,meets:coverage+1e-7>=criteria.volume/100&&minimum+1e-7>=criteria.minimum/100};
+  }
+  for(const share of shares){
+   const budget=p.investment*share,params={...p,investment:budget},calendar=calculate(matrix,params);
+   if(calendar.length!==T||calendar.some((a,t)=>a.year!==v.rows[t].year||a.groups.length!==n||a.groups.some((g,j)=>g.name!==matrix.names[j]||!close(g.demand,v.rows[t].groups[j].demand))))throw Error("Изменена исходная цель.");
+   const candidate={state:"calculated",variants:[{id:"uniform",params,rows:calendar}]};
+   const volume=summarize(developmentJointInvestment(matrix,candidate,solve),"volume"),minimum=summarize(developmentJointInvestment(matrix,candidate,solve,policy),"minimum");
+   if(volume.total+1e-6*Math.max(1,totalTarget)<minimum.total||minimum.minimum+1e-6<volume.minimum||[volume,minimum].some(a=>a.investment>budget*(T-1)+1e-6*Math.max(1,budget*T)))throw Error("Нарушено сравнение целей.");
+   const previous=rows.at(-1);
+   if(previous&&(volume.total+1e-6*Math.max(1,totalTarget)<previous.volume.total||minimum.minimum+1e-6<previous.minimum.minimum))throw Error("Нарушена монотонность оптимума по бюджету.");
+   rows.push({share,budget,volume,minimum});
+  }
+  const first=rows.find(r=>r.volume.meets||r.minimum.meets),selected=first?{budget:first.budget,share:first.share,modes:[first.volume,first.minimum].filter(x=>x.meets).map(x=>x.mode)}:null;
+  return {state:"calculated",criteria:{...criteria},totalTarget,baseBudget:p.investment,rows,selected,jointFeasibility:"not_established",note:"Пять условных ежегодных инвестиционных лимитов от нуля до исходного бюджета; при каждом — максимум суммарного дополнительного спроса и максимум минимальной доли удовлетворения спроса по группам за горизонт. Цели, импорт, труд и технология неизменны. Выбор — наименьший из проверенных лимитов, при котором хотя бы один из двух рассчитанных планов проходит оба порога. Не глобальный минимум бюджета, не полная граница Парето; расходы при равной цели не минимизируются. Минимумы относятся к дополнительному спросу, не к социальным нормативам. При отсутствии выбранного варианта нельзя заключать о невозможности иных компромиссов."};
+ }
  // Cross-model register. Never combine unrelated units into a synthetic score.
  function developmentDecisions(plan,review,alternatives,resources,regionalFiscal){
   const v=plan?.variants?.find(x=>x.id==="target")||plan?.variants?.find(x=>x.id==="central");
@@ -1189,7 +1219,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentAnnualAllocation,developmentJointInvestment,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -1752,6 +1782,25 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      }catch{node("p","Не удалось подтвердить минимальные вложения.",output);}
     };
    }else node("p","Необходим подтверждённый совместный расчёт.",efficiencyHost);
+   const frontierHost=node("details","",chainHost);frontierHost.id="dev-plan-investment-frontier";node("summary","Сравнение планов при разных инвестиционных лимитах",frontierHost);
+   if(jointInvestment.state==="calculated"){
+    node("p","Задайте два порога: долю общего дополнительного спроса и минимальную долю спроса каждой группы за горизонт. Сравниваются варианты с одинаковой исходной целью.",frontierHost);
+    const inputs=[["Суммарный спрос, %",80],["Минимальная обеспеченность группы, %",50]].map(([label,value])=>{const l=node("label",label+" ",frontierHost),a=node("input","",l);a.type="number";a.min=0;a.max=100;a.step="any";a.value=value;a.setAttribute("aria-label",label);return a;});
+    const run=node("button","Сравнить инвестиционные лимиты",frontierHost);run.type="button";const output=node("div","",frontierHost);output.setAttribute("aria-live","polite");
+    const clearFrontier=()=>{output.replaceChildren();if(report)delete report.investmentFrontier;};
+    for(const a of inputs)a.addEventListener("input",clearFrontier);
+    run.onclick=()=>{
+     clearFrontier();if(inputs.some(a=>a.value===""||!a.validity.valid)){node("p","Проверьте пороги.",output);return;}
+     try{
+      const f=C.developmentInvestmentFrontier(ioMatrix,sectorMix,ResourcePlan.solve,DynamicPlan.calculate,{volume:inputs[0].valueAsNumber,minimum:inputs[1].valueAsNumber});
+      if(f.state!=="calculated"){node("p",f.reason,output);return;}
+      if(report)report.investmentFrontier=f;
+      node("p",f.note,output);node("p",f.selected?"Наименьший проверенный лимит: "+fmt(f.selected.budget)+" млрд руб. в год.":"Среди проверенных вариантов оба порога не достигнуты.",output);
+      const w=node("div","",output);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();for(const label of ["Лимит в год","Цель оптимизации","Суммарный спрос, %","Минимальная доля, %","Вложения за горизонт","Оба порога"]){const th=node("th",label,h);th.scope="col";}
+      const body=t.createTBody();for(const a of f.rows)for(const x of [a.volume,a.minimum]){const r=body.insertRow();for(const v of [fmt(a.budget),x.mode==="volume"?"Объём":"Минимальная обеспеченность",fmt(100*x.coverage),fmt(100*x.minimum),fmt(x.investment),x.meets?"Да":"Нет"])r.insertCell().textContent=v;}
+     }catch{node("p","Не удалось подтвердить сопоставимость вариантов.",output);}
+    };
+   }else node("p","Необходим исходный совместный расчёт.",frontierHost);
    const priorityHost=node("details","",chainHost);priorityHost.id="dev-plan-investment-priorities";node("summary","Отраслевые приоритеты и целевые минимумы",priorityHost);
    node("p","Настройте условные веса групп (0–10) и минимумы в процентах от их суммарного дополнительного спроса. Начальные веса равны 1, минимумы 50% — демонстрационные, а не социальные нормативы.",priorityHost);
    if(jointInvestment.state==="calculated"){
