@@ -3387,3 +3387,17 @@ console.log("16 agent coordination checks passed");}
  A.throws(()=>core.modelDraftReport(prepared,{state:"cancelled"}));
  console.log("Scientific AI draft completeness, audit and evidence export checks passed");
 }
+
+{
+ const q="Разработай сценарий экономического развития России до 2035 года с ростом ВВП 4%";
+ const action=core.chatActionPlan(q);
+ assert.equal(action.kind,"development");
+ assert.deepEqual(action.request,{endYear:2035,years:null,target:4});
+ assert.equal(new URL(action.href,"https://example.org/").searchParams.get("development"),q);
+ assert.equal(core.chatActionPlan(q,[],[],false,"archive").kind,"development");
+ assert.equal(core.chatActionPlan(q,[],[],false,"general").kind,"general");
+ assert.equal(core.chatActionPlan("Сценарии развития России на 5 лет с приоритетом промышленности").kind,"clarify");
+ assert.equal(core.chatActionPlan("Сценарии развития России на 30 лет").kind,"clarify");
+ assert.equal(core.developmentChatRoute("Что такое сценарии развития России?"),null);
+ console.log("Development chat routing: validated requests, explicit mode precedence and unsupported goals checked");
+}
