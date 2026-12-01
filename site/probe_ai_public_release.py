@@ -10,7 +10,9 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 SCRIPTS = ("global-economic-assistant.js", "economic-ai-page-context.js", "economic-ai-scenario.js")
-PAGES = ("index.html", "historical.html", "papers.html", "analyst-cockpit.html")
+EXACT_SCRIPTS = SCRIPTS + ("economic-model-evidence.js", "economic-ai-forecast-memory.js")
+PAGES = ("index.html", "historical.html", "papers.html", "analyst-cockpit.html", "scenario.html")
+SCENARIO_IDS = {"scenario-workspace-nav","dev-plan-examples","dev-plan-form","dev-plan-question","dev-plan-run","dev-plan-download","development-planner","scenario-manual","chain-stress","reproduction-plan","resource-plan","dynamic-plan","global-plan"}
 MAX_BYTES = 8 * 1024 * 1024
 
 class ShellProbe(HTMLParser):
@@ -66,7 +68,7 @@ def probe(base, revision, reader=fetch, source=source_bytes):
         current = reader(base, "source-version.txt", revision).decode("utf-8").strip()
         require(current == revision, "Public source revision differs: " + current[:100])
     test("source-version.txt", revision_test)
-    for name in SCRIPTS:
+    for name in EXACT_SCRIPTS:
         def script_test(name=name):
             raw = reader(base, name, revision)
             expected = source(revision, name)
@@ -78,6 +80,9 @@ def probe(base, revision, reader=fetch, source=source_bytes):
             parser.feed(reader(base, name, revision).decode("utf-8"))
             require({"gea-toggle", "gea-panel", "gea-question", "gea-model"} <= parser.ids, "Assistant controls missing")
             require(set(SCRIPTS) <= parser.scripts, "Assistant scripts missing")
+            if name == "scenario.html":
+                require(SCENARIO_IDS <= parser.ids, "Scenario workspace controls missing")
+                require("economic-model-evidence.js" in parser.scripts, "Scenario evidence script missing")
         test(name, page_test)
     return {"source_revision": revision, "passed": all(x["pass"] for x in results), "checks": results,
             "limit": "Checks exact code and static HTML only. No live model inference or external catalog availability claim."}
