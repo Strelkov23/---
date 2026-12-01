@@ -47,7 +47,169 @@ const EconomicAIScenario=(function scenarioCore(){
  if(Object.values(delta).some(v=>!Number.isFinite(v)))throw Error("Некорректная разность");
  return {left,right,delta};
 }
- return {fields,parse,selectBase,summary,path,compare};
+ // A local, reproducible scenario planner, independent of the cloud model.
+ function developmentRequest(input){
+  if(typeof input!=="string"||input.length>240)throw Error("Введите короткий запрос о развитии России.");
+  const q=input.trim().toLowerCase().replace(/ё/g,"е").replace(/\s+/gu," ").replace(/[.!?]$/u,"");
+  const m=q.match(/^(?:(?:разработай|составь|построй|рассчитай|создай|покажи) )?(?:(?:сценарии?|план|варианты) )?(?:экономического )?развития россии (?:до (20\d{2})(?: года| г)?|на (\d{1,2}) (?:лет|год|года))(?: с ростом ввп ([+-]?\d{1,2}(?:[.,]\d)?)\s*%(?: в год)?)?$/u);
+  if(!m)throw Error("Поддерживается запрос о горизонте развития России и, необязательно, целевом росте ВВП. Например: Сценарии развития России до 2035 года с ростом ВВП 4%. Другие цели пока не рассчитываются.");
+  const years=m[2]?Number(m[2]):null,target=m[3]?Number(m[3].replace(",",".")):null;
+  if(years!==null&&(years<1||years>15)||target!==null&&(target< -10||target>20))throw Error("Горизонт 1–15 лет, целевой рост от −10 до 20%.");
+  return {endYear:m[1]?Number(m[1]):null,years,target};
+ }
+ function quantile(values,p){
+  const sorted=[...values].sort((a,b)=>a-b),i=(sorted.length-1)*p,lo=Math.floor(i),hi=Math.ceil(i);
+  return sorted[lo]+(sorted[hi]-sorted[lo])*(i-lo);
+ }
+ function developmentPlan(bases,request,closedYear,calculate){
+  const base=selectBase(bases,null,closedYear),years=request.endYear===null?request.years:request.endYear-base.year;
+  if(!Number.isInteger(years)||years<1||years>15)throw Error("Для доступной базы "+base.year+" допустим горизонт от 1 до 15 лет.");
+  const history=bases.filter(b=>b.year>=base.year-10&&b.year<=base.year).sort((a,b)=>a.year-b.year),changes=[];
+  for(let i=1;i<history.length;i++){
+   const a=history[i-1],b=history[i];
+   if(b.year!==a.year+1||![a.gdp,b.gdp,a.employment,b.employment].every(v=>Number.isFinite(v)&&v>0))continue;
+   changes.push({from:a.year,to:b.year,growth:100*(b.gdp/a.gdp-1),laborGrowth:100*(b.employment/a.employment-1),productivity:100*((b.gdp/b.employment)/(a.gdp/a.employment)-1)});
+  }
+  if(changes.length<3)throw Error("Недостаточно сопоставимых годовых наблюдений для исторической калибровки (минимум 3).");
+  const rounded=x=>Math.round(x*10)/10;
+  const estimate=(k,p)=>rounded(quantile(changes.map(r=>r[k]),p));
+  const common={years,productivity:estimate("productivity",.5),laborGrowth:estimate("laborGrowth",.5),capitalRatio:3,depreciation:5,budget:20};
+  const definitions=[["lower","Сдержанный",estimate("growth",.25)],["central","Базовый",estimate("growth",.5)],["upper","Ускоренный",estimate("growth",.75)]];
+  if(request.target!==null)definitions.push(["target","Целевой",request.target]);
+  const variants=definitions.map(([id,title,growth])=>{
+   const params={...common,growth};
+   for(const [k,label,lo,hi] of fields)if(!Number.isFinite(params[k])||params[k]<lo||params[k]>hi)throw Error("Историческая оценка вне границ модели: "+label);
+   const rows=calculate(base,params);
+   if(rows.length!==years||rows.at(-1).year!==base.year+years)throw Error("Несогласованный горизонт расчёта.");
+   return {id,title,params,rows,summary:summary(rows)};
+  });
+  return {base,years,changes,variants,assumptions:{capitalRatio:3,depreciation:5,budget:20},note:"Исторические квантили роста задают условные траектории, не вероятности и не прогноз. Производительность и занятость — исторические медианы. Капитал/ВВП, выбытие и инвестиционный бюджет — условные параметры."};
+ }
+ // Separate IO stress exercise: GDP growth is not an IO demand forecast.
+ function developmentSectorStress(matrix,plan,calculate){
+  if(!Array.isArray(matrix?.names)||!matrix.names.length||!Array.isArray(plan?.variants)||!Number.isInteger(plan.years))throw Error("Недоступен межотраслевой баланс");
+  const assumptions={spare:5,investment:1000,capitalRatio:3,depreciation:5,importLimit:500,allocation:"maximin"};
+  const variants=plan.variants.map(v=>{
+   const rate=v.params.growth;
+   if(!Number.isFinite(rate)||rate<0||rate>20)return {id:v.id,title:v.title,state:"unsupported",reason:"Модель дополнительных мощностей поддерживает только неотрицательный рост спроса."};
+   const params={...assumptions,years:plan.years,growth:matrix.names.map(()=>rate)};
+   try{
+    const rows=calculate(matrix,params),last=rows.at(-1);
+    if(rows.length!==plan.years||![last?.alpha,last?.actualDemand,last?.demand,last?.actualImport].every(Number.isFinite)||last.alpha<0||last.alpha>1||!Array.isArray(last.groups))throw Error("Invalid sector result");
+    const bottlenecks=last.groups.filter(g=>g.binding).map(g=>g.name);
+    const totalInvestment=rows.slice(0,-1).reduce((a,r)=>a+r.investment,0);
+    if(!Number.isFinite(totalInvestment))throw Error("Invalid investment");
+    return {id:v.id,title:v.title,state:"calculated",params,rows,summary:{fraction:last.alpha,demand:last.demand,actualDemand:last.actualDemand,imports:last.actualImport,totalInvestment,bottlenecks}};
+   }catch{return {id:v.id,title:v.title,state:"unavailable",reason:"Не удалось проверить результат межотраслевой модели."};}
+  });
+  return {assumptions,variants,note:"Отдельный стресс-тест на балансе отечественной продукции 2021 года: численно одинаковый темп задан всем группам конечного спроса. Это допущение, не перевод роста ВВП в спрос. Лимиты условные; дополнительный спрос и инвестиции выражены в млрд руб. базы модели. Трудовое ограничение здесь не включено. Результаты не суммируются с макросценарием."};
+ }
+ // Product-level calibration is separate from the 19-group IO matrix.
+ function developmentCapacity(data,plan,closedYear){
+  if(!Array.isArray(data?.capacity)||!Number.isInteger(closedYear)||!Array.isArray(plan?.variants)||!Number.isInteger(plan.years))throw Error("Некорректная база мощностей");
+  const years=data.capacity.map(r=>r.year).filter(y=>Number.isInteger(y)&&y<=closedYear);
+  if(!years.length)throw Error("Нет закрытых лет");
+  const year=Math.max(...years),groups=new Map();
+  for(const r of data.capacity.filter(r=>r.year===year&&typeof r.code==="string"&&r.code.trim())){
+   const list=groups.get(r.code)||[];list.push(r);groups.set(r.code,list);
+  }
+  const products=[],excluded=[];
+  for(const [code,rows] of groups){
+   const r=rows[0],u=r.utilization_pct;
+   if(rows.length!==1||!Number.isFinite(u)||u<=0||u>100||typeof r.title!=="string"||!r.title.trim()||typeof r.source!=="string"||!r.source.trim()||typeof r.coverage!=="string"||!r.coverage.trim()){
+    excluded.push({code,reason:rows.length!==1?"ambiguous":"incomplete"});continue;
+   }
+   const headroom=100*(100/u-1);
+   const scenarios=plan.variants.map(v=>{
+    const change=100*((1+v.params.growth/100)**plan.years-1);
+    if(!Number.isFinite(change))throw Error("Некорректный темп");
+    return {id:v.id,change,capacityGap:Math.max(0,change-headroom),capacityBinding:change>headroom+1e-8};
+   });
+   products.push({code,title:r.title,group:r.group,year,utilization:u,headroom,source:r.source,coverage:r.coverage,scenarios});
+  }
+  return {year,products:products.sort((a,b)=>a.headroom-b.headroom||a.code.localeCompare(b.code)),excluded,note:"Расчёт только для отдельных видов продукции: неизменная установленная мощность, предельная загрузка 100%, условный прирост выпуска равен накопленному темпу сценария. Это арифметический верхний предел, не прогноз спроса, доступная мощность или оценка всего предприятия. Данные не переносятся на группы МРБ без сопоставления."};
+ }
+ // Regional allocation uses only comparable regional and national shipment observations.
+ function developmentRegional(data,plan,closedYear,atlas,sample,territorial){
+  if(!Array.isArray(data?.groups)||!Array.isArray(data?.rows)||!Array.isArray(plan?.variants)||!Number.isInteger(plan.years)||!Number.isInteger(closedYear))throw Error("Некорректный региональный набор");
+  const groups=[],cap=10;
+  for(const g of data.groups.filter(g=>["total","mining_total","energy_total"].includes(g.id))){
+   const years=[...new Set(data.rows.filter(r=>r.group===g.id&&Number.isInteger(r.year)&&r.year<=closedYear).map(r=>r.year))].sort((a,b)=>b-a);
+   if(!years.length){groups.push({id:g.id,title:g.title||g.id,state:"unavailable",reason:"Нет закрытого года."});continue;}
+   const year=years[0];
+   try{
+    const prepared=territorial.prepare(data,g.id,year,atlas,sample);
+    const eligible=prepared.rows.filter(r=>r.eligible);
+    if(!eligible.length||!Number.isFinite(prepared.national)||prepared.national<=0||!Number.isFinite(prepared.coverage))throw Error("Нет сопоставимой базы");
+    const rows=eligible.map(r=>({key:r.key,base:r.value,cap,weight:1})),by=new Map(eligible.map(r=>[r.key,r]));
+    const variants=plan.variants.map(v=>{
+     const change=100*((1+v.params.growth/100)**plan.years-1);
+     if(!Number.isFinite(change)||change<0)return {id:v.id,title:v.title,state:"unsupported",reason:"Модель распределяет только неотрицательный прирост отгрузок."};
+     const result=territorial.allocate(rows,prepared.national*change/100);
+     return {id:v.id,title:v.title,state:"calculated",change,target:result.target,achieved:result.achieved,shortfall:result.shortfall,feasible:result.feasible,regions:result.rows.map(r=>({...r,region:by.get(r.key).region,edition:by.get(r.key).edition,version:by.get(r.key).version,sourceRow:by.get(r.key).row}))};
+    });
+    groups.push({id:g.id,title:g.title||g.id,state:"calculated",year,national:prepared.national,total:prepared.total,coverage:prepared.coverage,regions:eligible.length,excluded:prepared.excluded,ambiguous:prepared.ambiguous,variants});
+   }catch{groups.push({id:g.id,title:g.title||g.id,year,state:"unavailable",reason:"Нет проверенной сопоставимой региональной и национальной базы."});}
+  }
+  return {cap,groups,note:"Самостоятельный условный расчёт по номинальным отгрузкам выбранного базового года (млн руб.). Накопленный темп ВВП используется только как численно равное допущение о приросте отгрузок, а не как прогноз. Условный предел каждого региона — 10% за весь горизонт; это не наблюдаемая мощность. Варианты распределяют цель от национальной базы только среди непересекающихся сопоставимых регионов; непокрытая часть не экстраполируется. Разделы не суммируются с ВВП и МРБ."};
+ }
+ // Fiscal sensitivity is based on nominal documentary federal budget totals.
+ function developmentFiscal(data,plan,closedYear){
+  if(data?.unit!=="млрд руб."||data.scope!=="Федеральный бюджет РФ"||!Array.isArray(data.rows)||!Number.isInteger(closedYear)||!Number.isInteger(plan.years)||plan.years<1||plan.years>15||!Array.isArray(plan.variants))throw Error("Нет сопоставимого федерального бюджета.");
+  const years=data.rows.map(r=>r.year).filter(y=>Number.isInteger(y)&&y<=closedYear);
+  if(!years.length)throw Error("Нет закрытого года бюджета.");
+  const year=Math.max(...years),same=data.rows.filter(r=>r.year===year);
+  if(same.length!==1)throw Error("Неоднозначная бюджетная база.");
+  const base=same[0],{revenue,expenditure,balance}=base.values||{};
+  if(![revenue,expenditure,balance].every(Number.isFinite)||revenue<=0||expenditure<=0||Math.abs(revenue-expenditure-balance)>1e-8*Math.max(1,expenditure)||typeof base.source!=="string"||!base.source)throw Error("Невязка бюджетной базы.");
+  const assumptions={revenueGrowth:0,nominalExpenseGrowth:"same numerical rate as macro scenario; independent assumption",currency:"млрд руб. в ценах базового года (условно без изменения цен)"};
+  const variants=plan.variants.map(v=>{
+   const growth=v.params.growth;
+   if(!Number.isFinite(growth)||growth< -10||growth>20)throw Error("Некорректный темп.");
+   const rows=Array.from({length:plan.years},(_,i)=>{
+    const expense=expenditure*(1+growth/100)**(i+1),balance=revenue-expense;
+    return {period:i+1,year:year+i+1,revenue,expenditure:expense,balance,deficit:Math.max(0,-balance),expenseChange:expense-expenditure,requiredRevenueGrowth:100*((expense/revenue)**(1/(i+1))-1)};
+   });
+   const last=rows.at(-1),cumulativeDeficit=rows.reduce((sum,r)=>sum+r.deficit,0);
+   if(!Number.isFinite(cumulativeDeficit)||rows.some(r=>Object.values(r).some(x=>!Number.isFinite(x))))throw Error("Некорректный бюджетный результат.");
+   return {id:v.id,title:v.title,growth,rows,last,cumulativeDeficit};
+  });
+  return {year,base:{revenue,expenditure,balance,source:base.source,lawNumber:base.law_number},assumptions,variants,note:"Отдельный стресс-тест федерального бюджета: доходы фиксированы, расходы изменяются с численно равным сценарию темпом, цены условно неизменны. Это не прогноз доходов, не план финансирования инвестиций и не бюджетный закон. База — документальный итог в текущих рублях исходного года; результаты нельзя складывать с ВВП в долларах или региональными отгрузками. Накопленный дефицит не равен изменению госдолга."};
+ }
+ function developmentProgrammes(data,fiscal){
+  if(!Array.isArray(data?.rows)||!Number.isInteger(fiscal?.year)||!Number.isFinite(fiscal?.base?.expenditure)||!Array.isArray(fiscal?.variants))throw Error("Нет сопоставимых данных госпрограмм.");
+  const rows=data.rows.filter(r=>r.scope==="Отдельная госпрограмма, федеральный бюджет"&&r.year===fiscal.year&&r.unit==="млн руб."),counts=new Map();
+  for(const r of rows)counts.set(r.id,(counts.get(r.id)||0)+1);
+  const programmes=[],excluded=[];
+  for(const r of rows){
+   if(typeof r.id!=="string"||counts.get(r.id)!==1||typeof r.title!=="string"||!r.title||!Number.isFinite(r.actual)||r.actual<0||!Number.isFinite(r.appropriation)||r.appropriation<=0||typeof r.actual_source!=="string"||!r.actual_source){excluded.push(r.id??null);continue;}
+   const actual=r.actual/1000,appropriation=r.appropriation/1000,share=actual/fiscal.base.expenditure;
+   if(share>1){excluded.push(r.id);continue;}
+   programmes.push({id:r.id,title:r.title,actual,appropriation,execution:100*actual/appropriation,share,source:r.actual_source,variants:fiscal.variants.map(v=>({id:v.id,terminal:v.last.expenditure*share}))});
+  }
+  return {year:fiscal.year,programmes,excluded,note:"Только документированные отдельные госпрограммы федерального бюджета в совпадающем году. Условные суммы последнего периода сохраняют долю фактических расходов каждой программы. Это не утверждённые ассигнования, оценка эффективности или полный перечень. Ведомственные расходы, проекты внутри программ и общие итоги не прибавляются."};
+ }
+ // Separate company physical series; no supplier links inferred from common products.
+ function developmentEnterprises(data,plan,closedYear){
+  if(data?.schema!==1||!Array.isArray(data.rows)||!Number.isInteger(closedYear)||!Number.isInteger(plan?.years)||plan.years<1||plan.years>15||!Array.isArray(plan.variants))throw Error("Нет проверенного корпоративного набора.");
+  const counts=new Map();
+  for(const r of data.rows)counts.set(r.id,(counts.get(r.id)||0)+1);
+  const rows=[],excluded=[];
+  for(const r of data.rows){
+   if(r.origin==="external_compilation")continue;
+   if(typeof r.id!=="string"||!r.id||counts.get(r.id)!==1||r.verification!=="document_rechecked"||!Number.isInteger(r.year)||r.year>closedYear||!Number.isFinite(r.value)||r.value<0||typeof r.title!=="string"||!r.title||typeof r.unit!=="string"||!r.unit||typeof r.scope!=="string"||!r.scope||typeof r.source!=="string"||!/^https:\/\//.test(r.source)||typeof r.checked!=="string"||!Number.isFinite(Date.parse(r.checked))){excluded.push({id:r.id??null,reason:"missing_or_unverified"});continue;}
+   const scenarios=plan.variants.map(v=>{
+    const growth=v.params.growth;
+    if(!Number.isFinite(growth)||growth< -10||growth>20)throw Error("Некорректный темп.");
+    const periods=Array.from({length:plan.years},(_,i)=>({year:r.year+i+1,value:r.value*(1+growth/100)**(i+1)}));
+    if(periods.some(p=>!Number.isFinite(p.value)))throw Error("Некорректный результат.");
+    return {id:v.id,title:v.title,periods,terminal:periods.at(-1).value};
+   });
+   rows.push({id:r.id,title:r.title,scope:r.scope,unit:r.unit,year:r.year,base:r.value,source:r.source,reference:r.reference??null,checked:r.checked,newerUnverified:!!r.newer_unverified,limit:r.limit??null,scenarios});
+  }
+  return {rows,excluded,note:"Отдельные показатели корпоративного раскрытия, сверенные с документами, не независимый аудит. Для каждого показателя условно применяется численно равный темп сценария. Это иллюстрация траектории, а не прогноз предприятия, не проверка мощности и не план поставок. Периоды отсчитываются от последнего проверенного года каждого ряда; разные единицы и контуры не суммируются. Связи поставщиков и потребителей требуют отдельных подтверждённых данных."};
+ }
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -87,4 +249,146 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  apply.onclick=()=>{if(pending)location.assign(pending)};
  applySecond.onclick=()=>{if(pendingSecond)location.assign(pendingSecond)};
  exportButton.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="economic-scenario-comparison.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+});
+
+/* User-facing scenario comparison: one ordinary-language request, verified data, no model download. */
+if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
+ const host=document.getElementById("development-planner");if(!host)return;
+ const $=id=>document.getElementById("dev-plan-"+id),form=$("form"),q=$("question"),status=$("status"),result=$("result"),button=$("run"),download=$("download");
+ let serial=0,report=null;
+ const node=(tag,value,parent=result)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e;};
+ const clear=()=>{serial++;report=null;result.replaceChildren();download.disabled=true;};
+ q.oninput=()=>{clear();status.textContent="Запрос изменён. Выполните расчёт.";};
+ form.onsubmit=async e=>{
+  e.preventDefault();clear();const token=serial;button.disabled=true;status.textContent="Проверка статистики и построение вариантов…";
+  try{
+   const request=EconomicAIScenario.developmentRequest(q.value);
+   const m=await Provenance.validateManifest(await load("data-manifest.json"));
+   const entry=await Provenance.get(m,"compare.json",root);
+   const plan=EconomicAIScenario.developmentPlan(ReproductionPlan.baselines(entry.data),request,Number(m.built.slice(0,4))-1,ReproductionPlan.calculate);
+   if(token!==serial)return;
+   const fmt=v=>v.toLocaleString("ru-RU",{maximumFractionDigits:2});
+   node("h3","Сравнение сценариев до "+(plan.base.year+plan.years)+" года");
+   node("p","База: "+plan.base.year+" г. · "+plan.changes.length+" годовых изменений · "+plan.changes[0].from+"–"+plan.changes.at(-1).to+" гг.");
+   const wrap=node("div","");wrap.className="table-scroll";const table=node("table","",wrap),head=table.createTHead().insertRow();
+   for(const name of ["Вариант","Рост ВВП, %/год","Целевой ВВП, млрд долл. 2015 г.","Инвестиционный разрыв за период, млрд долл. 2015 г.","Разрыв занятости, млн чел."]){const th=node("th",name,head);th.scope="col";}
+   const body=table.createTBody();
+   for(const v of plan.variants){const row=body.insertRow(),cell=row.insertCell(),link=node("a",v.title,cell);const u=new URL(EconomicAIScenario.path(plan.base.year,v.params),location.href);if(typeof pinned!=="undefined"&&pinned)u.searchParams.set("snapshot",pinned);link.href=u.href;for(const value of [fmt(v.params.growth),fmt(v.summary.gdp/1e9),fmt(v.summary.gap/1e9),fmt(v.summary.laborGap/1e6)])row.insertCell().textContent=value;}
+   const details=node("details","");node("summary","Допущения и источники",details);
+   node("p",plan.note,details);node("p","Производительность: "+fmt(plan.variants[0].params.productivity)+"% в год; доступная занятость: "+fmt(plan.variants[0].params.laborGrowth)+"% в год; капитал/ВВП: 3; выбытие: 5%; инвестиционный бюджет: 20% предыдущего ВВП.",details);
+   for(const code of [ReproductionPlan.codes.gdp,ReproductionPlan.codes.labor,ReproductionPlan.codes.unemployment]){const p=node("p","",details);node("a",code,p).href="indicator-"+code+".html";}
+   const sectorHost=node("section","");node("h3","Отраслевой стресс-тест",sectorHost);
+   status.textContent="Макросценарии готовы. Проверка межотраслевого баланса…";
+   let sector={state:"unavailable",reason:"Межотраслевые данные недоступны или не прошли проверку."};
+   try{
+    const io=await Provenance.get(m,"sectors.json",root);
+    if(token!==serial)return;
+    const stress=EconomicAIScenario.developmentSectorStress(io.data,plan,DynamicPlan.calculate);
+    sector={state:stress.variants.some(v=>v.state==="calculated")?"calculated":"unavailable",source:{name:"sectors.json",sha256:io.sha256},...stress};
+    node("p",stress.note,sectorHost);
+    node("p","Условные ограничения: резерв мощностей 5%; ежегодные дополнительные инвестиции до 1000 млрд руб.; дополнительный импорт до 500 млрд руб.; капиталоёмкость 3; выбытие 5%.",sectorHost);
+    const sw=node("div","",sectorHost);sw.className="table-scroll";const st=node("table","",sw),sh=st.createTHead().insertRow();
+    for(const label of ["Вариант","Выполнимая доля спроса, %","Дополнительный спрос в конце горизонта, млрд руб.","Инвестиции до последнего периода, млрд руб.","Ограничивающие группы"]){const th=node("th",label,sh);th.scope="col";}
+    const sb=st.createTBody();for(const v of stress.variants){const r=sb.insertRow();r.insertCell().textContent=v.title;if(v.state!=="calculated"){const c=r.insertCell();c.colSpan=4;c.textContent=v.reason;continue;}for(const x of [fmt(v.summary.fraction*100),fmt(v.summary.actualDemand),fmt(v.summary.totalInvestment),v.summary.bottlenecks.join(", ")||"Не выявлены среди мощностей"])r.insertCell().textContent=x;}
+   }catch{if(token!==serial)return;node("p",sector.reason,sectorHost);}
+   if(token!==serial)return;
+   const capacityHost=node("section","");node("h3","Фактическая загрузка производственных мощностей",capacityHost);
+   let capacity={state:"unavailable",reason:"Данные о загрузке мощностей отсутствуют или не прошли проверку."};
+   try{
+    const observed=await Provenance.get(m,"capital-data.json",root);
+    if(token!==serial)return;
+    const c=EconomicAIScenario.developmentCapacity(observed.data,plan,Number(m.built.slice(0,4))-1);
+    capacity={state:c.products.length?"calculated":"unavailable",source:{name:"capital-data.json",sha256:observed.sha256},...c};
+    node("p",c.note,capacityHost);
+    node("p",c.year+" г. · "+c.products.length+" сопоставимых уникальных продуктовых наблюдений · исключено "+c.excluded.length,capacityHost);
+    if(c.products.length){
+     const dw=node("div","",capacityHost);dw.className="table-scroll";const dt=node("table","",dw),dh=dt.createTHead().insertRow();
+     for(const label of ["Продукция","Загрузка, %","Предельный прирост, %",...plan.variants.map(v=>v.title+": разрыв, п.п.")]){const th=node("th",label,dh);th.scope="col";}
+     const db=dt.createTBody();for(const p of c.products){const r=db.insertRow();for(const value of [p.title,fmt(p.utilization),fmt(p.headroom),...p.scenarios.map(v=>fmt(v.capacityGap))])r.insertCell().textContent=value;}
+     const a=node("a","Подробные продуктовые модели",capacityHost);a.href="sector-passports.html#sp-potential";
+    }else node("p","Нет наблюдений, пригодных для расчёта.",capacityHost);
+   }catch{if(token!==serial)return;node("p",capacity.reason,capacityHost);}
+   if(token!==serial)return;
+   const regionalHost=node("section","");node("h3","Территориальное распределение прироста",regionalHost);
+   status.textContent="Проверка сопоставимости региональных отгрузок…";
+   const regional={state:"unavailable",datasets:[]};
+   for(const name of ["regional-manufacturing.json","regional-mining-energy.json"]){
+    try{
+     const source=await Provenance.get(m,name,root);
+     if(token!==serial)return;
+     const r=EconomicAIScenario.developmentRegional(source.data,plan,Number(m.built.slice(0,4))-1,ManufacturingAtlas,RegionalStats.sample,TerritorialPlan);
+     regional.datasets.push({source:{name,sha256:source.sha256},...r});
+     if(r.groups.some(g=>g.state==="calculated"&&g.variants.some(v=>v.state==="calculated")))regional.state="calculated";
+    }catch{if(token!==serial)return;regional.datasets.push({source:{name},state:"unavailable",reason:"Проверенный набор недоступен."});}
+   }
+   if(token!==serial)return;
+   for(const d of regional.datasets){
+    if(!d.groups){node("p",d.source.name+": "+d.reason,regionalHost);continue;}
+    node("p",d.note,regionalHost);
+    for(const g of d.groups){
+     node("h4",g.title,regionalHost);
+     if(g.state!=="calculated"){node("p",g.reason,regionalHost);continue;}
+     node("p",g.year+" г. · "+g.regions+" регионов · "+fmt(g.coverage)+"% национальных отгрузок в выборке · исключено "+g.excluded+" строк.",regionalHost);
+     const rw=node("div","",regionalHost);rw.className="table-scroll";const rt=node("table","",rw),rh=rt.createTHead().insertRow();
+     for(const label of ["Вариант","Цель, млн руб.","Распределено, млн руб.","Нераспределённая цель, млн руб."]){const th=node("th",label,rh);th.scope="col";}
+     const rb=rt.createTBody();for(const v of g.variants){const r=rb.insertRow();r.insertCell().textContent=v.title;if(v.state!=="calculated"){const c=r.insertCell();c.colSpan=3;c.textContent=v.reason;continue;}for(const x of [fmt(v.target),fmt(v.achieved),fmt(v.shortfall)])r.insertCell().textContent=x;}
+     const selected=g.variants.find(v=>v.id==="target"&&v.state==="calculated")||g.variants.find(v=>v.id==="central"&&v.state==="calculated")||g.variants.find(v=>v.state==="calculated");
+     if(selected){
+      const detail=node("details","",regionalHost);node("summary","Распределение по регионам: "+selected.title,detail);
+      const tw=node("div","",detail);tw.className="table-scroll";const t=node("table","",tw),h=t.createTHead().insertRow();for(const label of ["Регион","Базовые отгрузки, млн руб.","Равномерный прирост, млн руб."]){const th=node("th",label,h);th.scope="col";}
+      const tb=t.createTBody();for(const v of [...selected.regions].sort((a,b)=>b.balanced-a.balanced)){const row=tb.insertRow();for(const value of [v.region,fmt(v.base),fmt(v.balanced)])row.insertCell().textContent=value;}
+     }
+    }
+   }
+   const territoryLink=node("a","Настроить территориальные ограничения вручную",regionalHost);territoryLink.href="territorial-plan.html";
+   const fiscalHost=node("section","");node("h3","Федеральный бюджет и государственные программы",fiscalHost);
+   status.textContent="Проверка документальных бюджетных итогов…";
+   let fiscal={state:"unavailable",reason:"Бюджетный набор недоступен или не прошёл проверку."};
+   try{
+    const budget=await Provenance.get(m,"federal-budget.json",root);
+    if(token!==serial)return;
+    const analysis=EconomicAIScenario.developmentFiscal(budget.data,plan,Number(m.built.slice(0,4))-1);
+    fiscal={state:"calculated",source:{name:"federal-budget.json",sha256:budget.sha256},...analysis};
+    node("p",analysis.note,fiscalHost);
+    node("p","База "+analysis.year+" г.: доходы "+fmt(analysis.base.revenue)+"; расходы "+fmt(analysis.base.expenditure)+"; сальдо "+fmt(analysis.base.balance)+" млрд руб.",fiscalHost);
+    const bw=node("div","",fiscalHost);bw.className="table-scroll";const bt=node("table","",bw),bh=bt.createTHead().insertRow();
+    for(const label of ["Вариант","Расходы последнего года, млрд руб.","Сальдо последнего года, млрд руб.","Сумма дефицитов, млрд руб.","Среднегодовой рост доходов для баланса в последнем году, %"]){const th=node("th",label,bh);th.scope="col";}
+    const bb=bt.createTBody();for(const v of analysis.variants){const r=bb.insertRow();for(const x of [v.title,fmt(v.last.expenditure),fmt(v.last.balance),fmt(v.cumulativeDeficit),fmt(v.last.requiredRevenueGrowth)])r.insertCell().textContent=x;}
+    fiscal.programmes={state:"unavailable"};
+    try{
+     const source=await Provenance.get(m,"programme-budget.json",root);
+     if(token!==serial)return;
+     const programmes=EconomicAIScenario.developmentProgrammes(source.data,analysis);
+     fiscal.programmes={state:programmes.programmes.length?"calculated":"unavailable",source:{name:"programme-budget.json",sha256:source.sha256},...programmes};
+     node("h4","Условная структура расходов по госпрограммам",fiscalHost);node("p",programmes.note,fiscalHost);
+     if(programmes.programmes.length){
+      const pw=node("div","",fiscalHost);pw.className="table-scroll";const pt=node("table","",pw),ph=pt.createTHead().insertRow();
+      for(const label of ["Программа","Факт, млрд руб.","Исполнение росписи, %",...plan.variants.map(v=>v.title+": млрд руб.")]){const th=node("th",label,ph);th.scope="col";}
+      const pb=pt.createTBody();for(const p of programmes.programmes){const r=pb.insertRow();for(const x of [p.title,fmt(p.actual),fmt(p.execution),...p.variants.map(v=>fmt(v.terminal))])r.insertCell().textContent=x;}
+     }else node("p","Нет программ в сопоставимом базовом году.",fiscalHost);
+    }catch{if(token!==serial)return;node("p","Проверенный набор государственных программ недоступен.",fiscalHost);}
+   }catch{if(token!==serial)return;node("p",fiscal.reason,fiscalHost);}
+   if(token!==serial)return;
+   node("p","Условные расчёты пока не образуют согласованный общий план финансирования. Требуются межмодельные связи и дополнительные данные.",result);
+   const enterpriseHost=node("section","");node("h3","Предприятия: физические показатели",enterpriseHost);
+   status.textContent="Проверка корпоративных наблюдений…";
+   let enterprises={state:"unavailable",reason:"Сверенные корпоративные наблюдения недоступны."};
+   try{
+    const source=await Provenance.get(m,"economic-ai-physical.json",root);
+    if(token!==serial)return;
+    const c=EconomicAIScenario.developmentEnterprises(source.data,plan,Number(m.built.slice(0,4))-1);
+    enterprises={state:c.rows.length?"calculated":"unavailable",source:{name:"economic-ai-physical.json",sha256:source.sha256},...c};
+    node("p",c.note,enterpriseHost);node("p","Доступно рядов: "+c.rows.length+"; исключено: "+c.excluded.length+".",enterpriseHost);
+    if(c.rows.length){
+     const ew=node("div","",enterpriseHost);ew.className="table-scroll";const et=node("table","",ew),eh=et.createTHead().insertRow();
+     for(const label of ["Показатель","База, год","Единица","Факт",...plan.variants.map(v=>v.title+": конец горизонта")]){const th=node("th",label,eh);th.scope="col";}
+     const eb=et.createTBody();for(const p of c.rows){const r=eb.insertRow();const cell=r.insertCell();const link=node("a",p.title,cell);link.href=p.source;for(const x of [p.year,p.unit,fmt(p.base),...p.scenarios.map(v=>fmt(v.terminal))])r.insertCell().textContent=x;}
+    }else node("p","Нет подходящих наблюдений.",enterpriseHost);
+   }catch{if(token!==serial)return;node("p",enterprises.reason,enterpriseHost);}
+   if(token!==serial)return;
+   report={schema:6,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
+  }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
+  finally{button.disabled=false;}
+ };
+ download.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="russia-development-scenarios.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
 });

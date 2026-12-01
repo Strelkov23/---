@@ -9,3 +9,116 @@ const assert=require('node:assert/strict');const core=require('./economic-ai-sce
 const model=require("./reproduction-plan.js"),a=core.parse("рост=3; горизонт=5"),b=core.parse("рост=4; горизонт=5"),base={year:2024,gdp:1000,employment:100};
 const result=core.compare(base,a,b,model.calculate,core.summary);
 assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);assert.equal(result.delta.gdp,result.right.gdp-result.left.gdp);assert.throws(()=>core.compare(base,a,core.parse("горизонт=3"),model.calculate,core.summary));assert.throws(()=>core.compare(base,a,core.parse("база=2023"),model.calculate,core.summary));assert.equal(core.compare(base,a,a,model.calculate,core.summary).delta.gap,0);console.log("6 scenario comparison checks passed");
+
+{
+ const request=core.developmentRequest("Сценарии развития России до 2035 года с ростом ВВП 4,5% в год");
+ assert.deepEqual(request,{endYear:2035,years:null,target:4.5});
+ assert.deepEqual(core.developmentRequest("Сценарии развития России на 5 лет"),{endYear:null,years:5,target:null});
+ for(const q of ["Сценарии развития России на 30 лет","Сценарии развития России на 5 лет с ростом ВВП 30%","Сценарии развития России на 5 лет с приоритетом промышленности","Сценарии развития России на 5 лет с ростом ВВП 4% и инвестициями 25%"])assert.throws(()=>core.developmentRequest(q));
+ const bases=[{year:2020,gdp:1000,employment:100},{year:2021,gdp:1020,employment:101},{year:2022,gdp:1010,employment:102},{year:2023,gdp:1050,employment:103},{year:2024,gdp:1100,employment:104},{year:2025,gdp:2000,employment:100}];
+ const plan=core.developmentPlan(bases,request,2024,model.calculate);
+ assert.equal(plan.base.year,2024);assert.equal(plan.years,11);assert.equal(plan.changes.length,4);assert.equal(plan.variants.length,4);
+ assert.ok(plan.variants[0].params.growth<=plan.variants[1].params.growth&&plan.variants[1].params.growth<=plan.variants[2].params.growth);
+ assert.equal(plan.variants[3].params.growth,4.5);
+ assert.equal(plan.variants[3].summary.year,2035);
+ assert.deepEqual(plan.variants[3].rows,model.calculate(plan.base,plan.variants[3].params));
+ assert.throws(()=>core.developmentPlan(bases.slice(0,3),request,2024,model.calculate),/Недостаточно/);
+ assert.throws(()=>core.developmentPlan(bases,{endYear:2040,years:null,target:null},2024,model.calculate),/горизонт/);
+ const revised=bases.map(x=>x.year===2024?{...x,gdp:1200}:x);
+ const recalibrated=core.developmentPlan(revised,request,2024,model.calculate);
+ assert.notEqual(recalibrated.variants[2].params.growth,plan.variants[2].params.growth);
+ assert.notEqual(recalibrated.variants[3].summary.gdp,plan.variants[3].summary.gdp);
+ console.log("Historical calibration, text requests, unsupported assumptions and data revision checks passed");
+}
+
+{
+ const D=require("./dynamic-plan.js");
+ const matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[10000,10000],effects:[[100000,0],[0,100000]]};
+ const plan={years:3,variants:[{id:"low",title:"Сдержанный",params:{growth:-1}},{id:"base",title:"Базовый",params:{growth:3}},{id:"target",title:"Целевой",params:{growth:10}}]};
+ const r=core.developmentSectorStress(matrix,plan,D.calculate);
+ assert.equal(r.variants[0].state,"unsupported");
+ for(const v of r.variants.slice(1)){
+  assert.equal(v.state,"calculated");
+  assert.equal(v.rows.length,3);
+  assert.ok(v.summary.fraction>=0&&v.summary.fraction<=1);
+  assert.ok(v.rows.every(x=>x.investment<=1000+1e-6&&x.actualImport<=500+1e-6));
+  assert.deepEqual(v.rows,D.calculate(matrix,v.params));
+ }
+ assert.equal(core.developmentSectorStress(matrix,plan,()=>{throw Error("bad")}).variants[1].state,"unavailable");
+ assert.throws(()=>core.developmentSectorStress({},plan,D.calculate));
+ console.log("Sector stress scenarios, bounded assumptions, unsupported contraction and fail-closed checks passed");
+}
+
+{
+ const record=(code,u,year=2024)=>({code,title:code,year,group:"test",source:"official",coverage:"same product",utilization_pct:u});
+ const plan={years:5,variants:[{id:"low",params:{growth:0}},{id:"high",params:{growth:5}}]};
+ const data={capacity:[record("a",90),record("b",60),record("dup",70),record("dup",70),record("bad",0),record("future",99,2025)]};
+ const result=core.developmentCapacity(data,plan,2024);
+ assert.equal(result.year,2024);assert.deepEqual(result.products.map(p=>p.code),["a","b"]);
+ assert.equal(result.excluded.length,2);
+ assert.ok(result.products[0].scenarios[1].capacityGap>0);
+ assert.equal(result.products[1].scenarios[1].capacityGap,0);
+ assert.equal(result.products[0].scenarios[0].capacityGap,0);
+ const updated=core.developmentCapacity({capacity:[...data.capacity,record("new",80)]},plan,2024);
+ assert.equal(updated.products.length,3);
+ const revised=core.developmentCapacity({capacity:[record("a",50)]},plan,2024);
+ assert.equal(revised.products[0].scenarios[1].capacityGap,0);
+ assert.throws(()=>core.developmentCapacity({capacity:[]},plan,2024));
+ console.log("Verified product capacity coverage, revision sensitivity and ambiguous observations checked");
+}
+
+{
+ const T=require("./territorial-plan.js"),M=require("./regional-manufacturing.js"),S=require("./regional-disparities.js");
+ const groups=[{id:"total",title:"Обработка",section:"C"}];
+ let id=0;
+ const row=(region,value,opts={})=>({region,value,group:"total",year:2024,level:region==="Российская Федерация"?"Страна":"Регион",okato:region,oktmo:region,edition:"2025",version:"v1",row:++id,...opts});
+ const rows=[row("Российская Федерация",1000),row("Московская область",200),row("Свердловская область",300),row("Тюменская область",500),row("Ивановская область",200,{edition:"old"}),row("Курская область",20,{year:2025})];
+ const plan={years:1,variants:[{id:"central",title:"Базовый",params:{growth:10}},{id:"negative",title:"Спад",params:{growth:-1}}]};
+ const r=core.developmentRegional({groups,rows},plan,2024,M,S.sample,T);
+ const g=r.groups[0],v=g.variants[0];
+ assert.equal(g.state,"calculated");assert.equal(g.year,2024);assert.equal(g.regions,2);assert.equal(g.coverage,50);
+ assert.ok(Math.abs(v.target-100)<1e-8);assert.ok(Math.abs(v.achieved-50)<1e-8);assert.ok(Math.abs(v.shortfall-50)<1e-8);assert.equal(v.feasible,false);
+ assert.equal(g.variants[1].state,"unsupported");
+ const added=core.developmentRegional({groups,rows:[...rows,row("Томская область",100)]},plan,2024,M,S.sample,T).groups[0];
+ assert.equal(added.regions,3);assert.equal(added.coverage,60);assert.ok(Math.abs(added.variants[0].shortfall-40)<1e-8);
+ const ambiguous=core.developmentRegional({groups,rows:[...rows,row("Московская область",200)]},plan,2024,M,S.sample,T).groups[0];
+ assert.equal(ambiguous.regions,1);assert.equal(ambiguous.ambiguous,1);
+ assert.equal(core.developmentRegional({groups,rows:rows.slice(1)},plan,2024,M,S.sample,T).groups[0].state,"unavailable");
+ console.log("Regional development: coverage, closed years, duplicate exclusion, capped allocation and added observations checked");
+}
+
+{
+ const budget={unit:"млрд руб.",scope:"Федеральный бюджет РФ",rows:[{year:2024,values:{revenue:100,expenditure:120,balance:-20},source:"law",law_number:"1-ФЗ"},{year:2025,values:{revenue:900,expenditure:900,balance:0},source:"future"}]};
+ const plan={years:2,variants:[{id:"central",title:"Базовый",params:{growth:0}},{id:"target",title:"Целевой",params:{growth:10}}]};
+ const r=core.developmentFiscal(budget,plan,2024);
+ assert.equal(r.year,2024);assert.equal(r.variants[0].cumulativeDeficit,40);
+ assert.ok(Math.abs(r.variants[1].last.expenditure-145.2)<1e-8);
+ assert.ok(Math.abs(r.variants[1].cumulativeDeficit-77.2)<1e-8);
+ for(const v of r.variants)for(const row of v.rows)assert.ok(Math.abs(row.revenue-row.expenditure-row.balance)<1e-8);
+ assert.throws(()=>core.developmentFiscal({...budget,rows:[{...budget.rows[0],values:{revenue:100,expenditure:120,balance:0}}]},plan,2024));
+ assert.throws(()=>core.developmentFiscal({...budget,rows:[budget.rows[0],budget.rows[0]]},plan,2024));
+ const pg=(id,actual,opts={})=>({id,title:id,actual,appropriation:12000,actual_source:"document",scope:"Отдельная госпрограмма, федеральный бюджет",year:2024,unit:"млн руб.",...opts});
+ const d={rows:[pg("a",10000),pg("dup",1000),pg("dup",1000),pg("total",120000,{scope:"Федеральный бюджет, итог"}),pg("old",1000,{year:2023})]};
+ const p=core.developmentProgrammes(d,r);
+ assert.equal(p.programmes.length,1);assert.equal(p.excluded.length,2);
+ assert.equal(p.programmes[0].actual,10);
+ assert.ok(Math.abs(p.programmes[0].variants[1].terminal-12.1)<1e-8);
+ const expanded=core.developmentProgrammes({rows:[...d.rows,pg("new",5000)]},r);
+ assert.equal(expanded.programmes.length,2);
+ console.log("Fiscal scenario: budget identity, closed year, programme scope, units, duplication and data expansion checked");
+}
+
+{
+ const record=(id,opts={})=>({id,title:id,year:2024,origin:"corporate",verification:"document_rechecked",value:100,scope:"company",unit:"тыс. тонн",source:"https://example.org/report",checked:"2025-01-01",...opts});
+ const plan={years:2,variants:[{id:"central",title:"Базовый",params:{growth:0}},{id:"target",title:"Целевой",params:{growth:10}}]};
+ const data={schema:1,rows:[record("a"),record("pending",{verification:"pending"}),record("external",{origin:"external_compilation"}),record("future",{year:2025}),record("dup"),record("dup"),record("zero",{value:0,unit:"млн кВт·ч"})]};
+ const r=core.developmentEnterprises(data,plan,2024);
+ assert.deepEqual(r.rows.map(x=>x.id),["a","zero"]);
+ assert.equal(r.excluded.length,4);
+ assert.ok(Math.abs(r.rows[0].scenarios[1].terminal-121)<1e-8);
+ assert.equal(r.rows[0].scenarios[1].periods.at(-1).year,2026);
+ assert.equal(r.rows[1].scenarios[1].terminal,0);
+ assert.equal(core.developmentEnterprises({...data,rows:[...data.rows,record("new")]},plan,2024).rows.length,3);
+ assert.throws(()=>core.developmentEnterprises({schema:2,rows:[]},plan,2024));
+ console.log("Corporate development: document verification, independent units, duplicate exclusion and coverage growth checked");
+}

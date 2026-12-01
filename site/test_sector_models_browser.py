@@ -67,6 +67,73 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={"width":1440,"height":900},accept_downloads=True)
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
+    # Ordinary-language planner must execute against real manifest-backed inputs.
+    page.goto("http://localhost:8765/scenario.html#development-planner",wait_until="load")
+    page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с ростом ВВП 4%")
+    page.locator("#dev-plan-run").click()
+    ready(page,"dev-plan-download")
+    assert page.locator("#dev-plan-result table").count()>=5
+    assert "Отраслевой стресс-тест рассчитан" in page.locator("#dev-plan-status").inner_text()
+    with page.expect_download() as scenario_download:
+        page.locator("#dev-plan-download").click()
+    scenario=json.loads(Path(scenario_download.value.path()).read_text())
+    assert scenario["schema"]==6
+    assert scenario["fingerprint"]==manifest["data_fingerprint"]
+    assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
+    assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
+    assert len(scenario["variants"])==4
+    target=scenario["variants"][-1]
+    assert target["params"]["growth"]==4 and len(target["rows"])==5
+    stress=scenario["sector"]["variants"][-1]
+    assert stress["state"]=="calculated" and len(stress["rows"])==5
+    assert all(0<=r["alpha"]<=1 and r["actualImport"]<=500+1e-6 for r in stress["rows"])
+    cap=scenario["capacity"]
+    assert cap["state"]=="calculated" and cap["products"]
+    assert cap["source"]["sha256"]==manifest["files"]["capital-data.json"]["sha256"]
+    assert len({r["code"] for r in cap["products"]})==len(cap["products"])
+    for row in cap["products"]:
+        assert 0<row["utilization"]<=100
+        assert math.isclose(row["headroom"],100*(100/row["utilization"]-1),rel_tol=1e-8,abs_tol=1e-8)
+    region=scenario["regional"]
+    assert region["state"]=="calculated"
+    primary=next(d for d in region["datasets"] if d["source"]["name"]=="regional-manufacturing.json")
+    assert primary["source"]["sha256"]==manifest["files"]["regional-manufacturing.json"]["sha256"]
+    manufacturing=next(g for g in primary["groups"] if g["id"]=="total")
+    assert manufacturing["state"]=="calculated" and manufacturing["regions"]>0
+    assert 0<manufacturing["coverage"]<=100.5
+    target_region=next(v for v in manufacturing["variants"] if v["id"]=="target")
+    assert target_region["state"]=="calculated"
+    assert math.isclose(sum(r["balanced"] for r in target_region["regions"]),target_region["achieved"],rel_tol=1e-8,abs_tol=1e-5)
+    assert all(0<=r["balanced"]<=r["base"]*.1+1e-5 for r in target_region["regions"])
+    assert math.isclose(target_region["target"],target_region["achieved"]+target_region["shortfall"],rel_tol=1e-8,abs_tol=1e-5)
+    fiscal=scenario["fiscal"]
+    assert fiscal["state"]=="calculated"
+    assert fiscal["source"]["sha256"]==manifest["files"]["federal-budget.json"]["sha256"]
+    assert fiscal["programmes"]["state"]=="calculated"
+    assert fiscal["programmes"]["source"]["sha256"]==manifest["files"]["programme-budget.json"]["sha256"]
+    for variant in fiscal["variants"]:
+        assert len(variant["rows"])==5
+        for row in variant["rows"]:
+            assert math.isclose(row["revenue"]-row["expenditure"],row["balance"],rel_tol=1e-8,abs_tol=1e-6)
+        assert math.isclose(sum(row["deficit"] for row in variant["rows"]),variant["cumulativeDeficit"],rel_tol=1e-8,abs_tol=1e-6)
+    assert all(0<=row["share"]<=1 for row in fiscal["programmes"]["programmes"])
+    enterprises=scenario["enterprises"]
+    assert enterprises["state"]=="calculated" and enterprises["rows"]
+    assert enterprises["source"]["sha256"]==manifest["files"]["economic-ai-physical.json"]["sha256"]
+    physical=json.loads(Path("economic-ai-physical.json").read_text())
+    for row in enterprises["rows"]:
+        observed=next(r for r in physical["rows"] if r["id"]==row["id"])
+        assert observed["verification"]=="document_rechecked" and observed["origin"]!="external_compilation"
+        assert observed["value"]==row["base"] and observed["unit"]==row["unit"]
+        target=next(v for v in row["scenarios"] if v["id"]=="target")
+        assert math.isclose(target["terminal"],row["base"]*1.04**5,rel_tol=1e-8,abs_tol=1e-8)
+    finite_result(scenario)
+    page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
+    assert page.locator("#dev-plan-download").is_disabled()
+    page.locator("#dev-plan-run").click()
+    page.wait_for_function("!document.querySelector('#dev-plan-run').disabled")
+    assert page.locator("#dev-plan-download").is_disabled()
+    assert "Другие цели пока не рассчитываются" in page.locator("#dev-plan-status").inner_text()
     from urllib.parse import urlencode
     params={}
     for prefix in ("sp-potential","sp-investment","sp-policy","sp-fiscal","sp-credit","sp-integrated"):
