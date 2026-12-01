@@ -3470,3 +3470,17 @@ console.log("16 agent coordination checks passed");}
  await assert.rejects(()=>C.developmentResearchBatch([{...tasks[0],query:"https://example.org"}],fingerprint,async()=>({fingerprint,cards:[]})));
  console.log("Scenario research batch: priority, snapshot isolation, bounded results, cancellation");
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+{
+ const assert=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const card={title:"Документ",description:"Справочная запись: описание",limit:"Метаданные",href:"scenario.html"};
+ const batch={fingerprint:"a".repeat(64),state:"complete",total:2,results:[{id:"sector",title:"Отрасли",state:"found",cards:[card,card]},{id:"capacity",title:"Мощности",state:"found",cards:[{...card,description:"Аннотация авторов: другой текст"}]}]};
+ const r=C.developmentResearchRegister(batch);
+ assert.equal(r.uniqueSources,1);assert.equal(r.hitCount,3);assert.equal(r.duplicateReferences,2);assert.equal(r.planningEligibleCount,0);
+ assert.deepEqual(r.sources[0].taskIds,["sector","capacity"]);assert.equal(r.sources[0].variants.length,2);assert.equal(r.sources[0].planningEligible,false);
+ assert.deepEqual(r.sources[0].variants.map(v=>v.kind),["reference","abstract"]);
+ assert.throws(()=>C.developmentResearchRegister({...batch,total:3}));
+ assert.throws(()=>C.developmentResearchRegister({...batch,results:[batch.results[0],batch.results[0]]}));
+ assert.equal(C.developmentResearchRegister({...batch,state:"cancelled",results:[]}).uniqueSources,0);
+ console.log("Research register preserves task references and conflicting descriptions without promoting unverified inputs");
+}
