@@ -286,6 +286,12 @@ with sync_playwright() as p:
     saved=page.evaluate("JSON.parse(localStorage.getItem('economic-development-watch-v1'))")
     assert saved["endYear"]==scenario["base"]["year"]+scenario["years"] and len(saved["versions"])==1
     assert "Цель сохранена" in page.locator("#dev-plan-watch-status").inner_text()
+    page.locator("#dev-plan-decision-ai").click()
+    assert "Исходная цель и статус решения" in page.locator("#gea-model-preview").inner_text()
+    assert "Альтернативы с продуктовыми мощностями" in page.locator("#gea-model-preview").inner_text()
+    assert "Подготовлено к передаче: 5 из 5" in page.locator("#gea-model-preview").inner_text()
+    page.locator("#gea-model-discard").click()
+    page.locator("#gea-toggle").click() if page.locator("#gea-panel").is_visible() else None
     page.locator("#dev-plan-download-ai").click()
     assert manifest["data_fingerprint"] in page.locator("#gea-model-preview").inner_text()
     assert "Сценарии развития России" in page.locator("#gea-model-preview").inner_text()

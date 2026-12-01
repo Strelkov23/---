@@ -758,6 +758,29 @@ const EconomicAIScenario=(function scenarioCore(){
   const sameBase=a.baseYear===b.baseYear;
   return {sameBase,baseGdpRevision:sameBase?b.baseGdp-a.baseGdp:null,terminalGdpDelta:b.gdp-a.gdp,growthDelta:b.growth-a.growth,investmentGapDelta:sameBase?b.gap-a.gap:null,laborGapDelta:b.laborGap-a.laborGap,changedFiles:developmentRevisionChanges(a,b.inputs).files,modelChanged:a.schema!==b.schema};
  }
+ // A dedicated decision-analysis packet. No new assumptions or unrestricted
+ // commands are accepted from the language model.
+ function developmentDecisionEvidence(report){
+  const d=report?.decisions,hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x),num=x=>{if(!Number.isFinite(x))throw Error("Некорректное число.");return String(Number(x.toPrecision(10)));};
+  if(d?.state!=="calculated"||!hash(report.fingerprint)||!hash(report.source?.sha256)||!Number.isInteger(d.endYear)||!Array.isArray(d.rows)||!d.rows.length||d.rows.length>14||!Array.isArray(d.preferred)||d.rows[0].id!=="requested")throw Error("Нет проверенного реестра решений.");
+  const domains=["macro","sector","regional","fiscal","capacity","programmes","enterprises"],state={within:"проходит условно",constraint:"ограничение",unknown:"не установлено"},href="scenario.html#dev-plan-decisions",cards=[];
+  if(new Set(d.rows.map(x=>x.id)).size!==d.rows.length||d.rows.some(x=>typeof x.id!=="string"||!/^[-a-z0-9]+$/.test(x.id)||!Number.isFinite(x.growth)||x.growth< -10||x.growth>20||x.financingEstablished!==false||x.integratedFeasibilityEstablished!==false||x.macroEndYear!==d.endYear||!Array.isArray(x.checks)||x.checks.length!==domains.length||x.checks.some((c,i)=>c.id!==domains[i]||!Object.hasOwn(state,c.state))))throw Error("Реестр решений не согласован.");
+  const candidates=d.rows.filter(x=>x.id.startsWith("product-")&&x.checks.slice(0,5).every(c=>c.state==="within")&&x.growth<=d.rate+1e-8),best=candidates.length?Math.max(...candidates.map(x=>x.growth)):null;
+  const preferred=best===null?[]:candidates.filter(x=>Math.abs(x.growth-best)<=1e-8).map(x=>x.id);
+  if(d.bestGrowth!==best||JSON.stringify(preferred)!==JSON.stringify(d.preferred)||d.selection!==(best===null?"not_established":"conditional_five_screen")||d.rows[0].growth!==d.rate)throw Error("Выбор не воспроизведён.");
+  const add=(title,description,limit)=>{if(cards.length>=5||description.length>800||limit.length>300)throw Error("Превышен размер карточки.");cards.push({id:"knowledge-"+(cards.length+1),title,description,limit,href});};
+  const domainTitles=["макро","отрасли","регионы","бюджет","продукты","госпрограммы","предприятия"];
+  const row=x=>x.id+" — "+num(x.growth)+"%/год; "+x.checks.map((c,i)=>domainTitles[i]+": "+state[c.state]).join(", ");
+  const limit="Это отдельные условные проверки; общий материально-финансовый план, источники финансирования и договоры предприятий не подтверждены.";
+  add("Исходная цель и статус решения","Конечный год "+d.endYear+"; "+row(d.rows[0])+". "+(best===null?"Выбор по пяти сопоставимым проверкам не установлен.":"Условный выбор: "+preferred.join(", ")+"; темп "+num(best)+"%/год.")+" SHA-256 архива "+report.fingerprint+".",limit);
+  const condensed=x=>x.id+" "+num(x.growth)+"%/год; "+x.checks.map((c,i)=>domainTitles[i]+": "+(c.state==="within"?"да":c.state==="constraint"?"разрыв":"?")).join(", ");
+  const groups=[["Прежние ресурсные ограничения",d.rows.filter(x=>["macro-limit","io-limit","regional-limit","preserve-target"].includes(x.id))],["Бюджетные альтернативы",d.rows.filter(x=>x.id.startsWith("budget-"))],["Альтернативы с продуктовыми мощностями",d.rows.filter(x=>x.id.startsWith("product-"))]];
+  for(const [title,rows] of groups)add(title,rows.length?rows.map(condensed).join(". ")+". Обозначения: да — условно проходит, ? — не установлено.":"Рассчитанные альтернативы этой группы отсутствуют.",limit);
+  const checks=d.rows[0].checks.filter(c=>c.state!=="within").map(c=>c.title);
+  if(checks.some(x=>typeof x!=="string"||x.length>100))throw Error("Некорректные названия проверок.");
+  add("Приоритеты проверки планового решения","Ограничения или неизвестные результаты исходной цели: "+(checks.join("; ")||"нет в перечисленных проверках")+". Госпрограммы и предприятия нельзя считать обеспеченными без отдельных данных. SHA-256 макробазы "+report.source.sha256+".","Предлагать только проверяемые следующие исследования и расчёты; не утверждать снятие ограничений, не менять цель и не выдумывать числа.");
+  return {kind:"development-decisions",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
+ }
  function developmentEvidence(report){
   const hash=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
   if(!report||report.kind!=="historical_calibrated_development_scenarios"||!hash(report.fingerprint)||!hash(report.source?.sha256)||!Number.isInteger(report.base?.year)||!Number.isInteger(report.years)||report.years<1||report.years>15||!Array.isArray(report.variants)||report.variants.length<3||report.variants.length>4)throw Error("Нет проверенного расчёта сценариев.");
@@ -787,7 +810,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence,developmentDecisionEvidence};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -922,7 +945,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  };
  watchStop.onclick=()=>{try{localStorage.removeItem(key);watch=null;renderWatch();watchStatus.textContent="Отслеживание остановлено.";}catch{watchStatus.textContent="Не удалось удалить локальную историю.";}};
  watchExport.onclick=()=>{if(!watch)return;const url=URL.createObjectURL(new Blob([JSON.stringify(watch,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="development-scenario-history.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
- const clear=()=>{serial++;report=null;currentManifest=null;result.replaceChildren();download.disabled=true;ai.disabled=true;watchSave.disabled=true;document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-scenarios"}}));};
+ const clear=()=>{serial++;report=null;currentManifest=null;result.replaceChildren();download.disabled=true;ai.disabled=true;watchSave.disabled=true;document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-scenarios"}}));document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-decisions"}}));};
  q.oninput=()=>{clear();status.textContent="Запрос изменён. Выполните расчёт.";};
  form.onsubmit=async e=>{
   e.preventDefault();clear();const token=serial;button.disabled=true;status.textContent="Проверка статистики и построение вариантов…";
@@ -1262,6 +1285,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     for(const label of ["Вариант","Темп, %/год",...decisions.rows[0].checks.map(x=>x.title)]){const th=node("th",label,h);th.scope="col";}
     const body=t.createTBody(),labels={within:"Условно проходит",constraint:"Ограничение",unknown:"Не установлено"};
     for(const x of decisions.rows){const r=body.insertRow();for(const val of [x.title+(decisions.preferred.includes(x.id)?" (выбрано по критерию)":""),fmt(x.growth),...x.checks.map(c=>labels[c.state])])r.insertCell().textContent=val;}
+    const aiAnchor=node("span","",decisionHost);aiAnchor.id="dev-plan-decision";const decisionAI=EconomicModelEvidence.attach(aiAnchor,()=>report?C.developmentDecisionEvidence(report):null,status);decisionAI.textContent="Проанализировать варианты с ИИ";
     const d=node("details","",decisionHost);node("summary","Предпосылки каждого варианта",d);
     for(const x of decisions.rows){node("h4",x.title,d);for(const q of x.conditions)node("p",q,d);}
    }catch{decisions={state:"unavailable",reason:"Проверка реестра не пройдена."};node("p",decisions.reason,decisionHost);}
