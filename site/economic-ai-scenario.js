@@ -2419,7 +2419,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     const d=node("details","",decisionHost);node("summary","Предпосылки каждого варианта",d);
     for(const x of decisions.rows){node("h4",x.title,d);for(const q of x.conditions)node("p",q,d);}
    }catch{decisions={state:"unavailable",reason:"Проверка реестра не пройдена."};node("p",decisions.reason,decisionHost);}
-   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,bankEvidence,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,demandLink,resourceCalendar,calibration,horizonValidation,horizonTournament,adaptiveForecast,forecastHealth,investmentSensitivity,robustness,enterpriseHistory,chainAllocation,annualAllocation,jointInvestment,enterpriseFinance,decisions};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
+   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,bankEvidence,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,demandLink,resourceCalendar,calibration,horizonValidation,horizonTournament,adaptiveForecast,forecastHealth,investmentSensitivity,robustness,enterpriseHistory,chainAllocation,annualAllocation,jointInvestment,enterpriseFinance,decisions};currentManifest=m;
    const bridgeHost=node("details","",result);bridgeHost.id="dev-plan-agent-bridge";node("summary","Исследовательские задачи для текущего сценария",bridgeHost);
    const bridgeStatus=node("p","Подготовка списка недостающих данных…",bridgeHost);
    try{
@@ -2444,6 +2444,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      const open=node("button","Перейти к расчёту",d);open.type="button";open.onclick=()=>{const el=document.getElementById(a.section);if(el){for(let p=el;p;p=p.parentElement)if(p.tagName==="DETAILS")p.open=true;el.scrollIntoView({block:"start"});}};
     }
    }catch{if(token!==serial)return;bridgeStatus.textContent="Не удалось согласовать исследовательские задачи с архивом.";}
+   download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
    const routerHost=node("section","");routerHost.id="dev-plan-tool-router";result.prepend(routerHost);node("h3","Подбор расчётных инструментов по вопросу",routerHost);
    node("p","Введите вопрос о прогнозе, финансировании, поставках или регионах. Будут подобраны подходящие модели и доступны проверенные результаты текущего сценария.",routerHost);
    const rq=node("input","",routerHost);rq.type="text";rq.maxLength=300;rq.placeholder="Например: оценить инвестиции и кредиты";rq.setAttribute("aria-label","Вопрос для подбора инструментов");
