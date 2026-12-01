@@ -68,9 +68,10 @@ with sync_playwright() as p:
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
     # Ordinary-language planner must execute against real manifest-backed inputs.
-    page.goto("http://localhost:8765/scenario.html#development-planner",wait_until="load")
-    page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с ростом ВВП 4%")
-    page.locator("#dev-plan-run").click()
+    from urllib.parse import urlencode
+    command="Сценарии развития России на 5 лет с ростом ВВП 4%"
+    page.goto("http://localhost:8765/scenario.html?"+urlencode({"dev-plan":command})+"#development-planner",wait_until="load")
+    assert page.locator("#dev-plan-question").input_value()==command
     ready(page,"dev-plan-download")
     assert page.locator("#dev-plan-result table").count()>=5
     assert "Отраслевой стресс-тест рассчитан" in page.locator("#dev-plan-status").inner_text()
@@ -203,6 +204,8 @@ with sync_playwright() as p:
     assert manifest["data_fingerprint"] in page.locator("#gea-model-preview").inner_text()
     assert "Сценарии развития России" in page.locator("#gea-model-preview").inner_text()
     assert "Территориальные и финансовые условия" in page.locator("#gea-model-preview").inner_text()
+    assert "Подготовлено к передаче: 5 из 5" in page.locator("#gea-model-preview").inner_text()
+    assert "Условные бюджетные варианты" in page.locator("#gea-model-preview").inner_text()
     assert page.locator("#gea-model-send").is_visible()
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
     assert page.locator("#dev-plan-download-ai").is_disabled()

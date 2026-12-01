@@ -3387,3 +3387,17 @@ console.log("16 agent coordination checks passed");}
  A.throws(()=>core.modelDraftReport(prepared,{state:"cancelled"}));
  console.log("Scientific AI draft completeness, audit and evidence export checks passed");
 }
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js"),S=require("./economic-ai-scenario.js");
+ for(const input of ["Сценарии развития России на 5 лет с ростом ВВП 4%","Построй план экономического развития России до 2035 года с ростом ВВП 3,5%","Развития России на 1 год"]){
+  const p=C.chatActionPlan(input);A.equal(p.kind,"development");const url=new URL(p.href,"https://example.org/");
+  A.equal(url.pathname,"/scenario.html");A.equal(url.hash,"#development-planner");A.deepEqual(S.developmentRequest(url.searchParams.get("dev-plan")),S.developmentRequest(input));
+ }
+ for(const input of ["Сценарии развития России на 30 лет","Сценарии развития России на 5 лет с приоритетом промышленности","План развития России на 5 лет с ростом ВВП 30%"])A.equal(C.chatActionPlan(input).kind,"clarify");
+ A.equal(C.chatActionPlan("Сценарии развития России на 5 лет",[],[],false,"general").kind,"general");
+ const cards=Array.from({length:5},(_,i)=>({id:"knowledge-"+(i+1),title:"Сценарий "+i,description:"Развитие экономики, условный расчёт. ".repeat(9),limit:"Ограничение модели, не прогноз.",href:"scenario.html#development-planner"}));
+ const plan=C.serverKnowledgePlan("Интерпретируй только переданные результаты расчётной модели.",cards,[],false,true);
+ A.equal(plan.sources.length,5);A.ok(C.utf8Size(JSON.stringify(plan.messages))<=11000);
+ console.log("Development chat route, strict context capacity and parser parity checks passed");
+}

@@ -430,7 +430,8 @@ const EconomicAIScenario=(function scenarioCore(){
   if(rf?.state==="calculated"){
    const g=rf.groups||[],alt=rf.fixedResources?.alternative;
    const description=(alt?"Найденный темп при прежних производственных и региональных лимитах "+fmt(alt.growth)+"%/год. ":"Подтверждённый темп при прежних лимитах не установлен. ")+(g.length?"Региональный охват: "+g.map(x=>x.title+" "+fmt(x.coverage)+"%").join("; ")+". ":"Региональные данные отсутствуют. ")+(f?.state==="conditional"?"База бюджета "+f.baseYear+" г.; требуемый рост номинальных доходов "+fmt(f.revenueGrowth)+"%/год; лимит дефицита "+fmt(f.deficitLimit)+" млрд руб.":"Бюджетные требования не установлены.");
-   add("Территориальные и финансовые условия",description,"Охват может быть неполным. Рост доходов — условное требование, не прогноз. Финансирование не подтверждено; совместная материально-финансовая выполнимость не установлена.");
+   const envelope=Array.isArray(rf.budgetScenarios)?rf.budgetScenarios.map(x=>fmt(x.revenueGrowth)+"% доходов: "+(x.alternative?fmt(x.alternative.growth)+"% роста":"нет рассчитанного варианта")).join("; "):"";
+   add("Территориальные и финансовые условия",description+(envelope?" Условные бюджетные варианты: "+envelope+".":""),"Охват может быть неполным. Рост доходов — условное требование, не прогноз. Финансирование не подтверждено; совместная материально-финансовая выполнимость не установлена.");
   }else add("Территориальные и финансовые условия","Согласованный расчёт региональных и бюджетных ограничений недоступен.","Отсутствие результата не означает отсутствие ограничений.");
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+". Мощности: "+(report.capacity?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+"; предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты, не полный отчёт. Отдельно проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
@@ -702,4 +703,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
   finally{button.disabled=false;}
  };
  download.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="russia-development-scenarios.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+ const route=new URL(location.href).searchParams.getAll("dev-plan");
+ if(route.length===1){try{EconomicAIScenario.developmentRequest(route[0]);q.value=route[0];setTimeout(()=>{if(q.value===route[0]&&!button.disabled)form.requestSubmit();},0);}catch{status.textContent="Запрос из чата не поддерживается. Уточните горизонт.";} }
+
 });
