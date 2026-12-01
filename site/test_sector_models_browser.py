@@ -235,6 +235,12 @@ with sync_playwright() as p:
             assert x["summary"]["terminalRealized"]>=max(y["summary"]["terminalRealized"] for y in mix["variants"])-1e-8*max(1,x["summary"]["terminalRealized"])
     calibration=scenario["calibration"]
     assert page.locator("#dev-plan-calibration").count()==1
+    assert page.locator("#dev-plan-horizon-tournament").count()==1
+    tournament=scenario["horizonTournament"]
+    assert tournament["adopted"] is False
+    if tournament["state"]=="calculated":
+        assert max(tournament["training"])+5<min(tournament["holdout"])
+        assert len(tournament["metrics"])==3
     assert calibration["state"] in ("calculated","unavailable")
     if calibration["state"]=="calculated":
         assert calibration["adopted"] is False

@@ -587,3 +587,20 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  if(missing.state==="calculated")assert.ok(missing.origins.every(o=>2018<o.origin-10||2018>o.origin+5));
  console.log("Multi-horizon evaluation: same origins, no future leakage, baseline comparison and unchanged user target");
 }
+
+{
+ const history=Array.from({length:31},(_,i)=>({year:1995+i,gdp:1000*1.03**i,employment:100*1.005**i}));
+ const plan=core.developmentPlan(history,{endYear:null,years:5,target:6},2025,model.calculate);
+ const validation=core.developmentHorizonValidation(history,plan,model.calculate);
+ const r=core.developmentHorizonTournament(history,plan,validation,model.calculate);
+ assert.equal(r.state,"calculated");assert.equal(r.selectedWindow,10);assert.equal(r.accepted,false);assert.equal(r.adopted,false);
+ assert.ok(Math.max(...r.training)+5<Math.min(...r.holdout));
+ assert.equal(r.experimental,null);assert.equal(plan.variants.find(x=>x.id==="target").params.growth,6);
+ assert.deepEqual(core.developmentHorizonTournament([...history,{year:2026,gdp:1e15,employment:100}],plan,validation,model.calculate),r);
+ assert.equal(core.developmentHorizonTournament(history,plan,{...validation,origins:validation.origins.slice(-7)},model.calculate).state,"unavailable");
+ const changed=history.map(x=>x.year>=2022?{...x,gdp:x.gdp*1.2}:x);
+ const v2=core.developmentHorizonValidation(changed,plan,model.calculate);
+ const r2=core.developmentHorizonTournament(changed,plan,v2,model.calculate);
+ assert.equal(r2.state,"calculated");assert.deepEqual(r2.metrics.map(x=>x.trainMAPE),r.metrics.map(x=>x.trainMAPE));assert.equal(r2.selectedWindow,r.selectedWindow);
+ console.log("Multi-horizon tournament: embargo, tie retention and holdout isolation");
+}

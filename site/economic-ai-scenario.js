@@ -595,6 +595,48 @@ const EconomicAIScenario=(function scenarioCore(){
   if(metrics.some(r=>![r.centralMAPE,r.flatMAPE,r.bias].every(Number.isFinite)))return unavailable("Некорректные метрики.");
   return {state:"calculated",method:"rolling_current_vintage_common_origins",origins,excluded,metrics,adopted:false,note:"Ретроспективная проверка условных траекторий ВВП на общей выборке исходных лет. При каждом расчёте используются только годы до исходного включительно; сравнение — с неизменным ВВП. MAPE — средняя абсолютная процентная ошибка конечного ВВП. Попадание в диапазон не является вероятностью. Перекрывающиеся горизонты зависимы; текущая редакция статистики не воспроизводит сведения, доступные в прошлом. Параметры и целевой сценарий не изменяются."};
  }
+ // Select a single growth estimator on early outcomes, then test it on
+ // later origins. Embargo training outcomes that overlap the holdout.
+ function developmentHorizonTournament(bases,plan,validation,calculate){
+  const unavailable=reason=>({state:"unavailable",reason,adopted:false});
+  if(validation?.state!=="calculated"||!Array.isArray(bases)||!Number.isInteger(plan?.base?.year)||!Array.isArray(validation.origins)||typeof calculate!=="function")return unavailable("Нет проверенной исторической выборки.");
+  const end=plan.base.year,by=new Map(bases.filter(x=>Number.isInteger(x.year)&&x.year<=end).map(x=>[x.year,x])),windows=[3,5,10],horizons=[1,3,5];
+  const origins=validation.origins.map(x=>x.origin);
+  if(origins.length<12||new Set(origins).size!==origins.length||origins.some((x,i)=>!Number.isInteger(x)||x+5>end||i&&x<=origins[i-1]))return unavailable("Недостаточно общих исходных лет для раздельной проверки.");
+  const holdout=origins.slice(-3),cutoff=holdout[0],training=origins.filter(y=>y+5<cutoff);
+  if(training.length<4)return unavailable("Недостаточно ранних проверок без пересечения с контрольным периодом.");
+  const used=[...training,...holdout],rows=[];
+  for(const origin of used){
+   const history=Array.from({length:11},(_,i)=>by.get(origin-10+i));
+   if(history.some(x=>!x||!Number.isFinite(x.gdp)||x.gdp<=0||!Number.isFinite(x.employment)||x.employment<=0))return unavailable("Неполная история.");
+   const growth=history.slice(1).map((x,i)=>100*(x.gdp/history[i].gdp-1)),base=history.at(-1);
+   const rates=Object.fromEntries(windows.map(w=>[w,Math.round(quantile(growth.slice(-w),.5)*10)/10]));
+   if(Object.values(rates).some(x=>!Number.isFinite(x)||x< -10||x>20))return unavailable("Темп вне границ модели.");
+   for(const years of horizons){
+    const actual=by.get(origin+years)?.gdp;
+    if(!Number.isFinite(actual)||actual<=0)return unavailable("Нет контрольного наблюдения.");
+    const errors=Object.fromEntries(windows.map(w=>[w,Math.abs(100*(base.gdp*(1+rates[w]/100)**years/actual-1))]));
+    if(Object.values(errors).some(x=>!Number.isFinite(x)))return unavailable("Некорректная ошибка.");
+    rows.push({origin,years,errors,flatError:Math.abs(100*(base.gdp/actual-1))});
+   }
+  }
+  const mean=a=>a.reduce((s,x)=>s+x/a.length,0),metrics=windows.map(window=>{
+   const train=rows.filter(x=>training.includes(x.origin)),test=rows.filter(x=>holdout.includes(x.origin));
+   return {window,trainMAPE:mean(train.map(x=>x.errors[window])),holdoutMAPE:mean(test.map(x=>x.errors[window])),horizons:horizons.map(years=>({years,trainMAPE:mean(train.filter(x=>x.years===years).map(x=>x.errors[window])),holdoutMAPE:mean(test.filter(x=>x.years===years).map(x=>x.errors[window]))}))};
+  });
+  const baseline=metrics.find(x=>x.window===10),selected=[...metrics].sort((a,b)=>a.trainMAPE-b.trainMAPE||b.window-a.window)[0],flatMAPE=mean(rows.filter(x=>holdout.includes(x.origin)).map(x=>x.flatError));
+  const accepted=selected.window!==10&&selected.trainMAPE<baseline.trainMAPE-1e-8&&selected.holdoutMAPE<baseline.holdoutMAPE-1e-8&&selected.holdoutMAPE<=baseline.holdoutMAPE*.9&&selected.holdoutMAPE<flatMAPE-1e-8&&selected.horizons.every((x,i)=>x.holdoutMAPE<=baseline.horizons[i].holdoutMAPE+1e-8);
+  const central=plan.variants?.find(x=>x.id==="central");
+  if(!central)return unavailable("Нет базовой траектории.");
+  const latest=Array.from({length:11},(_,i)=>by.get(end-10+i));
+  if(latest.some(x=>!x||!Number.isFinite(x.gdp)||x.gdp<=0))return unavailable("Нет последних десяти изменений.");
+  const recent=latest.slice(1).map((x,i)=>100*(x.gdp/latest[i].gdp-1)),growth=Math.round(quantile(recent.slice(-selected.window),.5)*10)/10;
+  let experimental=null;
+  if(accepted&&Number.isFinite(growth)&&growth>=-10&&growth<=20){
+   try{const params={...central.params,growth},result=summary(calculate(plan.base,params));if(result.year===end+plan.years)experimental={params,summary:result};}catch{}
+  }
+  return {state:"calculated",method:"current_vintage_embargoed_multi_horizon",training,holdout,embargoed:origins.filter(y=>!used.includes(y)),metrics,selectedWindow:selected.window,flatHoldoutMAPE:flatMAPE,accepted:!!experimental,experimental,adopted:false,note:"Выбор окна по ранней выборке, контроль по трём поздним исходным годам. Ранние конечные годы строго предшествуют контрольному периоду. Допуск экспериментального варианта: улучшение средней ошибки минимум на 10%, лучше неизменного ВВП и без ухудшения ни одного горизонта. Ошибки перекрывающихся горизонтов зависимы; использована текущая редакция данных. Это не доказательство будущего качества и не изменение заданной цели."};
+ }
  // Investment financing stress test: distinguish nominal observed shares
  // from a hypothetical budget denominated in constant-price GDP.
  function developmentInvestmentSensitivity(bases,plan,calculate){
@@ -968,7 +1010,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -1410,6 +1452,19 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      const body=t.createTBody();for(const x of horizonValidation.metrics){const r=body.insertRow();for(const value of [x.years,x.count,fmt(x.centralMAPE),fmt(x.flatMAPE),fmt(x.bias),x.insideCount+" из "+x.count])r.insertCell().textContent=value;}
     }else node("p",horizonValidation.reason,horizonHost);
    }catch{horizonValidation={state:"unavailable",reason:"Историческая проверка не пройдена."};node("p",horizonValidation.reason,horizonHost);}
+   let horizonTournament={state:"unavailable",adopted:false,reason:"Нет сопоставимой проверки."};
+   const tournamentHost=node("details","",horizonHost);tournamentHost.id="dev-plan-horizon-tournament";node("summary","Сравнение способов калибровки ВВП",tournamentHost);
+   try{
+    horizonTournament=C.developmentHorizonTournament(bases,plan,horizonValidation,ReproductionPlan.calculate);
+    if(horizonTournament.state==="calculated"){
+     const a=horizonTournament;node("p",a.note,tournamentHost);
+     node("p","Ранние исходные годы: "+a.training.join(", ")+"; контрольные: "+a.holdout.join(", ")+"; исключены из-за пересечения: "+a.embargoed.join(", ")+".",tournamentHost);
+     const w=node("div","",tournamentHost);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();
+     for(const label of ["Окно, лет","Ранняя MAPE, %","Контрольная MAPE, %","1 год","3 года","5 лет"]){const th=node("th",label,h);th.scope="col";}
+     const body=t.createTBody();for(const m of a.metrics){const r=body.insertRow();for(const value of [m.window,fmt(m.trainMAPE),fmt(m.holdoutMAPE),...m.horizons.map(x=>fmt(x.holdoutMAPE))])r.insertCell().textContent=value;}
+     node("p","Выбранное окно: "+a.selectedWindow+" лет. Контрольная MAPE неизменного ВВП: "+fmt(a.flatHoldoutMAPE)+"%. "+(a.experimental?"Экспериментальный темп: "+fmt(a.experimental.params.growth)+"% в год.":"Нет основания для экспериментальной замены.")+" Исходная цель сохранена.",tournamentHost);
+    }else node("p",horizonTournament.reason,tournamentHost);
+   }catch{horizonTournament={state:"unavailable",adopted:false,reason:"Проверка методов не пройдена."};node("p",horizonTournament.reason,tournamentHost);}
    let investmentSensitivity={state:"unavailable",reason:"Нет сопоставимого расчёта."};
    const sensitivityHost=node("details","",result);sensitivityHost.id="dev-plan-investment-sensitivity";node("summary","Инвестиционные пороги и чувствительность",sensitivityHost);
    try{
@@ -1482,7 +1537,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     const d=node("details","",decisionHost);node("summary","Предпосылки каждого варианта",d);
     for(const x of decisions.rows){node("h4",x.title,d);for(const q of x.conditions)node("p",q,d);}
    }catch{decisions={state:"unavailable",reason:"Проверка реестра не пройдена."};node("p",decisions.reason,decisionHost);}
-   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,calibration,horizonValidation,investmentSensitivity,robustness,enterpriseHistory,chainAllocation,decisions};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
+   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,calibration,horizonValidation,horizonTournament,investmentSensitivity,robustness,enterpriseHistory,chainAllocation,decisions};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
    if(watch&&!isPinned&&watch.endYear===plan.base.year+plan.years&&watch.target===request.target){try{const next=C.developmentRevisionAppend(watch,C.developmentRevisionSnapshot(report,m));if(next!==watch&&persist(next))watchStatus.textContent="Сценарий пересчитан; новая версия сохранена.";else if(next===watch)watchStatus.textContent="Расчёт повторён; существенных изменений нет.";}catch{watchStatus.textContent="Расчёт выполнен, но новая версия истории не сохранена.";}}
    status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
