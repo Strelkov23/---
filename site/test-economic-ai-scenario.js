@@ -906,3 +906,24 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(core.developmentAdaptiveForecast([...bases,bases[0]],plan).state,"unavailable");
  console.log("Adaptive forecasts: matured outcomes, future perturbation isolation, baseline metrics and normalized weights");
 }
+
+{
+ const plan={base:{year:2025}},stable=Array.from({length:36},(_,i)=>({year:1990+i,gdp:100*1.04**i})),shift=stable.map((r,i)=>i<=32?r:{...r,gdp:stable[32].gdp*.92**(i-32)});
+ const run=b=>core.developmentForecastHealth(b,plan,core.developmentAdaptiveForecast(b,plan));
+ const a=run(stable),b=run(shift);
+ assert.equal(a.state,"calculated");assert.equal(a.regime.signal,"no_signal");assert.equal(a.adopted,false);
+ assert.equal(b.regime.signal,"downshift");assert.ok(Math.abs(b.regime.delta+12)<1e-8);assert.equal(b.reviewRequired,true);
+ const one=b.metrics.find(x=>x.years===1);assert.equal(one.state,"calculated");assert.equal(one.current.degraded,true);
+ for(const h of b.metrics.filter(x=>x.state==="calculated"))for(const m of h.monitoring){
+  assert.ok(m.earlierOutcomes.every(y=>y<m.recentOutcomes[0]));
+  assert.ok(m.recentOutcomes.every(y=>y<=m.asOf));
+ }
+ const changed=shift.map(r=>r.year===2025?{...r,gdp:r.gdp*1.2}:r),c=run(changed);
+ assert.deepEqual(b.regimes.filter(r=>r.origin<2025),c.regimes.filter(r=>r.origin<2025));
+ for(const h of b.metrics.filter(x=>x.state==="calculated"))assert.deepEqual(h.monitoring.filter(r=>r.asOf<2025),c.metrics.find(x=>x.years===h.years).monitoring.filter(r=>r.asOf<2025));
+ assert.deepEqual(run([...shift,{year:2026,gdp:1}]),b);
+ const broken=core.developmentAdaptiveForecast(stable,plan);broken.results[0].evaluated[0].adaptiveError+=1;
+ assert.throws(()=>core.developmentForecastHealth(stable,plan,broken));
+ assert.equal(run(stable.slice(-6)).state,"unavailable");
+ console.log("Forecast health: regime shift, degradation, matured outcomes and future isolation");
+}
