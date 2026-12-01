@@ -683,3 +683,28 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentJointInvestment(matrix,mix,()=>({x:[100]})));
  console.log("Joint investment: analytic optimum, commissioning lag, depreciation, labor and zero budget");
 }
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[100000,100000],effects:[[100000,0],[0,100000]]};
+ const p={years:1,spare:100,investment:0,capitalRatio:1,depreciation:0,importLimit:10,allocation:"maximin",growth:[10,10]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:p,rows:D.calculate(matrix,p)}]};
+ const run=(mode,weights,minima)=>core.developmentJointInvestment(matrix,mix,R.solve,{mode,weights,minima});
+ const fair=run("minimum",[1,1],[100,100]);
+ assert.ok(Math.abs(fair.minimumAttainment-0.5)<1e-6);
+ assert.ok(fair.sectors.every(x=>Math.abs(x.realized-5)<1e-6&&Math.abs(x.minimumShortfall-5)<1e-6));
+ assert.equal(fair.minimaMet,false);
+ const asym=run("minimum",[1,1],[100,50]);
+ assert.ok(Math.abs(asym.minimumAttainment-2/3)<1e-6);
+ const covered=run("minimum",[1,1],[50,50]);assert.equal(covered.minimaMet,true);
+ const priority=run("priority",[3,1],[100,100]);
+ assert.ok(Math.abs(priority.sectors[0].realized-10)<1e-6&&priority.sectors[1].realized<1e-6);
+ assert.equal(priority.minimaMet,false);
+ const balanced=run("balanced",[3,1],[100,100]);
+ assert.ok(balanced.objectiveValue>=0.5*(priority.weightedDemand/40+priority.minimumAttainment)-1e-6);
+ assert.ok(balanced.objectiveValue>=0.5*(fair.weightedDemand/40+fair.minimumAttainment)-1e-6);
+ assert.ok(balanced.periods.every(x=>x.imports<=10+1e-6));
+ assert.throws(()=>run("minimum",[1,1],[0,0]));
+ assert.throws(()=>run("priority",[0,0],[100,100]));
+ assert.throws(()=>run("balanced",[11,1],[100,100]));
+ console.log("Investment priorities: analytical maximin, weighted demand, mixed objective and impossible thresholds");
+}
