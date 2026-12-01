@@ -4467,6 +4467,20 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     blocks.push("Предприятия: "+ent.rows.length+" документально сверенных физических наблюдений; "+ent.excluded.length+" записей исключено. Не установлены мощность и связи поставщиков.");
     sources.push({id:"development-enterprises",title:"Корпоративные наблюдения",description:"SHA-256 "+ent.source.sha256+".",limit:ent.note,href:p.href});
    }else blocks.push("Предприятия: нет проверенных корпоративных наблюдений.");
+   try{
+    const diagnostic=EconomicAIScenario.developmentChatDiagnostics(plan,{sector:io,capacity:cap,regional:coverage.regional,fiscal:fy,enterprises:ent},ReproductionPlan.calculate);
+    const states={within:"в условных пределах",constraint:"выявлен разрыв",unknown:"не установлено"};
+    blocks.push("Сводка ограничений — "+diagnostic.title+": "+diagnostic.checks.map(x=>x.label+" — "+states[x.state]).join("; ")+".");
+    const a=diagnostic.alternatives;
+    if(a){
+     const fixed=a.fixedResources,goal=a.fixedTarget;
+     blocks.push("При прежних макроресурсах: "+(fixed.state==="calculated"?"наибольший найденный темп на сетке 0,1 п.п. — "+fmt(fixed.alternative.params.growth)+"% в год.":"подходящий темп не установлен."));
+     if(goal.state==="calculated")blocks.push("Для сохранения цели: условная норма инвестиций "+fmt(goal.alternative.params.budget)+"% предыдущего ВВП, рост производительности "+fmt(goal.alternative.params.productivity)+"% в год.");
+     else blocks.push("Для сохранения цели макроэкономическая альтернатива не установлена в границах модели.");
+     blocks.push("Эти альтернативы не снимают отраслевые, территориальные и бюджетные ограничения.");
+    }
+    if(diagnostic.actions.length)blocks.push("Следующие проверки: "+diagnostic.actions.join(" "));
+   }catch{blocks.push("Сводная диагностика: не удалось проверить результат.");}
    blocks.push("Не прогноз. Модели имеют разные базы и единицы; результаты не суммируются. Проверка цепочек поставок, финансирования и общей выполнимости требует дополнительных данных и полного расчёта.");
    finishChat(turn,{state:"complete",answer:blocks.join("\n"),note:plan.note,sources});
    status.textContent="Сценарии рассчитаны.";clearChatComposer();

@@ -276,6 +276,15 @@ const EconomicAIScenario=(function scenarioCore(){
   });
   return {variants,note:"Сводка ограничений по независимым условным моделям. Не складывает денежные величины разных лет, валют и контуров. Даже отсутствие выявленного разрыва не доказывает выполнимость общего плана. Статус «не установлено» означает недостающую проверку или неполный охват. Для единого плана нужны согласованные балансы и подтверждённые межмодельные связи."};
  }
+ // Condense the reference variant's existing diagnostics without inventing a joint score.
+ function developmentChatDiagnostics(plan,checks,calculate){
+  const review=developmentReview(plan,checks),reference=plan.variants.find(v=>v.id==="target")||plan.variants.find(v=>v.id==="central");
+  const selected=review.variants.find(v=>v.id===reference?.id);
+  if(!selected)throw Error("Нет опорного сценария.");
+  let alternatives=null;
+  try{alternatives=developmentAlternatives(plan,calculate);}catch{}
+  return {reference:selected.id,title:selected.title,checks:selected.checks.map(({domain,label,state})=>({domain,label,state})),actions:selected.actions,counts:selected.counts,jointFeasibility:selected.jointFeasibility,alternatives,note:review.note};
+ }
  // Correct only the macro model; never certify feasibility across other models.
  function developmentAlternatives(plan,calculate){
   if(!Number.isInteger(plan?.years)||plan.years<1||plan.years>15||!Array.isArray(plan.variants)||!Number.isFinite(plan.base?.gdp)||plan.base.gdp<=0||!Number.isFinite(plan.base?.employment)||plan.base.employment<=0)throw Error("Нет макроэкономической базы.");
@@ -886,7 +895,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
