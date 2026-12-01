@@ -859,3 +859,29 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentSupplyNetwork({...matrix,flows:[[1,-1],[0,1]]},mix,R.solve,p));
  console.log("Supply network: directional shares, single outages and hypothetical replacement ranking");
 }
+
+{
+ const R=require("./resource-plan.js"),regional={state:"calculated",datasets:[{source:{name:"regional-manufacturing.json",sha256:"a".repeat(64)},groups:[{id:"total",title:"Industry",state:"calculated",year:2023,national:5000,total:3000,variants:[{id:"target",state:"calculated",regions:[{key:"a",region:"A",base:2000},{key:"b",region:"B",base:1000}]}]}]}]};
+ const p={group:"total",disrupted:"a",growth:10,cap:20,cut:75,route:30};
+ const run=x=>core.developmentRegionalLogistics(regional,R.solve,{...p,...x});
+ const r=run({});assert.equal(r.state,"calculated");assert.equal(r.totalTarget,300);assert.equal(r.sampleCoverage,.6);
+ assert.equal(r.base.delivered,300);assert.equal(r.local.delivered,200);assert.ok(Math.abs(r.network.delivered-260)<1e-6);assert.ok(Math.abs(r.recovered-60)<1e-6);
+ assert.equal(r.network.flows.length,1);assert.equal(r.network.flows[0].from,"b");assert.equal(r.network.flows[0].to,"a");
+ assert.equal(run({route:0}).recovered,0);assert.ok(Math.abs(run({route:100}).network.delivered-300)<1e-6);
+ assert.equal(run({growth:0}).network.delivered,0);assert.equal(r.transportNetworkEstablished,false);
+ assert.throws(()=>run({disrupted:"x"}));assert.throws(()=>run({cut:101}));
+ console.log("Regional logistics: local priority, directional route limits, verified recovery and no extrapolation");
+}
+
+{
+ const T=require("./territorial-plan.js"),regional={state:"calculated",datasets:[{source:{name:"regional-manufacturing.json",sha256:"a".repeat(64)},groups:[{id:"total",title:"Industry",state:"calculated",year:2023,national:5000,total:3000,variants:[{id:"target",state:"calculated",regions:[{key:"a",region:"A",base:2000},{key:"b",region:"B",base:800},{key:"c",region:"C",base:200}]}]}]}]};
+ const p={group:"total",growth:6,cap:20,cut:50},run=x=>core.developmentRegionalResilience(regional,{...p,...x},T.allocate);
+ const r=run({});assert.equal(r.state,"calculated");assert.equal(r.achieved,300);assert.equal(r.coverage,.6);
+ assert.ok(Math.abs(r.resilient.peak-130)<1e-6);assert.ok(Math.abs(r.resilient.worstRemaining-235)<1e-6);
+ assert.equal(r.concentrated.peak,300);assert.ok(Math.abs(r.balanced.peak-200)<1e-6);
+ assert.ok(Math.abs(r.resilient.rows[2].increment-40)<1e-6);assert.ok(Math.abs(r.peakLowerBound-130)<1e-6);
+ const short=run({growth:100});assert.equal(short.achieved,600);assert.equal(short.shortfall,4400);
+ const zero=run({cap:0});assert.equal(zero.achieved,0);assert.equal(zero.resilient.concentration,null);
+ assert.equal(r.capacityVerified,false);assert.throws(()=>run({cut:101}));
+ console.log("Regional resilience: certified peak allocation, concentration, worst-case loss and capacity limits");
+}
