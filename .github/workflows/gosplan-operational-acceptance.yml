@@ -1,0 +1,91 @@
+name: Gosplan operational acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/gosplan-operational-acceptance.yml']
+  workflow_run:
+    workflows: ['Economic monitor']
+    branches: [main]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  observe:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Observe production without sending AI requests
+        env:
+          EXPECTED_HEAD: ${{ github.event.workflow_run.head_sha || github.sha }}
+          OBSERVATION_EVENT: ${{ github.event_name }}
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,re
+          from urllib.request import Request,urlopen
+          from html.parser import HTMLParser
+          BASE="https://strelkov23.github.io/---/"
+          CLOUD="https://economic-review-ai.talekseevic46.workers.dev/v1/status"
+          def get(url,limit):
+              with urlopen(Request(url,headers={"Cache-Control":"no-cache","Origin":"https://strelkov23.github.io"}),timeout=20) as response:
+                  if response.geturl()!=url:
+                      raise ValueError("unexpected redirect")
+                  raw=response.read(limit+1)
+              if not raw or len(raw)>limit:raise ValueError("invalid response size")
+              return raw
+          class Shell(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.ids=set()
+              def handle_starttag(self,tag,attrs):
+                  attrs=dict(attrs)
+                  if attrs.get("id"):self.ids.add(attrs["id"])
+          result={}
+          try:
+              revision=get(BASE+"source-version.txt",256).decode().strip()
+              if not re.fullmatch("[a-f0-9]{40}",revision):raise ValueError("invalid revision")
+              result["published_revision"]=revision
+              result["trigger_revision"]=os.environ["EXPECTED_HEAD"]
+              result["matches_trigger_revision"]=revision==os.environ["EXPECTED_HEAD"]
+              manifest=json.loads(get(BASE+"data-manifest.json",8*1024*1024))
+              receipt=json.loads(get(BASE+"development-public-scenarios.json",200000))
+              fingerprint=manifest["data_fingerprint"]
+              if not re.fullmatch("[a-f0-9]{64}",fingerprint) or receipt["fingerprint"]!=fingerprint or receipt["built"]!=manifest["built"]:raise ValueError("mixed archive")
+              cases=receipt["cases"]
+              if {x["id"] for x in cases}!={"baseline-2030","target-2035"} or len(cases)!=2:raise ValueError("scenario registry")
+              q=receipt["researchQueue"];e=receipt["researchExecution"]
+              if q["fingerprint"]!=fingerprint or e["fingerprint"]!=fingerprint:raise ValueError("mixed research archive")
+              ids=[x["id"] for x in q["tasks"]]
+              if len(set(ids))!=len(ids) or ids!=[x["id"] for x in e["rows"]] or any(x["taskResolved"] is not False for x in e["rows"]):raise ValueError("research registry")
+              result["archive"]="consistent"
+              result["calculated_scenarios"]=sum(x["state"]=="calculated" and isinstance(x.get("current"),dict) and x["current"]["fingerprint"]==fingerprint for x in cases)
+              result["research_tasks"]=len(ids)
+              result["research_evidence_found"]=sum(x["state"]=="evidence_found" for x in e["rows"])
+              parser=Shell();parser.feed(get(BASE+"scenario.html",4*1024*1024).decode())
+              result["scenario_workspace_present"]={"development-planner","dev-plan-question","dev-plan-run","dev-plan-download","scenario-workspace-nav","dev-plan-examples"}<=parser.ids
+          except Exception as exc:
+              result["site_observation_error"]=type(exc).__name__
+          try:
+              cloud=json.loads(get(CLOUD,16384))
+              if cloud.get("status")!="alive" or type(cloud.get("inference")) is not bool:raise ValueError("invalid gateway status")
+              result["cloud_gateway"]="alive"
+              result["cloud_inference_enabled"]=cloud["inference"]
+          except Exception as exc:
+              result["cloud_gateway"]="unverified"
+              result["cloud_observation_error"]=type(exc).__name__
+          result["inference_tested"]=False
+          result["joint_plan_feasibility_established"]=False
+          result["limit"]="Read-only live observation; no cloud inference, no deployment, no model adoption. Trigger revision is informational because the publish workflow checks out main."
+          with open("gosplan-operational-report.json","w") as f:json.dump(result,f,ensure_ascii=False,indent=2)
+          print(json.dumps(result,ensure_ascii=False,indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+              f.write("## Production observation (not a release certification)\n\n")
+              f.write("\n".join("- "+k+": "+str(v) for k,v in result.items())+"\n")
+          PY
+      - name: Save observed state
+        uses: actions/upload-artifact@v4
+        with:
+          name: gosplan-operational-report
+          path: gosplan-operational-report.json
+          retention-days: 14
