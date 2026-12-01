@@ -946,3 +946,21 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  delete report.financeConstrainedPlan;assert.equal(route("Кредит").tools[0].state,"requires_input");
  console.log("Scenario tool routing: multiple themes, explicit inputs, current evidence and unavailable results");
 }
+
+{
+ const hash="a".repeat(64),report={kind:"historical_calibrated_development_scenarios",fingerprint:hash,source:{sha256:hash},jointInvestment:{state:"calculated",total:120,investment:25},sectorMix:{state:"calculated"},regional:{state:"calculated"}},calls=[];
+ const handlers={
+  finance:{read:()=>[{label:"credit",value:"10"}],run:()=>{calls.push("finance");report.financeConstrainedPlan={state:"calculated",total:100,investment:20,financial:{within:true}};}},
+  supply:{read:()=>[{label:"share",value:"50"}],run:()=>{calls.push("supply");throw Error("failed");}},
+  regional:{read:()=>{throw Error("missing");},run:()=>calls.push("regional")}
+ };
+ const q="Инвестиции кредит поставки регионы",run=approved=>core.developmentTaskBatch(q,report,approved,handlers);
+ const initial=run([]);assert.equal(initial.state,"partial");assert.equal(initial.reused,1);assert.deepEqual(calls,[]);
+ assert.equal(initial.steps.find(x=>x.id==="finance").state,"requires_input");
+ const b=run(["finance","supply","regional"]);assert.deepEqual(calls,["finance","supply"]);assert.equal(b.completed,1);assert.equal(b.reused,1);
+ assert.deepEqual(b.steps.map(x=>x.state),["reused","completed","failed","requires_input"]);
+ assert.deepEqual(b.steps[1].assumptions,[{label:"credit",value:"10"}]);assert.equal(b.jointFeasibility,"not_established");
+ assert.equal(run([]).reused,2);assert.throws(()=>run(["investment"]));assert.throws(()=>run(["finance","finance"]));
+ assert.equal(core.developmentTaskBatch("Привет",report,[],handlers).state,"unmatched");
+ console.log("Task batch: explicit approvals, independent failures, reuse and assumption snapshots");
+}
