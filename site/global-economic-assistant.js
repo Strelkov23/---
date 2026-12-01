@@ -4336,12 +4336,15 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    if(busy||!evidence)return;const prepared=evidence;
    let endpoint;try{endpoint=C.serverChatEndpoint(serverChatAddress.value);}catch{evidenceOutput.textContent="Настройте адрес облачного ИИ.";return;}
    const ac=new AbortController();activeEvidenceAbort=ac;publicChatAbort=ac;lock(true);evidenceOutput.textContent="Анализ…";
+   let expired=false;
+   const timer=setTimeout(()=>{expired=true;ac.abort();},95000);
+   const failure=message=>{evidenceOutput.replaceChildren();add(evidenceOutput,"p",message);add(evidenceOutput,"p","Материалы сохранены. Можно получить сводку расчёта без облака или повторить анализ позже.");};
    try{
     const r=await C.requestServerChat(endpoint,prepared.question,{signal:ac.signal,knowledge:prepared.cards,requireKnowledge:true,maxTokens:620,approve:p=>confirm("Передать "+p.sources.length+" из "+prepared.total+" карточек на "+p.endpoint+"? История чата и полный отчёт не передаются. Сервер может хранить запрос.\n"+p.sources.map(x=>x.title).join("\n"))});
     if(evidence!==prepared)return;
     evidenceOutput.replaceChildren();
-    if(ac.signal.aborted){add(evidenceOutput,"p","Анализ отменён.");return;}
-    if(!["complete","notice"].includes(r.state)){add(evidenceOutput,"p",r.state==="cancelled"?"Анализ отменён.":"Анализ недоступен.");return;}
+    if(ac.signal.aborted){failure(expired?"Облачный ИИ не ответил вовремя.":"Анализ отменён.");return;}
+    if(!["complete","notice"].includes(r.state)){failure(r.state==="cancelled"?"Анализ отменён.":r.code==="no_evidence"?"Нет подходящих карточек. Подготовьте расчёт заново.":C.serverChatFailureMessage(r.code));return;}
     add(evidenceOutput,"strong","Черновик ИИ — требует независимой проверки");const result=add(evidenceOutput,"p",r.answer);result.style.whiteSpace="pre-wrap";
     const audit=C.modelDraftReview(r);
     const review=add(evidenceOutput,"details","");review.open=!audit.passed;review.id="gea-model-audit";
@@ -4359,7 +4362,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     for(const c of r.sources||[]){const a=add(evidenceOutput,"a","["+c.id+"] "+c.title);a.href=localHref(c.href);add(evidenceOutput,"div","");}
     const download=add(evidenceOutput,"button","Скачать черновик с источниками и проверкой");download.type="button";download.id="gea-model-download";
     download.onclick=()=>{if(evidence!==prepared)return;const u=URL.createObjectURL(new Blob([C.modelDraftReport(prepared,r)],{type:"text/plain;charset=utf-8"})),a=document.createElement("a");a.href=u;a.download="research-ai-draft.txt";a.click();setTimeout(()=>URL.revokeObjectURL(u),30000);};
-   }catch{if(evidence===prepared)evidenceOutput.textContent="Анализ недоступен.";}finally{activeEvidenceAbort=null;publicChatAbort=null;lock(false);}
+   }catch{if(evidence===prepared)failure(expired?"Облачный ИИ не ответил вовремя.":ac.signal.aborted?"Анализ отменён.":"Не удалось получить ответ облачного ИИ.");}finally{clearTimeout(timer);activeEvidenceAbort=null;publicChatAbort=null;lock(false);}
   };
  }
  const archiveButton=add(researchOptions,"button","Только накопленная база");archiveButton.type="button";attachmentButtons.push(archiveButton);
