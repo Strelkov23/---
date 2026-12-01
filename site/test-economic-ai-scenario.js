@@ -683,3 +683,106 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentJointInvestment(matrix,mix,()=>({x:[100]})));
  console.log("Joint investment: analytic optimum, commissioning lag, depreciation, labor and zero budget");
 }
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[100000,100000],effects:[[100000,0],[0,100000]]};
+ const p={years:1,spare:100,investment:0,capitalRatio:1,depreciation:0,importLimit:10,allocation:"maximin",growth:[10,10]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:p,rows:D.calculate(matrix,p)}]};
+ const run=(mode,weights,minima)=>core.developmentJointInvestment(matrix,mix,R.solve,{mode,weights,minima});
+ const fair=run("minimum",[1,1],[100,100]);
+ assert.ok(Math.abs(fair.minimumAttainment-0.5)<1e-6);
+ assert.ok(fair.sectors.every(x=>Math.abs(x.realized-5)<1e-6&&Math.abs(x.minimumShortfall-5)<1e-6));
+ assert.equal(fair.minimaMet,false);
+ const asym=run("minimum",[1,1],[100,50]);
+ assert.ok(Math.abs(asym.minimumAttainment-2/3)<1e-6);
+ const covered=run("minimum",[1,1],[50,50]);assert.equal(covered.minimaMet,true);
+ const priority=run("priority",[3,1],[100,100]);
+ assert.ok(Math.abs(priority.sectors[0].realized-10)<1e-6&&priority.sectors[1].realized<1e-6);
+ assert.equal(priority.minimaMet,false);
+ const balanced=run("balanced",[3,1],[100,100]);
+ assert.ok(balanced.objectiveValue>=0.5*(priority.weightedDemand/40+priority.minimumAttainment)-1e-6);
+ assert.ok(balanced.objectiveValue>=0.5*(fair.weightedDemand/40+fair.minimumAttainment)-1e-6);
+ assert.ok(balanced.periods.every(x=>x.imports<=10+1e-6));
+ assert.throws(()=>run("minimum",[1,1],[0,0]));
+ assert.throws(()=>run("priority",[0,0],[100,100]));
+ assert.throws(()=>run("balanced",[11,1],[100,100]));
+ console.log("Investment priorities: analytical maximin, weighted demand, mixed objective and impossible thresholds");
+}
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A"],output:[100000],demand:[100000],imports:[0],effects:[[100000]]};
+ const p={years:3,spare:20,investment:100,capitalRatio:1,depreciation:50,importLimit:0,allocation:"maximin",growth:[10]};
+ const make=p=>({state:"calculated",variants:[{id:"uniform",params:p,rows:D.calculate(matrix,p)}]});
+ const first=core.developmentJointInvestment(matrix,make(p),R.solve),r=core.developmentJointInvestment(matrix,make(p),R.solve,null,true),e=r.efficiency;
+ assert.equal(r.state,"calculated");assert.equal(e.state,"calculated");
+ assert.ok(Math.abs(r.total-64.1)<1e-4&&Math.abs(first.total-r.total)<1e-4);
+ assert.ok(Math.abs(e.minimumInvestment-13.6)<1e-4);
+ assert.ok(e.minimumInvestment<=e.initialInvestment+1e-6&&e.certificateGap<1e-4&&e.objectiveLoss<1.1e-7);
+ assert.ok(Math.abs(r.investment-e.minimumInvestment)<1e-6);
+ assert.ok(r.periods.every(a=>a.investment<=100+1e-6));
+ const m=core.developmentJointInvestment(matrix,make(p),R.solve,{mode:"minimum",weights:[1],minima:[100]},true);
+ assert.ok(m.minimaMet&&Math.abs(m.investment-13.6)<1e-4);
+ const zero=core.developmentJointInvestment(matrix,make({...p,investment:0}),R.solve,null,true);
+ assert.equal(zero.investment,0);assert.equal(zero.efficiency.minimumInvestment,0);
+ console.log("Investment efficiency: analytical least cost, preserved objective, maximin and zero budget");
+}
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A"],output:[100000],demand:[100000],imports:[0],effects:[[100000]]};
+ const p={years:3,spare:0,investment:10,capitalRatio:1,depreciation:0,importLimit:0,allocation:"maximin",growth:[10]};
+ const make=p=>({state:"calculated",variants:[{id:"uniform",params:p,rows:D.calculate(matrix,p)}]});
+ const run=(p,criteria)=>core.developmentInvestmentFrontier(matrix,make(p),R.solve,D.calculate,criteria);
+ const r=run(p,{volume:20,minimum:20});
+ assert.equal(r.state,"calculated");assert.equal(r.rows.length,5);
+ assert.ok(Math.abs(r.totalTarget-64.1)<1e-6);
+ assert.deepEqual(r.rows.map(x=>x.budget),[0,2.5,5,7.5,10]);
+ for(const a of r.rows){
+  assert.ok(Math.abs(a.volume.total-3*a.budget)<1e-6);
+  assert.ok(Math.abs(a.minimum.total-a.volume.total)<1e-6);
+  assert.ok(a.volume.investment<=2*a.budget+1e-6);
+ }
+ assert.equal(r.selected.budget,5);assert.deepEqual(r.selected.modes,["volume","minimum"]);
+ assert.equal(run(p,{volume:100,minimum:100}).selected,null);
+ const zero=run({...p,investment:0},{volume:0,minimum:0});assert.equal(zero.rows.length,1);assert.equal(zero.selected.budget,0);
+ assert.throws(()=>run(p,{volume:101,minimum:20}));
+ assert.equal(core.developmentInvestmentFrontier(matrix,{},R.solve,D.calculate).state,"unavailable");
+ const changed=(m,p)=>{const a=D.calculate(m,p);a[0].groups[0].demand+=1;return a;};
+ assert.throws(()=>core.developmentInvestmentFrontier(matrix,make(p),R.solve,changed));
+ console.log("Investment frontier: analytical budget grid, two objectives, threshold selection and invariant targets");
+}
+
+{
+ const plan={state:"calculated",investment:160,periods:[{period:1,investment:100},{period:2,investment:60},{period:3,investment:0}]};
+ const a={own:20,public:10,credit:70,service:60,rate:10,term:2};
+ const r=core.developmentInvestmentFinance(plan,a);
+ assert.equal(r.state,"calculated");assert.equal(r.within,true);assert.equal(r.financingEstablished,false);
+ assert.equal(r.totals.own,40);assert.equal(r.totals.publicFunding,20);assert.equal(r.totals.credit,100);
+ assert.equal(r.totals.principal,100);assert.equal(r.totals.interest,15);
+ assert.equal(r.rows[0].closing,70);assert.equal(r.rows[1].service,42);assert.equal(r.rows[2].service,56.5);
+ assert.equal(r.debtAtHorizon,15);assert.equal(r.rows.at(-1).closing,0);
+ const limited=core.developmentInvestmentFinance(plan,{...a,credit:10,service:0});
+ assert.equal(limited.within,false);assert.equal(limited.totals.unfunded,80);assert.ok(limited.totals.serviceGap>0);
+ const zero=core.developmentInvestmentFinance(plan,{...a,own:100,public:0,credit:0,service:0,rate:0});
+ assert.equal(zero.within,true);assert.equal(zero.totals.service,0);
+ assert.equal(core.developmentInvestmentFinance({},a).state,"unavailable");
+ assert.throws(()=>core.developmentInvestmentFinance(plan,{...a,term:0}));
+ assert.throws(()=>core.developmentInvestmentFinance({...plan,investment:159},a));
+ console.log("Investment finance: sources, overlapping amortization, interest, gaps and tail repayment");
+}
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[100000,100000],effects:[[100000,0],[0,200000]]};
+ const p={years:2,spare:10,investment:100,capitalRatio:1,depreciation:0,importLimit:20,allocation:"maximin",growth:[10,10]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:p,rows:D.calculate(matrix,p)}]};
+ const r=core.developmentJointInvestment(matrix,mix,R.solve,null,true);
+ assert.equal(r.state,"calculated");
+ assert.ok(Math.abs(r.total-35)<1e-4);
+ assert.ok(Math.abs(r.investment-5)<1e-4);
+ assert.ok(r.efficiency.certificateGap<1e-4);
+ const raw=R.solve([[1,1],[1,0]],[2,1],[1,1],{returnBasis:true});
+ assert.equal(raw.optimalBasis.indices.length,2);
+ assert.equal(raw.optimalBasis.rows.length,2);
+ assert.ok(raw.optimalBasis.rows.every(a=>a.length===5));
+ assert.equal(R.solve([[1]],[1],[1]).optimalBasis,undefined);
+ console.log("Stable investment reoptimization: alternate optima and optimal basis dimensions");
+}

@@ -297,6 +297,68 @@ with sync_playwright() as p:
         assert len(joint["periods"])==scenario["years"]
         assert joint["total"]>=joint["baseline"]-1e-5*max(1,joint["baseline"])
         assert joint["periods"][-1]["investment"]==0
+    efficiency=page.locator("#dev-plan-investment-efficiency")
+    assert efficiency.count()==1
+    if joint["state"]=="calculated" and len(joint["periods"][0]["sectors"])*(2*scenario["years"]-1)<=220:
+        efficiency.locator("summary").click()
+        efficiency.get_by_role("button",name="Минимизировать инвестиции").click()
+        with page.expect_download() as efficiency_download:
+            page.locator("#dev-plan-download").click()
+        efficiency_report=json.loads(Path(efficiency_download.value.path()).read_text())
+        assert "investmentEfficiency" in efficiency_report, efficiency.inner_text()
+        efficient=efficiency_report["investmentEfficiency"]
+        cert=efficient["efficiency"]
+        assert cert["state"]=="calculated" and cert["minimumInvestment"]<=cert["initialInvestment"]+1e-5*max(1,cert["initialInvestment"])
+        assert abs(efficient["total"]-joint["total"])<=1e-5*max(1,joint["total"])
+        assert cert["objectiveLoss"]<=1.1e-7
+    frontier=page.locator("#dev-plan-investment-frontier")
+    assert frontier.count()==1
+    if joint["state"]=="calculated" and len(joint["periods"][0]["sectors"])*(2*scenario["years"]-1)<=190:
+        frontier.locator("summary").click()
+        frontier.get_by_role("button",name="Сравнить инвестиционные лимиты").click()
+        with page.expect_download() as frontier_download:
+            page.locator("#dev-plan-download").click()
+        envelope=json.loads(Path(frontier_download.value.path()).read_text())["investmentFrontier"]
+        assert envelope["state"]=="calculated"
+        assert len(envelope["rows"]) in (1,5)
+        assert envelope["rows"][0]["budget"]==0
+        assert all(r["volume"]["total"]>=r["minimum"]["total"]-1e-5*max(1,envelope["totalTarget"]) for r in envelope["rows"])
+        frontier.get_by_label("Суммарный спрос, %").fill("90")
+        with page.expect_download() as frontier_reset:
+            page.locator("#dev-plan-download").click()
+        assert "investmentFrontier" not in json.loads(Path(frontier_reset.value.path()).read_text())
+    finance=page.locator("#dev-plan-investment-finance")
+    assert finance.count()==1
+    if joint["state"]=="calculated":
+        finance.locator("summary").click()
+        finance.get_by_role("button",name="Проверить финансирование").click()
+        with page.expect_download() as finance_download:
+            page.locator("#dev-plan-download").click()
+        cash=json.loads(Path(finance_download.value.path()).read_text())["investmentFinance"]
+        assert cash["state"]=="calculated" and cash["financingEstablished"] is False
+        assert cash["priceBasis"]=="2021" and cash["calendar"]=="jointInvestment"
+        assert abs(cash["totals"]["unfunded"]-joint["investment"])<=1e-5*max(1,joint["investment"])
+        assert cash["totals"]["credit"]==0 and cash["rows"][-1]["closing"]==0
+        finance.get_by_label("Собственные средства в год").fill("100")
+        with page.expect_download() as finance_reset:
+            page.locator("#dev-plan-download").click()
+        assert "investmentFinance" not in json.loads(Path(finance_reset.value.path()).read_text())
+    priority=page.locator("#dev-plan-investment-priorities")
+    assert priority.count()==1
+    if joint["state"]=="calculated":
+        priority.locator("summary").click()
+        priority.get_by_role("button",name="Рассчитать приоритетный вариант").click()
+        with page.expect_download() as policy_download:
+            page.locator("#dev-plan-download").click()
+        policy_report=json.loads(Path(policy_download.value.path()).read_text())
+        policy=policy_report["investmentPriorities"]
+        assert policy["mode"]=="minimum" and policy["state"]=="calculated"
+        assert 0<=policy["minimumAttainment"]<=1
+        assert len(policy["sectors"])==len(joint["periods"][0]["sectors"])
+        priority.locator("input").first.fill("2")
+        with page.expect_download() as reset_download:
+            page.locator("#dev-plan-download").click()
+        assert "investmentPriorities" not in json.loads(Path(reset_download.value.path()).read_text())
     allocation=scenario["annualAllocation"]
     assert allocation["jointFeasibility"]=="not_established"
     if allocation["state"]=="calculated":
