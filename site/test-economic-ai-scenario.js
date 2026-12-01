@@ -786,3 +786,63 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(R.solve([[1]],[1],[1]).optimalBasis,undefined);
  console.log("Stable investment reoptimization: alternate optima and optimal basis dimensions");
 }
+
+{
+ const hash="b".repeat(64),cell=(region,cls,total,matched,paired,income,expense)=>({region,class:cls,sme_total:total,matched,paired_money:paired,income_observations:paired,expense_observations:paired,paired_income_sum:income,paired_expense_sum:expense});
+ const entry={sha256:hash,data:{schema:1,status:"diagnostic",paired_sums_version:1,financial_year:2024,sme_edition:"2026-01-10",eligible_regions:2,counts:{included:5},reported:[cell("77","10",3,2,1,"10000","7000"),cell("50","10",4,2,2,"30000","20000"),cell("50","missing_or_other_version",2,1,0,null,null)]}};
+ const r=core.developmentEnterpriseFinance(entry);
+ assert.equal(r.state,"calculated");assert.equal(r.total.total,9);assert.equal(r.total.matched,5);assert.equal(r.total.paired,3);
+ assert.equal(r.total.incomeCents,"40000");assert.equal(r.total.expenseCents,"27000");assert.equal(r.total.balanceCents,"13000");assert.equal(r.total.expenseShare,67.5);
+ assert.equal(r.rows.find(x=>x.code==="missing_or_other_version").balanceCents,null);
+ assert.equal(r.financingEstablished,false);assert.equal(r.productMappingEstablished,false);
+ assert.equal(core.developmentEnterpriseFinance({}).state,"unavailable");
+ const bad=structuredClone(entry);bad.data.reported[0].paired_money=3;assert.throws(()=>core.developmentEnterpriseFinance(bad));
+ const duplicate=structuredClone(entry);duplicate.data.reported.push(duplicate.data.reported[0]);assert.throws(()=>core.developmentEnterpriseFinance(duplicate));
+ console.log("Enterprise finance evidence: exact paired sums, coverage, missing cells and classification limits");
+}
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A"],output:[100000],demand:[100000],imports:[0],effects:[[100000]]};
+ const p={years:3,spare:0,investment:10,capitalRatio:1,depreciation:0,importLimit:0,allocation:"maximin",growth:[10]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:p,rows:D.calculate(matrix,p)}]};
+ const a={own:0,public:0,credit:10,service:5,rate:0,term:1};
+ const run=f=>core.developmentJointInvestment(matrix,mix,R.solve,null,false,f);
+ const r=run(a);assert.equal(r.state,"calculated");assert.ok(r.financial.within);
+ assert.ok(Math.abs(r.total-15)<1e-5);assert.ok(Math.abs(r.investment-10)<1e-5);
+ assert.ok(Math.abs(run({...a,rate:25}).total-12)<1e-5);
+ assert.ok(Math.abs(run({...a,own:2,public:1,service:2}).total-15)<1e-5);
+ const zero=run({...a,service:0});assert.equal(zero.total,0);assert.equal(zero.investment,0);
+ const tail=run({...a,term:3});assert.ok(tail.financial.within);assert.equal(tail.financial.rows.at(-1).closing,0);
+ assert.ok(tail.financial.rows.some(x=>x.afterHorizon&&x.service>0));
+ assert.equal(r.financingEstablished,false);
+ assert.throws(()=>run({...a,term:0}));
+ console.log("Integrated financing: optimal demand with credit limits, interest, zero service and repayment tail");
+}
+
+{
+ const hash="a".repeat(64),record=(reg,profit,priorProfit)=>({registration_number:reg,source:"https://www.cbr.ru/banking_sector/credit/coinfo/f807/1904/?dt=202604&regnum="+reg,sha256:hash,current:{profit,interest_income:"100",interest_expense:"60",net_interest:"40"},prior:{profit:priorProfit,interest_income:"90",interest_expense:"50",net_interest:"40"}});
+ const entry={sha256:hash,data:{schema:1,period:"2026-Q1",prior_period:"2025-Q1",cohort:["1","2","3"],rows:[record("1","20","10"),record("2","-5",null),record("4","999","100")]}};
+ const r=core.developmentBankEvidence(entry);
+ assert.equal(r.state,"calculated");assert.equal(r.matched,2);assert.equal(r.cohort,3);assert.equal(r.totalReported,3);assert.equal(r.lossMaking,1);
+ assert.deepEqual(r.totals[0],{key:"profit",paired:1,current:"20",previous:"10",delta:"10"});
+ assert.equal(r.totals[1].current,"200");assert.equal(r.totals[1].paired,2);assert.equal(r.financingEstablished,false);
+ assert.equal(core.developmentBankEvidence({}).state,"unavailable");
+ assert.throws(()=>core.developmentBankEvidence({...entry,data:{...entry.data,prior_period:"2025-Q2"}}));
+ assert.throws(()=>core.developmentBankEvidence({...entry,data:{...entry.data,rows:[...entry.data.rows,entry.data.rows[0]]}}));
+ const bad=structuredClone(entry);bad.data.rows[0].current.net_interest="41";assert.throws(()=>core.developmentBankEvidence(bad));
+ console.log("Bank evidence: same-bank pairs, missingness, source scope and reconciliation");
+}
+
+{
+ const R=require("./resource-plan.js"),matrix={names:["A","B"],demand:[1000,1000],imports:[1000,0],effects:[[1000,0],[0,1000]]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:{importLimit:10},rows:[{year:1,groups:[{name:"A",demand:10,available:10},{name:"B",demand:10,available:40}]}]}]};
+ const p={consumer:0,supplier:1,disrupted:1,importCut:100,capacityCut:50,share:100,factor:1};
+ const run=x=>core.developmentSupplySubstitution(matrix,mix,R.solve,{...p,...x});
+ const r=run({});assert.equal(r.state,"calculated");assert.equal(r.base.realized,20);assert.equal(r.shock.realized,10);assert.equal(r.recovery.realized,20);
+ assert.equal(r.recovery.substituted,10);assert.equal(r.recovery.netImports,0);assert.equal(r.recovery.sectors[1].output,20);assert.equal(r.gain,10);
+ assert.equal(run({share:50}).recovery.realized,10);
+ const limited=run({factor:2});assert.ok(Math.abs(limited.recovery.realized-15)<1e-6);
+ const noShock=run({importCut:0,capacityCut:0,share:0});assert.equal(noShock.lost,0);assert.equal(noShock.gain,0);
+ assert.equal(r.technologyVerified,false);assert.throws(()=>run({supplier:2}));assert.throws(()=>run({factor:0}));
+ console.log("Supply substitution: import shock, domestic capacity, partial substitution and analytical gain");
+}

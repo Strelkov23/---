@@ -339,10 +339,19 @@ with sync_playwright() as p:
         assert cash["priceBasis"]=="2021" and cash["calendar"]=="jointInvestment"
         assert abs(cash["totals"]["unfunded"]-joint["investment"])<=1e-5*max(1,joint["investment"])
         assert cash["totals"]["credit"]==0 and cash["rows"][-1]["closing"]==0
+        finance.get_by_role("button",name="Построить план с финансовыми ограничениями").click()
+        with page.expect_download() as integrated_download:
+            page.locator("#dev-plan-download").click()
+        integrated_report=json.loads(Path(integrated_download.value.path()).read_text())
+        assert "financeConstrainedPlan" in integrated_report, finance.inner_text()
+        integrated=integrated_report["financeConstrainedPlan"]
+        assert integrated["financial"]["within"] is True and integrated["financingEstablished"] is False
+        assert integrated["investment"]<=1e-6 and integrated["total"]<=joint["total"]+1e-5*max(1,joint["total"])
         finance.get_by_label("Собственные средства в год").fill("100")
         with page.expect_download() as finance_reset:
             page.locator("#dev-plan-download").click()
-        assert "investmentFinance" not in json.loads(Path(finance_reset.value.path()).read_text())
+        reset=json.loads(Path(finance_reset.value.path()).read_text())
+        assert "investmentFinance" not in reset and "financeConstrainedPlan" not in reset
     priority=page.locator("#dev-plan-investment-priorities")
     assert priority.count()==1
     if joint["state"]=="calculated":
@@ -359,6 +368,24 @@ with sync_playwright() as p:
         with page.expect_download() as reset_download:
             page.locator("#dev-plan-download").click()
         assert "investmentPriorities" not in json.loads(Path(reset_download.value.path()).read_text())
+    substitution=page.locator("#dev-plan-supply-substitution")
+    assert substitution.count()==1
+    if scenario["sectorMix"]["state"]=="calculated":
+        substitution.locator("summary").click()
+        substitution.get_by_role("button",name="Рассчитать нарушение и замещение").click()
+        with page.expect_download() as substitution_download:
+            page.locator("#dev-plan-download").click()
+        data=json.loads(Path(substitution_download.value.path()).read_text())
+        assert "supplySubstitution" in data, substitution.inner_text()
+        sub=data["supplySubstitution"]
+        assert sub["state"]=="calculated" and sub["technologyVerified"] is False
+        assert sub["base"]["realized"]>=sub["shock"]["realized"]-1e-5*max(1,sub["target"])
+        assert sub["recovery"]["realized"]>=sub["shock"]["realized"]-1e-5*max(1,sub["target"])
+        assert sub["recovery"]["netImports"]<=sub["recovery"]["importLimit"]+1e-5*max(1,sub["recovery"]["importLimit"])
+        substitution.get_by_label("Предельная доля замещения, %").fill("70")
+        with page.expect_download() as substitution_reset:
+            page.locator("#dev-plan-download").click()
+        assert "supplySubstitution" not in json.loads(Path(substitution_reset.value.path()).read_text())
     allocation=scenario["annualAllocation"]
     assert allocation["jointFeasibility"]=="not_established"
     if allocation["state"]=="calculated":
@@ -368,6 +395,29 @@ with sync_playwright() as p:
         assert x["allocated"]>=x["proportional"]-1e-6*max(1,ca["target"])
         assert x["imports"]<=x["importLimit"]+1e-6*max(1,x["importLimit"])
         assert all(z["allocated"]<=z["target"]+1e-6*max(1,z["target"]) and z["output"]<=z["capacity"]+1e-6*max(1,z["capacity"]) for z in x["sectors"])
+    ef=page.locator("#dev-plan-enterprise-finance")
+    assert ef.count()==1
+    context=scenario["enterpriseFinance"]
+    assert context["financingEstablished"] is False and context["productMappingEstablished"] is False
+    if context["state"]=="calculated":
+        assert context["source"]["sha256"]==manifest["files"]["sme-finance.json"]["sha256"]
+        assert sum(r["paired"] for r in context["rows"])==context["total"]["paired"]
+        assert int(context["total"]["incomeCents"])-int(context["total"]["expenseCents"])==int(context["total"]["balanceCents"])
+        ef.locator("summary").click()
+        assert "Финансовый год" in ef.inner_text()
+    bank=page.locator("#dev-plan-bank-evidence")
+    assert bank.count()==1
+    evidence=scenario["bankEvidence"]
+    assert evidence["financingEstablished"] is False
+    if evidence["state"]=="calculated":
+        assert evidence["source"]["sha256"]==manifest["files"]["bank-profit.json"]["sha256"]
+        assert 0<evidence["matched"]<=evidence["cohort"]
+        for metric in evidence["totals"]:
+            assert 0<=metric["paired"]<=evidence["matched"]
+            if metric["paired"]:
+                assert int(metric["current"])-int(metric["previous"])==int(metric["delta"])
+        bank.locator("summary").click()
+        assert "Охват когорты" in bank.inner_text()
     decisions=scenario["decisions"]
     assert decisions["state"]=="calculated" and decisions["rows"][0]["id"]=="requested"
     assert page.locator("#dev-plan-decisions").count()==1
