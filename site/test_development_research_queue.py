@@ -74,6 +74,25 @@ class AutonomousReplayTests(unittest.TestCase):
         self.report["admission"]={"state":"calculated","fingerprint":"a"*64,"adopted":False,
                                   "source":{"name":"compare.json","sha256":"c"*64}}
         with self.assertRaises(AssertionError):self.audit()
+    def test_bridge_matches_selected_scenario_and_agent_assignments(self):
+        from development_public_replay import verify_research_bridge
+        checks={k:"within" for k in q.RULES}
+        checks.update(labor="constraint",enterprises="unknown")
+        rows=[{"id":k,"state":checks[k],"owner":q.RULES[k][2],"taskResolved":False,"planningEligible":False} for k in ("labor","enterprises")]
+        bridge={"state":"calculated","reference":"target","rows":rows}
+        report={"agentBridge":bridge}
+        self.assertTrue(verify_research_bridge(report,"target",checks))
+        self.assertFalse(verify_research_bridge({},"target",checks))
+        with self.assertRaises(ValueError):verify_research_bridge(report,"central",checks)
+        bridge["rows"]=rows[:1]
+        with self.assertRaises(ValueError):verify_research_bridge(report,"target",checks)
+        bridge["rows"]=rows+[rows[0]]
+        with self.assertRaises(ValueError):verify_research_bridge(report,"target",checks)
+        bridge["rows"]=rows
+        rows[0]["owner"]="planning"
+        with self.assertRaises(ValueError):verify_research_bridge(report,"target",checks)
+        rows[0]["owner"]="coverage";rows[0]["taskResolved"]=True
+        with self.assertRaises(ValueError):verify_research_bridge(report,"target",checks)
     def test_reject_adoption(self):
         self.report["adaptiveForecast"]={"state":"calculated","adopted":True}
         with self.assertRaises(AssertionError):self.audit()
