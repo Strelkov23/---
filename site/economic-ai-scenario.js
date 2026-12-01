@@ -1473,6 +1473,43 @@ const EconomicAIScenario=(function scenarioCore(){
   }
   return result.sort((a,b)=>a.priority-b.priority);
  }
+ // Connect scenario-specific evidence gaps to scheduled, verified agent reports.
+ function developmentAgentBridge(report,manifest,entry,publication=null){
+  const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x),fingerprint=manifest?.data_fingerprint;
+  if(!hash(fingerprint)||report?.fingerprint!==fingerprint||!manifest.files||report.source?.sha256!==manifest.files["compare.json"]?.sha256||!hash(report.source?.sha256))throw Error("Нет согласованного расчёта и манифеста.");
+  const ref=report.variants?.find(v=>v.id==="target")||report.variants?.find(v=>v.id==="central"),review=report.review?.variants?.find(v=>v.id===ref?.id);
+  if(!ref||!review)throw Error("Нет диагностики выбранной цели.");
+  const tasks=developmentResearchTasks(review),catalog={
+   investment:["planning",["compare.json"],"dev-plan-investment-finance"],
+   labor:["coverage",["compare.json","labor-data.json"],"reproduction-plan"],
+   sector:["planning",["sectors.json"],"dev-plan-supply-substitution"],
+   capacity:["discovery",["capital-data.json"],"dev-plan-sector-robustness"],
+   regional:["coverage",["regional-manufacturing.json","regional-mining-energy.json"],"dev-plan-regional-resilience"],
+   fiscal:["quality",["federal-budget.json"],"dev-plan-decisions"],
+   programmes:["planning",["programme-budget.json"],"dev-plan-decisions"],
+   enterprises:["discovery",["economic-ai-physical.json","sme-finance.json"],"dev-plan-enterprise-history"]
+  };
+  const d=entry?.data,verified=hash(entry?.sha256)&&entry.sha256===manifest.files["economic-ai-agents.json"]?.sha256&&d?.schema===1&&Array.isArray(d.agents)&&d.agents.length<=20&&new Set(d.agents.map(a=>a.id)).size===d.agents.length;
+  const agents=verified?d.agents:[],queue=verified&&d.research_queue?.schema===1&&Array.isArray(d.research_queue.tasks)?d.research_queue.tasks:[];
+  const ex=publication?.researchExecution,pub=publication?.researchQueue;
+  const hintsValid=publication?.schema===1&&publication.fingerprint===fingerprint&&pub?.schema===1&&pub.fingerprint===fingerprint&&pub.agentSha256===entry?.sha256&&ex?.schema===1&&ex.fingerprint===fingerprint&&Array.isArray(pub.tasks)&&Array.isArray(ex.rows)&&Array.isArray(ex.sources)&&ex.rows.length<=10&&pub.tasks.length<=10&&ex.sources.length<=10&&new Set(ex.rows.map(r=>r.id)).size===ex.rows.length&&new Set(ex.sources.map(r=>r.name)).size===ex.sources.length;
+  const referenced=report.source?[report.source,report.sector?.source,report.capacity?.source,...(report.regional?.datasets||[]).map(x=>x.source),report.fiscal?.source,report.fiscal?.programmes?.source,report.enterprises?.source,report.enterpriseFinance?.source]:[];
+  const rows=tasks.map(t=>{
+   const [owner,files,section]=catalog[t.id],agent=agents.find(a=>a.id===owner),job=queue.find(q=>q.owner===owner);
+   const agentState=["ok","attention","waiting"].includes(agent?.state)?agent.state:"unknown",queueState=["ready_for_review","blocked","needs_data"].includes(job?.state)?job.state:"unknown";
+   const inputs=files.map(name=>{const sha=manifest.files[name]?.sha256;return {name,sha256:hash(sha)?sha:null,state:hash(sha)?referenced.some(r=>r?.name===name&&r.sha256===sha)?"used_in_report":"registered":"missing"};});
+   let hints=[],searchState="not_available";
+   if(verified&&hintsValid&&pub.tasks.some(x=>x.id==="scenario-"+t.id)){
+    const row=ex.rows.find(x=>x.id==="scenario-"+t.id);
+    if(row&&["evidence_found","not_configured","inputs_unavailable","no_match"].includes(row.state)&&row.taskResolved===false&&Array.isArray(row.findings)&&row.findings.length<=7&&Array.isArray(row.sources)&&row.sources.every(name=>ex.sources.some(x=>x.name===name&&x.state==="verified"&&hash(x.sha256)&&manifest.files[name]?.sha256===x.sha256))){
+     searchState=row.state;
+     hints=row.findings.filter(x=>["reference_observation","document_candidate"].includes(x.kind)&&typeof x.title==="string"&&x.title.length<=500&&typeof x.source==="string"&&/^https:\/\/[a-z0-9.-]+(?:\/[^\s\\]*)?$/i.test(x.source)&&row.sources.includes(x.dataset)).map(x=>({kind:x.kind,title:x.title,url:x.source,dataset:x.dataset,year:Number.isInteger(x.year)?x.year:null,planningEligible:false}));
+    }
+   }
+   return {...t,owner,agentState,queueState,blockers:queueState==="blocked"&&Array.isArray(job.blockers)?job.blockers.filter(x=>typeof x==="string"&&/^[a-z-]+$/.test(x)).slice(0,10):[],section,inputs,searchState,hints,taskResolved:false,planningEligible:false};
+  });
+  return {state:"calculated",fingerprint,reference:ref.id,agentSource:verified?{name:"economic-ai-agents.json",sha256:entry.sha256,built:d.built}:null,rows,counts:{tasks:rows.length,withHints:rows.filter(r=>r.hints.length).length,missingInputs:rows.filter(r=>r.inputs.some(x=>x.state==="missing")).length},jointFeasibility:"not_established",note:"Задачи сформированы по текущей цели, а не по публичному демонстрационному сценарию. Состояния агентов — из сверенного архива. Материалы публичного поиска — только указатели на кандидатов; сверяются отпечаток и заявленные хеши каталогов, но сами найденные документы здесь не проверяются. Новые коэффициенты в модели не поступают, ограничения не снимаются. Очередь рекомендаций не означает запуск фоновой работы."};
+ }
  function developmentChatEvidence(plan,checks,diagnostic,fingerprint,macroHash,href){
   const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
   if(!hash(fingerprint)||!hash(macroHash)||typeof href!=="string"||!/^scenario\.html\?dev-plan=[^\s\\#]+#development-planner$/.test(href))throw Error("Нет проверенного расчёта.");
@@ -1567,7 +1604,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentRegionalLogistics,developmentRegionalResilience,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentAdaptiveForecast,developmentForecastHealth,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentSupplyNetwork,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentToolRoute,developmentTaskBatch,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentRegionalLogistics,developmentRegionalResilience,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentAdaptiveForecast,developmentForecastHealth,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentSupplyNetwork,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentAgentBridge,developmentChatEvidence,developmentToolRoute,developmentTaskBatch,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -2383,6 +2420,30 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     for(const x of decisions.rows){node("h4",x.title,d);for(const q of x.conditions)node("p",q,d);}
    }catch{decisions={state:"unavailable",reason:"Проверка реестра не пройдена."};node("p",decisions.reason,decisionHost);}
    report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,bankEvidence,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,demandLink,resourceCalendar,calibration,horizonValidation,horizonTournament,adaptiveForecast,forecastHealth,investmentSensitivity,robustness,enterpriseHistory,chainAllocation,annualAllocation,jointInvestment,enterpriseFinance,decisions};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
+   const bridgeHost=node("details","",result);bridgeHost.id="dev-plan-agent-bridge";node("summary","Исследовательские задачи для текущего сценария",bridgeHost);
+   const bridgeStatus=node("p","Подготовка списка недостающих данных…",bridgeHost);
+   try{
+    let agentEntry=null,publication=null;
+    try{agentEntry=await Provenance.get(m,"economic-ai-agents.json",root);}catch{}
+    if(token!==serial)return;
+    if(!isPinned)try{publication=await load("development-public-scenarios.json");}catch{}
+    if(token!==serial)return;
+    const bridge=C.developmentAgentBridge(report,m,agentEntry,publication);report.agentBridge=bridge;
+    bridgeStatus.textContent="Задач: "+bridge.counts.tasks+"; с найденными материалами: "+bridge.counts.withHints+". "+(bridge.agentSource?"Состояние агентов сверено.":"Состояние агентов не подтверждено.");
+    node("p",bridge.note,bridgeHost);
+    const owners={planning:"Планирование",coverage:"Охват данных",discovery:"Поиск",quality:"Качество"};
+    const states={ok:"Доступен",attention:"Требует проверки",waiting:"Ожидает",unknown:"Не подтверждено"};
+    const queues={ready_for_review:"Готово к проверке",blocked:"Есть зависимости",needs_data:"Нужны данные",unknown:"Не подтверждено"};
+    const searches={evidence_found:"Есть материалы",not_configured:"Нет поискового маршрута",inputs_unavailable:"Каталоги недоступны",no_match:"Нет совпадений",not_available:"Нет сверенной подборки"};
+    for(const a of bridge.rows){
+     const d=node("details","",bridgeHost);node("summary",a.title+" — "+(a.state==="constraint"?"Ограничение":"Не установлено"),d);
+     node("p",owners[a.owner]+" · "+states[a.agentState]+" · "+queues[a.queueState]+". "+searches[a.searchState]+".",d);
+     if(a.blockers.length)node("p","Зависимости: "+a.blockers.join(", "),d);
+     for(const x of a.inputs)node("p",x.name+" — "+({used_in_report:"использовано",registered:"зарегистрировано, не подтверждено в расчёте",missing:"отсутствует"})[x.state],d);
+     for(const h of a.hints){const p=node("p","",d);const link=node("a",h.title,p);link.href=h.url;link.rel="noopener noreferrer";link.target="_blank";node("small"," · "+(h.kind==="document_candidate"?"Документ-кандидат":"Справочное наблюдение")+"; не допущено в модель.",p);}
+     const open=node("button","Перейти к расчёту",d);open.type="button";open.onclick=()=>{const el=document.getElementById(a.section);if(el){for(let p=el;p;p=p.parentElement)if(p.tagName==="DETAILS")p.open=true;el.scrollIntoView({block:"start"});}};
+    }
+   }catch{if(token!==serial)return;bridgeStatus.textContent="Не удалось согласовать исследовательские задачи с архивом.";}
    const routerHost=node("section","");routerHost.id="dev-plan-tool-router";result.prepend(routerHost);node("h3","Подбор расчётных инструментов по вопросу",routerHost);
    node("p","Введите вопрос о прогнозе, финансировании, поставках или регионах. Будут подобраны подходящие модели и доступны проверенные результаты текущего сценария.",routerHost);
    const rq=node("input","",routerHost);rq.type="text";rq.maxLength=300;rq.placeholder="Например: оценить инвестиции и кредиты";rq.setAttribute("aria-label","Вопрос для подбора инструментов");
