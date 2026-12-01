@@ -859,3 +859,90 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentSupplyNetwork({...matrix,flows:[[1,-1],[0,1]]},mix,R.solve,p));
  console.log("Supply network: directional shares, single outages and hypothetical replacement ranking");
 }
+
+{
+ const R=require("./resource-plan.js"),regional={state:"calculated",datasets:[{source:{name:"regional-manufacturing.json",sha256:"a".repeat(64)},groups:[{id:"total",title:"Industry",state:"calculated",year:2023,national:5000,total:3000,variants:[{id:"target",state:"calculated",regions:[{key:"a",region:"A",base:2000},{key:"b",region:"B",base:1000}]}]}]}]};
+ const p={group:"total",disrupted:"a",growth:10,cap:20,cut:75,route:30};
+ const run=x=>core.developmentRegionalLogistics(regional,R.solve,{...p,...x});
+ const r=run({});assert.equal(r.state,"calculated");assert.equal(r.totalTarget,300);assert.equal(r.sampleCoverage,.6);
+ assert.equal(r.base.delivered,300);assert.equal(r.local.delivered,200);assert.ok(Math.abs(r.network.delivered-260)<1e-6);assert.ok(Math.abs(r.recovered-60)<1e-6);
+ assert.equal(r.network.flows.length,1);assert.equal(r.network.flows[0].from,"b");assert.equal(r.network.flows[0].to,"a");
+ assert.equal(run({route:0}).recovered,0);assert.ok(Math.abs(run({route:100}).network.delivered-300)<1e-6);
+ assert.equal(run({growth:0}).network.delivered,0);assert.equal(r.transportNetworkEstablished,false);
+ assert.throws(()=>run({disrupted:"x"}));assert.throws(()=>run({cut:101}));
+ console.log("Regional logistics: local priority, directional route limits, verified recovery and no extrapolation");
+}
+
+{
+ const T=require("./territorial-plan.js"),regional={state:"calculated",datasets:[{source:{name:"regional-manufacturing.json",sha256:"a".repeat(64)},groups:[{id:"total",title:"Industry",state:"calculated",year:2023,national:5000,total:3000,variants:[{id:"target",state:"calculated",regions:[{key:"a",region:"A",base:2000},{key:"b",region:"B",base:800},{key:"c",region:"C",base:200}]}]}]}]};
+ const p={group:"total",growth:6,cap:20,cut:50},run=x=>core.developmentRegionalResilience(regional,{...p,...x},T.allocate);
+ const r=run({});assert.equal(r.state,"calculated");assert.equal(r.achieved,300);assert.equal(r.coverage,.6);
+ assert.ok(Math.abs(r.resilient.peak-130)<1e-6);assert.ok(Math.abs(r.resilient.worstRemaining-235)<1e-6);
+ assert.equal(r.concentrated.peak,300);assert.ok(Math.abs(r.balanced.peak-200)<1e-6);
+ assert.ok(Math.abs(r.resilient.rows[2].increment-40)<1e-6);assert.ok(Math.abs(r.peakLowerBound-130)<1e-6);
+ const short=run({growth:100});assert.equal(short.achieved,600);assert.equal(short.shortfall,4400);
+ const zero=run({cap:0});assert.equal(zero.achieved,0);assert.equal(zero.resilient.concentration,null);
+ assert.equal(r.capacityVerified,false);assert.throws(()=>run({cut:101}));
+ console.log("Regional resilience: certified peak allocation, concentration, worst-case loss and capacity limits");
+}
+
+{
+ const bases=Array.from({length:36},(_,i)=>({year:1990+i,gdp:100*1.04**i})),plan={base:{year:2025}};
+ const r=core.developmentAdaptiveForecast(bases,plan);
+ assert.equal(r.state,"calculated");assert.equal(r.adopted,false);
+ for(const x of r.results){
+  assert.equal(x.state,"calculated");assert.ok(x.count>=5);
+  assert.ok(x.metrics.median10<1e-8);assert.ok(x.metrics.adaptive<x.metrics.equal);assert.ok(x.metrics.adaptive>x.metrics.median10);
+  assert.ok(Math.abs(x.current.weights.reduce((s,v)=>s+v,0)-1)<1e-10);
+  assert.equal(x.current.outcomeYear,2025+x.years);
+  for(const e of [...x.evaluated,x.current])assert.ok(e.training.every(t=>t.outcomeYear<=e.origin&&t.origin<t.outcomeYear));
+ }
+ const changed=bases.map(r=>r.year===2025?{...r,gdp:r.gdp*1.5}:r),b=core.developmentAdaptiveForecast(changed,plan);
+ for(let i=0;i<r.results.length;i++)for(const e of r.results[i].evaluated.filter(x=>x.origin<2025)){
+  const q=b.results[i].evaluated.find(x=>x.origin===e.origin);assert.deepEqual(q.weights,e.weights);assert.equal(q.adaptive,e.adaptive);
+ }
+ assert.deepEqual(core.developmentAdaptiveForecast([...bases,{year:2026,gdp:1}],plan),r);
+ assert.equal(core.developmentAdaptiveForecast(bases.slice(-6),plan).state,"unavailable");
+ assert.equal(core.developmentAdaptiveForecast([...bases,bases[0]],plan).state,"unavailable");
+ console.log("Adaptive forecasts: matured outcomes, future perturbation isolation, baseline metrics and normalized weights");
+}
+
+{
+ const plan={base:{year:2025}},stable=Array.from({length:36},(_,i)=>({year:1990+i,gdp:100*1.04**i})),shift=stable.map((r,i)=>i<=32?r:{...r,gdp:stable[32].gdp*.92**(i-32)});
+ const run=b=>core.developmentForecastHealth(b,plan,core.developmentAdaptiveForecast(b,plan));
+ const a=run(stable),b=run(shift);
+ assert.equal(a.state,"calculated");assert.equal(a.regime.signal,"no_signal");assert.equal(a.adopted,false);
+ assert.equal(b.regime.signal,"downshift");assert.ok(Math.abs(b.regime.delta+12)<1e-8);assert.equal(b.reviewRequired,true);
+ const one=b.metrics.find(x=>x.years===1);assert.equal(one.state,"calculated");assert.equal(one.current.degraded,true);
+ for(const h of b.metrics.filter(x=>x.state==="calculated"))for(const m of h.monitoring){
+  assert.ok(m.earlierOutcomes.every(y=>y<m.recentOutcomes[0]));
+  assert.ok(m.recentOutcomes.every(y=>y<=m.asOf));
+ }
+ const changed=shift.map(r=>r.year===2025?{...r,gdp:r.gdp*1.2}:r),c=run(changed);
+ assert.deepEqual(b.regimes.filter(r=>r.origin<2025),c.regimes.filter(r=>r.origin<2025));
+ for(const h of b.metrics.filter(x=>x.state==="calculated"))assert.deepEqual(h.monitoring.filter(r=>r.asOf<2025),c.metrics.find(x=>x.years===h.years).monitoring.filter(r=>r.asOf<2025));
+ assert.deepEqual(run([...shift,{year:2026,gdp:1}]),b);
+ const broken=core.developmentAdaptiveForecast(stable,plan);broken.results[0].evaluated[0].adaptiveError+=1;
+ assert.throws(()=>core.developmentForecastHealth(stable,plan,broken));
+ assert.equal(run(stable.slice(-6)).state,"unavailable");
+ console.log("Forecast health: regime shift, degradation, matured outcomes and future isolation");
+}
+
+{
+ const hash="a".repeat(64),report={kind:"historical_calibrated_development_scenarios",fingerprint:hash,source:{sha256:hash},jointInvestment:{state:"calculated",total:120,investment:25},sectorMix:{state:"calculated"},regional:{state:"unavailable"},bankEvidence:{state:"calculated",period:"2026-Q1",matched:100,cohort:200,lossMaking:5}};
+ const route=q=>core.developmentToolRoute(q,report);
+ const r=route("Инвестиции и кредит");
+ assert.equal(r.state,"routed");assert.deepEqual(r.tools.map(x=>[x.id,x.state]),[["investment","calculated"],["finance","requires_input"]]);
+ assert.equal(r.packet.cards.length,2);assert.equal(r.packet.kind,"development-tool-route");
+ assert.equal(r.packet.fingerprint,hash);assert.ok(r.packet.cards[0].description.includes("120"));
+ assert.equal(route("Поставки").tools[0].state,"requires_input");
+ assert.equal(route("Логистика").tools[0].state,"unavailable");
+ assert.equal(route("Банки").tools[0].state,"calculated");
+ assert.equal(route("Привет").state,"unmatched");assert.equal(route("Привет").packet,null);
+ const broad=route("Прогноз инвестиции кредит поставки регионы банки предприятия сценарий");assert.equal(broad.tools.length,5);assert.equal(broad.omitted,3);
+ assert.throws(()=>core.developmentToolRoute("кредит",{}));assert.throws(()=>route(""));assert.throws(()=>route("а".repeat(301)));
+ report.financeConstrainedPlan={state:"calculated",total:100,investment:20,financial:{within:true}};
+ assert.equal(route("Кредит").tools[0].state,"calculated");
+ delete report.financeConstrainedPlan;assert.equal(route("Кредит").tools[0].state,"requires_input");
+ console.log("Scenario tool routing: multiple themes, explicit inputs, current evidence and unavailable results");
+}

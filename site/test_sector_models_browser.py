@@ -166,6 +166,93 @@ with sync_playwright() as p:
         assert fixed["io"]["within"]
     if resources["fixedTarget"]["state"]=="calculated":
         assert resources["fixedTarget"]["io"]["within"] and resources["fixedTarget"]["macro"]["alternative"]["within"]
+    logistics=page.locator("#dev-plan-regional-logistics")
+    assert logistics.count()==1
+    if scenario["regional"]["state"]=="calculated":
+        logistics.locator("summary").click()
+        logistics.get_by_role("button",name="Рассчитать межрегиональное снабжение").click()
+        with page.expect_download() as logistics_download:
+            page.locator("#dev-plan-download").click()
+        data=json.loads(Path(logistics_download.value.path()).read_text())
+        assert "regionalLogistics" in data, logistics.inner_text()
+        log=data["regionalLogistics"]
+        assert log["state"]=="calculated" and log["transportNetworkEstablished"] is False
+        assert 0<len(log["network"]["rows"])<=6
+        assert log["network"]["delivered"]>=log["local"]["delivered"]-1e-5*max(1,log["totalTarget"])
+        assert abs(sum(x["production"] for x in log["network"]["rows"])-log["network"]["delivered"])<=1e-5*max(1,log["totalTarget"])
+        assert log["source"]["sha256"]==manifest["files"][log["source"]["name"]]["sha256"]
+        logistics.get_by_label("Сокращение мощности региона, %").fill("50")
+        with page.expect_download() as logistics_reset:
+            page.locator("#dev-plan-download").click()
+        assert "regionalLogistics" not in json.loads(Path(logistics_reset.value.path()).read_text())
+    resilience=page.locator("#dev-plan-regional-resilience")
+    assert resilience.count()==1
+    if scenario["regional"]["state"]=="calculated":
+        resilience.locator("summary").click()
+        resilience.get_by_role("button",name="Сравнить размещение прироста").click()
+        with page.expect_download() as placement_download:
+            page.locator("#dev-plan-download").click()
+        data=json.loads(Path(placement_download.value.path()).read_text())
+        assert "regionalResilience" in data, resilience.inner_text()
+        r=data["regionalResilience"]
+        assert r["state"]=="calculated" and r["capacityVerified"] is False
+        assert r["source"]["sha256"]==manifest["files"][r["source"]["name"]]["sha256"]
+        assert r["resilient"]["peak"]<=min(r["balanced"]["peak"],r["concentrated"]["peak"])+1e-5*max(1,r["achieved"])
+        assert abs(sum(x["increment"] for x in r["resilient"]["rows"])-r["achieved"])<=1e-5*max(1,r["achieved"])
+        resilience.get_by_label("Целевой прирост отгрузок, %").fill("8")
+        with page.expect_download() as placement_reset:
+            page.locator("#dev-plan-download").click()
+        assert "regionalResilience" not in json.loads(Path(placement_reset.value.path()).read_text())
+    adaptive=scenario["adaptiveForecast"]
+    assert adaptive["adopted"] is False
+    ah=page.locator("#dev-plan-adaptive-forecast")
+    assert ah.count()==1
+    if adaptive["state"]=="calculated":
+        ah.locator("summary").click()
+        assert "Адаптивный ансамбль" in ah.inner_text()
+        for r in adaptive["results"]:
+            if r["state"]!="calculated":
+                continue
+            assert r["count"]==len(r["evaluated"])>=5
+            for e in r["evaluated"]+[r["current"]]:
+                assert abs(sum(e["weights"])-1)<1e-8
+                assert all(x["outcomeYear"]<=e["origin"] for x in e["training"])
+            assert all(x>=0 for x in r["metrics"].values())
+    health=scenario["forecastHealth"]
+    assert health["adopted"] is False
+    hh=page.locator("#dev-plan-forecast-health")
+    assert hh.count()==1
+    if health["state"]=="calculated":
+        hh.locator("summary").click()
+        assert "Медиана темпов" in hh.inner_text()
+        assert health["regime"]["threshold"]>=2
+        assert health["reviewRequired"]==bool(health["signals"])
+        for r in health["metrics"]:
+            if r["state"]!="calculated":
+                continue
+            for m in r["monitoring"]+[r["current"]]:
+                assert len(m["recentOutcomes"])==3
+                assert 5<=len(m["earlierOutcomes"])<=10
+                assert max(m["earlierOutcomes"])<min(m["recentOutcomes"])
+                assert max(m["recentOutcomes"])<=m["asOf"]
+                assert m["review"]==(m["degraded"] or m["underperforms"])
+    router=page.locator("#dev-plan-tool-router")
+    assert router.count()==1
+    question=router.get_by_label("Вопрос для подбора инструментов")
+    question.fill("Инвестиции и кредит")
+    router.get_by_role("button",name="Подобрать инструменты").click()
+    assert "Инвестиции и производственные мощности" in router.inner_text()
+    assert "Финансовая реализуемость" in router.inner_text()
+    assert "Передать результаты ИИ" in router.inner_text()
+    router.get_by_role("button",name="Открыть модуль").first.click()
+    assert page.locator("#dev-plan-joint-investment").evaluate("(el)=>el.open")
+    # Close details again: later tests intentionally open these sections.
+    page.locator("#dev-plan-joint-investment").evaluate("(el)=>el.open=false")
+    question.fill("Привет")
+    router.get_by_role("button",name="Подобрать инструменты").click()
+    assert "Не найдена поддерживаемая тема" in router.inner_text()
+    assert router.get_by_role("button",name="Передать результаты ИИ").count()==0
+    question.fill("")
     rf=scenario["regionalFiscal"]
     assert rf["state"]=="calculated"
     assert "Территориальные и финансовые условия альтернатив" in page.locator("#dev-plan-result").inner_text()
