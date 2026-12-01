@@ -964,3 +964,21 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(core.developmentTaskBatch("Привет",report,[],handlers).state,"unmatched");
  console.log("Task batch: explicit approvals, independent failures, reuse and assumption snapshots");
 }
+
+{
+ const a="a".repeat(64),b="b".repeat(64),c="c".repeat(64),m={data_fingerprint:a,files:{"compare.json":{sha256:b},"economic-ai-agents.json":{sha256:c},"normalized-observations.json":{sha256:b},"sectors.json":{sha256:b}}};
+ const checks=[["macro","Инвестиции","constraint"],["macro","Трудовые ресурсы","within"],["sector","Спрос","constraint"],["capacity","Мощности","within"],["regional","Регионы","within"],["fiscal","Бюджет","within"],["programmes","Программы","unknown"],["enterprises","Предприятия","unknown"]].map(([domain,label,state])=>({domain,label,state}));
+ const report={fingerprint:a,source:{name:"compare.json",sha256:b},variants:[{id:"target"}],review:{variants:[{id:"target",checks,jointFeasibility:"not_established"}]}};
+ const entry={sha256:c,data:{schema:1,built:"2026-01-01",agents:[{id:"planning",state:"attention"},{id:"discovery",state:"ok"}],research_queue:{schema:1,tasks:[{owner:"planning",state:"blocked",blockers:["quality"]}]}}};
+ const publication={schema:1,fingerprint:a,researchQueue:{schema:1,fingerprint:a,agentSha256:c,tasks:[{id:"scenario-sector"}]},researchExecution:{schema:1,fingerprint:a,sources:[{name:"normalized-observations.json",state:"verified",sha256:b}],rows:[{id:"scenario-sector",state:"evidence_found",sources:["normalized-observations.json"],taskResolved:false,findings:[{title:"Reference",kind:"reference_observation",source:"https://example.org/data",dataset:"normalized-observations.json",year:2025},{title:"Unsafe",kind:"document_candidate",source:"javascript:alert(1)",dataset:"normalized-observations.json"}]}]}};
+ const run=(e=entry,p=publication)=>core.developmentAgentBridge(report,m,e,p),r=run();
+ assert.equal(r.counts.tasks,4);assert.equal(r.counts.withHints,1);assert.equal(r.agentSource.sha256,c);
+ const s=r.rows.find(x=>x.id==="sector");assert.equal(s.queueState,"blocked");assert.deepEqual(s.blockers,["quality"]);assert.equal(s.inputs[0].state,"registered");assert.equal(s.hints.length,1);
+ assert.equal(r.rows.find(x=>x.id==="investment").inputs[0].state,"used_in_report");
+ assert.ok(r.rows.every(x=>!x.taskResolved&&!x.planningEligible&&x.hints.every(h=>!h.planningEligible)));
+ assert.equal(run(null).agentSource,null);assert.equal(run(null).counts.withHints,0);
+ assert.equal(run(entry,{...publication,fingerprint:b}).counts.withHints,0);
+ const stale=structuredClone(publication);stale.researchExecution.sources[0].sha256=c;assert.equal(run(entry,stale).counts.withHints,0);
+ assert.throws(()=>core.developmentAgentBridge({...report,fingerprint:b},m,entry,publication));
+ console.log("Agent bridge: current scenario gaps, verified agent states, candidate-only hints and stale hash rejection");
+}
