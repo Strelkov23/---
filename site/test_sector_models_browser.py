@@ -386,6 +386,24 @@ with sync_playwright() as p:
         with page.expect_download() as substitution_reset:
             page.locator("#dev-plan-download").click()
         assert "supplySubstitution" not in json.loads(Path(substitution_reset.value.path()).read_text())
+    critical=page.locator("#dev-plan-supply-criticality")
+    assert critical.count()==1
+    if scenario["sectorMix"]["state"]=="calculated":
+        critical.locator("summary").click()
+        critical.get_by_role("button",name="Найти критические зависимости").click()
+        with page.expect_download() as critical_download:
+            page.locator("#dev-plan-download").click()
+        data=json.loads(Path(critical_download.value.path()).read_text())
+        assert "supplyCriticality" in data, critical.inner_text()
+        c=data["supplyCriticality"]
+        assert c["state"]=="calculated" and c["enterpriseLinksEstablished"] is False
+        assert len(c["rows"])==len(c["base"]["groups"])
+        assert sorted(c["restorationOrder"])==list(range(len(c["rows"])))
+        assert all(r["isolatedLoss"]>=0 and r["restorationGain"]>=0 for r in c["rows"])
+        critical.get_by_label("Сокращение мощности каждой группы, %").fill("40")
+        with page.expect_download() as critical_reset:
+            page.locator("#dev-plan-download").click()
+        assert "supplyCriticality" not in json.loads(Path(critical_reset.value.path()).read_text())
     allocation=scenario["annualAllocation"]
     assert allocation["jointFeasibility"]=="not_established"
     if allocation["state"]=="calculated":
