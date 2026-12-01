@@ -1022,6 +1022,16 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      node("p","Целевой сбор статистики при последнем обновлении: запрошено направлений "+ac.requested.length+", проверено рядов "+ac.attempted.length+", получено непустых рядов "+ac.populated.length+".",detail);
      if(ac.populated.length)node("p","Получены ряды: "+ac.populated.filter(x=>typeof x==="string"&&/^[A-Z0-9_.-]{1,80}$/.test(x)).join(", ")+". Это новые или обновлённые справочные наблюдения, а не автоматически принятые коэффициенты моделей.",detail);
     }
+    const admission=ex.admission,supplement=ex.referenceSupplement;
+    if(admission?.scope==="reference_admission_screen_only"&&Array.isArray(admission.rows)&&admission.rows.length<=16&&admission.planningEligibleCount===0){
+     const screen=node("details","",detail);screen.id="dev-plan-reference-admission";node("summary","Проверка новых статистических рядов",screen);
+     const names={already_registered:"Уже зарегистрирован",candidate_extension:"Кандидат на расширение",candidate_new_series:"Кандидат: новый ряд",conflict:"Противоречие",insufficient_metadata:"Недостаточно метаданных",no_candidate:"Нет нового наблюдения",inputs_unavailable:"Недоступна база сверки"};
+     for(const r of admission.rows)if(typeof r.code==="string"&&Object.hasOwn(names,r.state))node("p",r.code+" — "+names[r.state],screen);
+     if(supplement?.scope==="reference_supplement_only"&&supplement.planningEligibleCount===0&&Array.isArray(supplement.series)&&supplement.series.length<=16){
+      node("p","Справочное дополнение: "+supplement.seriesCount+" рядов, "+supplement.observationCount+" новых наблюдений. Исходный архив не изменён. В расчётное ядро не допущены.",screen);
+      for(const r of supplement.series){if(typeof r.title!=="string"||typeof r.unit!=="string"||!r.values||r.planningEligible!==false)continue;const years=Object.keys(r.values).filter(y=>/^\d{4}$/.test(y)).sort();if(!years.length)continue;const year=years.at(-1);node("p",r.title+" · "+year+" г. · "+String(r.values[year])+" "+r.unit,screen);}
+     }
+    }
     const labels={evidence_found:"Найдены материалы",not_configured:"Нет поискового маршрута",inputs_unavailable:"Каталог недоступен",no_match:"Совпадений нет"};
     for(const x of ex.rows){
      const t=rq.tasks.find(t=>t.id===x.id);if(!t||!Object.hasOwn(labels,x.state)||!Array.isArray(x.findings)||x.findings.length>7)continue;

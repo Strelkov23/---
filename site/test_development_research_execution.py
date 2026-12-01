@@ -46,6 +46,24 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(screen([self.r],{**candidate,"unit":""})["state"],"insufficient_metadata")
         self.assertEqual(screen([self.r,self.r])["state"],"conflict")
         self.assertEqual(screen([self.r],{**candidate,"status":"error"})["state"],"no_candidate")
+    def test_reference_supplement(self):
+        code=self.r["series"]
+        candidate={"status":"ok","title":self.r["title"],"unit":self.r["unit"],"definition":"Labor force definition","success":"2026-01-01T00:00:00Z","url":"https://api.worldbank.org/v2/country/RUS/indicator/"+code+"?format=json&per_page=200","values":{"2024":42,"2025":43,"2026":44}}
+        normalized={"rows":[self.r]}
+        discovered={"rows":{code:candidate}}
+        sources=[{"name":x.OBS,"state":"verified","sha256":"a"*64},{"name":x.WDI,"state":"verified","sha256":"b"*64}]
+        screen=x.observation_admission(normalized,discovered,[code],2025)
+        supplement=x.reference_supplement(normalized,discovered,screen,sources,2025)
+        self.assertEqual(supplement["observationCount"],1)
+        self.assertEqual(supplement["series"][0]["values"],{"2025":"43"})
+        self.assertFalse(supplement["series"][0]["planningEligible"])
+        self.assertEqual(normalized["rows"],[self.r])
+        missing=x.observation_admission(None,discovered,[code],2025)
+        self.assertEqual(missing["rows"][0]["state"],"inputs_unavailable")
+        self.assertEqual(x.reference_supplement(None,discovered,missing,sources,2025)["series"],[])
+        self.assertEqual(x.reference_supplement(normalized,discovered,screen,sources[:1],2025)["series"],[])
+        conflict={"rows":{code:{**candidate,"values":{"2024":41,"2025":43}}}}
+        self.assertEqual(x.reference_supplement(normalized,conflict,x.observation_admission(normalized,conflict,[code],2025),sources,2025)["series"],[])
     def test_unrelated_archive(self):
         with self.assertRaises(ValueError):x.execute(".",self.m,{**self.q,"fingerprint":"b"*64})
 
