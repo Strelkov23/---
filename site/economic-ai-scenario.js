@@ -823,6 +823,49 @@ const EconomicAIScenario=(function scenarioCore(){
   });
   return {state:results.some(r=>r.state==="calculated")?"calculated":"unavailable",reason:results.some(r=>r.state==="calculated")?null:"Недостаточно исторических наблюдений.",method:"matured_forecast_inverse_error_ensemble",ids,results,adopted:false,note:"Адаптивный ансамбль: неизменный ВВП и медианы темпов за 3, 5, 10 лет (границы −10…20%). Вес обратно пропорционален 1 плюс MAPE последних до десяти уже завершённых прогнозов того же горизонта; минимум пять. На каждом исходном году используются только результаты, конечный год которых уже наступил. Показатели сравниваются на одинаковых исходных годах с равновесным ансамблем и отдельными методами. Текущая редакция данных, а не архив публикаций на дату прогноза. Перекрывающиеся горизонты зависимы, выигрыш не гарантируется. Веса пересчитываются при обновлении ряда; пользовательская цель и базовые параметры не заменяются."};
  }
+ // Monitor growth regimes and matured forecast errors without modifying the plan.
+ function developmentForecastHealth(bases,plan,adaptive){
+  const end=plan?.base?.year,unavailable=reason=>({state:"unavailable",reason,adopted:false});
+  if(!Array.isArray(bases)||!Number.isInteger(end))return unavailable("Нет исторической базы.");
+  const history=bases.filter(r=>Number.isInteger(r.year)&&r.year>=end-35&&r.year<=end),valid=x=>Number.isFinite(x)&&x>0,by=new Map(history.map(r=>[r.year,r.gdp])),mean=a=>a.reduce((s,x)=>s+x/a.length,0);
+  if(by.size!==history.length||history.some(r=>!valid(r.gdp)))return unavailable("Неоднозначный ряд ВВП.");
+  const median=a=>quantile(a,.5),close=(a,b)=>Math.abs(a-b)<=1e-8*Math.max(1,Math.abs(a),Math.abs(b));
+  function regime(origin){
+   const values=Array.from({length:11},(_,i)=>by.get(origin-10+i));
+   if(!values.every(valid))return null;
+   const growth=values.slice(1).map((x,i)=>100*(x/values[i]-1));
+   if(!growth.every(Number.isFinite))return null;
+   const earlier=growth.slice(0,7),recent=growth.slice(7),old=median(earlier),now=median(recent),mad=median(earlier.map(x=>Math.abs(x-old))),threshold=Math.max(2,3*1.4826*mad),delta=now-old;
+   return {origin,earlierYears:[origin-9,origin-3],recentYears:[origin-2,origin],earlierMedian:old,recentMedian:now,mad,threshold,delta,signal:Math.abs(delta)>=threshold?(delta>0?"upshift":"downshift"):"no_signal"};
+  }
+  const latest=regime(end);
+  if(!latest)return unavailable("Нет десяти последовательных годовых изменений ВВП.");
+  const regimes=[];
+  for(let year=end-25;year<=end;year++){const r=regime(year);if(r)regimes.push(r);}
+  const metrics=[];
+  for(const years of [1,3,5]){
+   const unavailableH={years,state:"unavailable",reason:"Нужно не менее восьми завершённых проверок."};
+   const h=adaptive?.results?.find(x=>x.years===years);
+   if(h?.state!=="calculated"||!Array.isArray(h.evaluated)){metrics.push(unavailableH);continue;}
+   const rows=h.evaluated;
+   if(rows.some((r,i)=>!Number.isInteger(r.origin)||r.outcomeYear!==r.origin+years||r.outcomeYear>end||(i>0&&r.origin<=rows[i-1].origin)||!valid(r.actual)||!valid(r.adaptive)||!close(r.actual,by.get(r.outcomeYear))||!Array.isArray(r.forecasts)||r.forecasts.length!==4||!r.forecasts.every(valid)||!close(r.forecasts[0],by.get(r.origin))||!close(r.adaptiveError,Math.abs(100*(r.adaptive/r.actual-1)))||!Array.isArray(r.training)||r.training.some(t=>!Number.isInteger(t.origin)||t.outcomeYear!==t.origin+years||t.outcomeYear>r.origin)))throw Error("Несогласованные исходы прогнозов.");
+   function check(asOf){
+    const past=rows.filter(r=>r.outcomeYear<=asOf);
+    if(past.length<8)return null;
+    const window=past.slice(-13),recent=window.slice(-3),earlier=window.slice(0,-3),err=(r,i)=>Math.abs(100*(r.forecasts[i]/r.actual-1));
+    const priorMAE=mean(earlier.map(r=>r.adaptiveError)),recentMAE=mean(recent.map(r=>r.adaptiveError)),flatMAE=mean(recent.map(r=>err(r,0))),medianMAE=mean(recent.map(r=>err(r,3))),threshold=Math.max(priorMAE+2,priorMAE*1.5),degraded=recentMAE>=threshold,underperforms=recentMAE>Math.min(flatMAE,medianMAE)+1;
+    return {asOf,earlierOutcomes:earlier.map(r=>r.outcomeYear),recentOutcomes:recent.map(r=>r.outcomeYear),priorMAE,recentMAE,flatMAE,medianMAE,threshold,degraded,underperforms,review:degraded||underperforms};
+   }
+   const current=check(end);
+   if(!current){metrics.push(unavailableH);continue;}
+   const monitoring=rows.map(r=>check(r.outcomeYear)).filter(Boolean);
+   metrics.push({years,state:"calculated",current,monitoring});
+  }
+  const signals=[];
+  if(latest.signal!=="no_signal")signals.push({id:"growth_shift",year:end,direction:latest.signal});
+  for(const h of metrics)if(h.state==="calculated"&&h.current.review)signals.push({id:"forecast_review",years:h.years,year:end});
+  return {state:"calculated",baseYear:end,regime:latest,regimes,metrics,signals,reviewRequired:signals.length>0,adopted:false,note:"Диагностические сигналы, не статистически доказанные структурные разрывы. Медиана роста за последние три года сравнивается с предыдущими семью; порог — максимум 2 п.п. и трёх масштабированных MAD. Для каждого горизонта сравниваются MAPE последних трёх завершённых прогнозов и пяти–десяти предшествующих; ухудшение — не менее 2 п.п. и в 1,5 раза, либо отставание от лучшей из двух баз на 1 п.п. Все ошибки доступны к указанному году; используется текущая редакция статистики, не исторические публикации. Перекрывающиеся горизонты зависимы. Пороги условны, сигнал требует проверки; параметры и цель не изменяются."};
+ }
  // Investment financing stress test: distinguish nominal observed shares
  // from a hypothetical budget denominated in constant-price GDP.
  function developmentInvestmentSensitivity(bases,plan,calculate){
@@ -1477,7 +1520,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentRegionalLogistics,developmentRegionalResilience,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentAdaptiveForecast,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentSupplyNetwork,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentRegionalLogistics,developmentRegionalResilience,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentAdaptiveForecast,developmentForecastHealth,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentSupplyNetwork,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -2043,6 +2086,19 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      for(const r of a.results.filter(r=>r.state==="calculated"))node("p",r.years+" лет · текущие веса (без роста / 3 / 5 / 10 лет): "+r.current.weights.map(x=>fmt(x*100)+"%").join(" / ")+". "+(r.beatsBaseline?"На проверенной выборке лучше медианы 10 лет и неизменного ВВП.":"Улучшение относительно обеих баз не установлено."),adaptiveHost);
     }else node("p",adaptiveForecast.reason,adaptiveHost);
    }catch{adaptiveForecast={state:"unavailable",adopted:false,reason:"Проверка ансамбля не пройдена."};node("p",adaptiveForecast.reason,adaptiveHost);}
+   let forecastHealth={state:"unavailable",adopted:false,reason:"Нет проверенного ряда."};
+   const healthHost=node("details","",result);healthHost.id="dev-plan-forecast-health";node("summary","Контроль качества прогнозов и изменения темпов роста",healthHost);
+   try{
+    forecastHealth=C.developmentForecastHealth(bases,plan,adaptiveForecast);
+    if(forecastHealth.state==="calculated"){
+     const a=forecastHealth,g=a.regime;node("p",a.note,healthHost);
+     node("p","Медиана темпов: предыдущие 7 лет "+fmt(g.earlierMedian)+"%; последние 3 года "+fmt(g.recentMedian)+"%; разность "+fmt(g.delta)+" п.п.; порог "+fmt(g.threshold)+" п.п.",healthHost);
+     node("p",a.reviewRequired?"Обнаружены диагностические сигналы: рекомендуется проверить модель.":"По заданным правилам сигналы не выявлены. Это не подтверждение точности.",healthHost);
+     const w=node("div","",healthHost);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();
+     for(const l of ["Горизонт, лет","Предыдущая MAPE, %","Последняя MAPE, %","Порог ухудшения, %","Без роста, %","Медиана 10 лет, %","Контроль"]){const th=node("th",l,h);th.scope="col";}
+     const b=t.createTBody();for(const r of a.metrics){const row=b.insertRow();row.insertCell().textContent=r.years;if(r.state!=="calculated"){const c=row.insertCell();c.colSpan=6;c.textContent=r.reason;continue;}const m=r.current;for(const x of [m.priorMAE,m.recentMAE,m.threshold,m.flatMAE,m.medianMAE].map(fmt))row.insertCell().textContent=x;row.insertCell().textContent=m.review?"Проверить":"Нет сигнала";}
+    }else node("p",forecastHealth.reason,healthHost);
+   }catch{forecastHealth={state:"unavailable",adopted:false,reason:"Проверка качества не пройдена."};node("p",forecastHealth.reason,healthHost);}
    let investmentSensitivity={state:"unavailable",reason:"Нет сопоставимого расчёта."};
    const sensitivityHost=node("details","",result);sensitivityHost.id="dev-plan-investment-sensitivity";node("summary","Инвестиционные пороги и чувствительность",sensitivityHost);
    try{
@@ -2271,7 +2327,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     const d=node("details","",decisionHost);node("summary","Предпосылки каждого варианта",d);
     for(const x of decisions.rows){node("h4",x.title,d);for(const q of x.conditions)node("p",q,d);}
    }catch{decisions={state:"unavailable",reason:"Проверка реестра не пройдена."};node("p",decisions.reason,decisionHost);}
-   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,bankEvidence,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,demandLink,resourceCalendar,calibration,horizonValidation,horizonTournament,adaptiveForecast,investmentSensitivity,robustness,enterpriseHistory,chainAllocation,annualAllocation,jointInvestment,enterpriseFinance,decisions};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
+   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,bankEvidence,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,demandLink,resourceCalendar,calibration,horizonValidation,horizonTournament,adaptiveForecast,forecastHealth,investmentSensitivity,robustness,enterpriseHistory,chainAllocation,annualAllocation,jointInvestment,enterpriseFinance,decisions};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
    if(watch&&!isPinned&&watch.endYear===plan.base.year+plan.years&&watch.target===request.target){try{const next=C.developmentRevisionAppend(watch,C.developmentRevisionSnapshot(report,m));if(next!==watch&&persist(next))watchStatus.textContent="Сценарий пересчитан; новая версия сохранена.";else if(next===watch)watchStatus.textContent="Расчёт повторён; существенных изменений нет.";}catch{watchStatus.textContent="Расчёт выполнен, но новая версия истории не сохранена.";}}
    status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
