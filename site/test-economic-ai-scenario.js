@@ -659,3 +659,27 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentAnnualAllocation(matrix,broken,R.solve));
  console.log("Annual allocation: protected proportional floors, resource bounds, dual checks and fixed calendar");
 }
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A"],output:[100000],demand:[100000],imports:[0],effects:[[100000]]};
+ const p={years:3,spare:0,investment:10,capitalRatio:1,depreciation:50,importLimit:0,allocation:"maximin",growth:[20]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:p,rows:D.calculate(matrix,p)}]};
+ const r=core.developmentJointInvestment(matrix,mix,R.solve);
+ assert.equal(r.state,"calculated");assert.equal(r.periods.length,3);
+ assert.ok(Math.abs(r.periods[0].realized)<1e-6);
+ assert.ok(Math.abs(r.periods[1].realized-10)<1e-6);
+ assert.ok(Math.abs(r.periods[2].realized-15)<1e-6);
+ assert.ok(Math.abs(r.total-25)<1e-6);
+ assert.equal(r.periods[2].investment,0);
+ assert.ok(r.total>=r.baseline-1e-6&&r.dualGap<1e-6);
+ const zero={...p,investment:0};
+ const z=core.developmentJointInvestment(matrix,{state:"calculated",variants:[{id:"uniform",params:zero,rows:D.calculate(matrix,zero)}]},R.solve);
+ assert.equal(z.total,0);
+ const labor={...p,labor:{cap:3,productivity:0,intensity:[1]}};
+ const l=core.developmentJointInvestment(matrix,{state:"calculated",variants:[{id:"uniform",params:labor,rows:D.calculate(matrix,labor)}]},R.solve);
+ assert.ok(Math.abs(l.total-6)<1e-6);
+ assert.ok(l.periods.every(x=>x.laborUsed<=3+1e-6));
+ assert.equal(core.developmentJointInvestment(matrix,{},R.solve).state,"unavailable");
+ assert.throws(()=>core.developmentJointInvestment(matrix,mix,()=>({x:[100]})));
+ console.log("Joint investment: analytic optimum, commissioning lag, depreciation, labor and zero budget");
+}

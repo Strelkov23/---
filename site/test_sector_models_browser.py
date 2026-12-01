@@ -288,6 +288,15 @@ with sync_playwright() as p:
     assert ca["state"]=="calculated" and 3<=len(ca["results"])<=6
     assert page.locator("#dev-plan-chain-allocation").count()==1
     assert page.locator("#dev-plan-annual-allocation").count()==1
+    assert page.locator("#dev-plan-joint-investment").count()==1
+    joint=scenario["jointInvestment"]
+    assert joint["jointFeasibility"]=="not_established"
+    if scenario["years"]<=10 and scenario["annualAllocation"]["state"]=="calculated":
+        assert joint["state"]=="calculated"
+    if joint["state"]=="calculated":
+        assert len(joint["periods"])==scenario["years"]
+        assert joint["total"]>=joint["baseline"]-1e-5*max(1,joint["baseline"])
+        assert joint["periods"][-1]["investment"]==0
     allocation=scenario["annualAllocation"]
     assert allocation["jointFeasibility"]=="not_established"
     if allocation["state"]=="calculated":
