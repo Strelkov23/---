@@ -1024,3 +1024,22 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentRevisionAppend(w2,{...a,research:{...a.research,signals:["invented"]}}));
  console.log("Research memory: backwards compatibility, changed sources, incomplete comparisons and bounded snapshots");
 }
+
+
+{
+ const sha="a".repeat(64),fingerprint="b".repeat(64),built="2026-12-01T10:00:00Z";
+ const manifest={built,data_fingerprint:fingerprint,files:{"compare.json":{sha256:sha}}};
+ const inputs=core.developmentRevisionInputs(manifest).hashes;
+ const request={endYear:2030,years:null,target:null},href="scenario.html?dev-plan=test#development-planner";
+ const v={built,fingerprint,modelSchema:core.developmentSchema,baseYear:2025,endYear:2030,growth:2,gdp:2e12,investmentGap:1e9,laborGap:1e6,inputs,verified:["compare.json"],autonomy:{adopted:false,jointFeasibility:"not_established",forecast:{state:"calculated",rows:[{years:1,count:5,estimate:2.1e12,mape:{adaptive:2}}]}}};
+ const receipt={schema:1,built,fingerprint,cases:[{endYear:2030,target:null,state:"calculated",current:v},{endYear:2035,target:4,state:"unavailable",current:null}]};
+ const run=(r=request,d=receipt,m=manifest)=>core.developmentPublishedAnswer(r,d,m,href);
+ assert.ok(run().answer.includes("Повторный расчёт не запускался"));
+ assert.ok(run().answer.includes("MAPE"));assert.equal(run().sources[0].id,"development-plan");
+ assert.equal(run({...request,target:4}),null);assert.equal(run({...request,endYear:2035,target:4}),null);assert.equal(run({...request,years:5}),null);
+ assert.equal(run(request,{...receipt,built:"2026-11-30"}),null);
+ const stale=structuredClone(receipt);stale.cases[0].current.inputs["compare.json"]="c".repeat(64);assert.equal(run(request,stale),null);
+ const adopted=structuredClone(receipt);adopted.cases[0].current.autonomy.adopted=true;assert.equal(run(request,adopted),null);
+ const old=structuredClone(receipt);old.cases[0].current.modelSchema--;assert.equal(run(request,old),null);
+ console.log("Published scenario reuse: exact request, matching inputs and version, unavailable and adopted rejection");
+}
