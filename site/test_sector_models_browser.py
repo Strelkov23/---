@@ -78,7 +78,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==13
+    assert scenario["schema"]==14
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -223,6 +223,16 @@ with sync_playwright() as p:
         assert all(r["investment"]<=x["params"]["investment"]+1e-5 for r in x["rows"])
         if x["id"] in ip["preferred"]:
             assert x["summary"]["cumulativeRealized"]>=max(y["summary"]["cumulativeRealized"] for y in ip["variants"])-1e-8*max(1,x["summary"]["cumulativeRealized"])
+    mix=scenario["sectorMix"]
+    assert mix["state"]=="calculated" and len(mix["variants"])==4 and mix["preferred"]
+    assert "Дифференцированные отраслевые сценарии" in page.locator("#dev-plan-result").inner_text()
+    for x in mix["variants"]:
+        assert math.isclose(x["summary"]["terminalTarget"],mix["target"],rel_tol=1e-8,abs_tol=1e-5)
+        assert all(0<=g<=20 for g in x["params"]["growth"])
+        assert len(x["rows"])==scenario["years"]
+        assert all(r["investment"]<=x["params"]["investment"]+1e-5 and r["actualImport"]<=x["params"]["importLimit"]+1e-5 for r in x["rows"])
+        if x["id"] in mix["preferred"]:
+            assert x["summary"]["terminalRealized"]>=max(y["summary"]["terminalRealized"] for y in mix["variants"])-1e-8*max(1,x["summary"]["terminalRealized"])
     finite_result(scenario)
     page.locator("#dev-plan-download-ai").click()
     assert manifest["data_fingerprint"] in page.locator("#gea-model-preview").inner_text()
