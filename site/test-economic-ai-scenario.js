@@ -604,3 +604,21 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(r2.state,"calculated");assert.deepEqual(r2.metrics.map(x=>x.trainMAPE),r.metrics.map(x=>x.trainMAPE));assert.equal(r2.selectedWindow,r.selectedWindow);
  console.log("Multi-horizon tournament: embargo, tie retention and holdout isolation");
 }
+
+{
+ const D=require("./dynamic-plan.js"),matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[50000,1000],effects:[[300000,10000],[10000,5000]]};
+ const plan={base:{year:2024},years:4,variants:[{id:"target",params:{growth:5}}]};
+ const resources={state:"calculated",initial:{params:{years:4,spare:5,investment:20,capitalRatio:3,depreciation:5,importLimit:5,allocation:"maximin",growth:[5,5]}}};
+ const r=core.developmentDemandLink(plan,matrix,resources,D.calculate);
+ assert.equal(r.state,"calculated");assert.equal(r.empiricallyCalibrated,false);assert.equal(r.jointFeasibility,"not_established");
+ assert.equal(r.cases.length,3);assert.equal(r.cases[1].demandGrowth,5);
+ assert.ok(r.cases.every(x=>x.state==="calculated"&&x.periods.length===4&&x.periods.every(y=>y.realized<=y.target+1e-8)));
+ assert.ok(r.cases[0].terminal.target<r.cases[1].terminal.target&&r.cases[1].terminal.target<r.cases[2].terminal.target);
+ assert.ok(r.cases.every(x=>x.terminal.macroYear===2028&&x.terminal.gdpIndex===r.cases[1].terminal.gdpIndex));
+ assert.equal(plan.variants[0].params.growth,5);
+ const high=core.developmentDemandLink({...plan,variants:[{id:"target",params:{growth:20}}]},matrix,resources,D.calculate);
+ assert.equal(high.cases[2].state,"outside_model");
+ const neg=core.developmentDemandLink({...plan,variants:[{id:"target",params:{growth:-1}}]},matrix,resources,D.calculate);
+ assert.equal(neg.state,"unavailable");assert.equal(core.developmentDemandLink(plan,matrix,resources,()=>[]).state,"unavailable");
+ console.log("GDP-demand link sensitivity: explicit assumptions, common target, bounds and annual balance");
+}
