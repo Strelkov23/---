@@ -155,6 +155,7 @@ jobs:
           CHROME_BIN=$(command -v google-chrome) python3 ../test_chat_release_browser.py
           CHROME_BIN=$(command -v google-chrome) python3 ../test_global_browser.py
           CHROME_BIN=$(command -v google-chrome) python3 ../test_sector_models_browser.py
+          CHROME_BIN=$(command -v google-chrome) python3 ../development_public_replay.py --require-calculated
           CHROME_BIN=$(command -v google-chrome) python3 ../test_visual_system.py
           CHROME_BIN=$(command -v google-chrome) python3 ../test_iv_browser.py
       - name: Save offline quality report
