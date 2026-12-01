@@ -464,3 +464,13 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentDecisionEvidence({...report,decisions:{...d,rows:[{...d.rows[0],financingEstablished:true}]}}));
  console.log("Decision AI packet: bounded cards, recomputed choice, no false funding claims");
 }
+
+{
+ const plan={base:{year:2025},years:5,variants:[{id:"target",params:{growth:4}}]};
+ const d=core.developmentDecisions(plan,{variants:[]},{},{},{});
+ const report={decisions:d,investmentSensitivity:{state:"calculated"},chainAllocation:{state:"calculated"}};
+ const routes=core.developmentDecisionActions(report);
+ assert.deepEqual(routes.map(x=>x.id),["investment","chains","research"]);
+ assert.ok(routes.every(x=>x.section.startsWith("dev-plan-")));
+ console.log("Decision routes: missing models are directed to research instead of fabricated results");
+}

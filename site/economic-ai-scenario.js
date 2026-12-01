@@ -760,6 +760,22 @@ const EconomicAIScenario=(function scenarioCore(){
  }
  // A dedicated decision-analysis packet. No new assumptions or unrestricted
  // commands are accepted from the language model.
+ function developmentDecisionActions(report){
+  const row=report?.decisions?.rows?.find(x=>x.id==="requested");
+  if(!row||!Array.isArray(row.checks)||report.decisions.state!=="calculated")throw Error("Нет проверенного реестра.");
+  const routes={
+   macro:{id:"investment",label:"Проверить инвестиционные пороги",section:"dev-plan-investment-sensitivity",ready:report.investmentSensitivity?.state==="calculated"},
+   sector:{id:"chains",label:"Проверить распределение спроса и ограничения поставщиков",section:"dev-plan-chain-allocation",ready:report.chainAllocation?.state==="calculated"},
+   regional:{id:"regions",label:"Проверить территориальные предпосылки",section:"dev-plan-decisions",ready:report.regionalFiscal?.state==="calculated"},
+   fiscal:{id:"budget",label:"Сопоставить бюджетные ограничения",section:"dev-plan-decisions",ready:report.regionalFiscal?.state==="calculated"},
+   capacity:{id:"capacity",label:"Проверить устойчивость отраслевых сценариев",section:"dev-plan-sector-robustness",ready:report.robustness?.state==="calculated"},
+   programmes:{id:"research",label:"Посмотреть задачи на восполнение данных",section:"dev-plan-public",ready:true},
+   enterprises:{id:"enterprises",label:"Проверить документальные наблюдения предприятий",section:"dev-plan-enterprise-history",ready:report.enterpriseHistory?.state==="calculated"}
+  };
+  return row.checks.filter(x=>["constraint","unknown"].includes(x.state)&&Object.hasOwn(routes,x.id)).map(x=>{
+   const a=routes[x.id];return {id:a.ready?a.id:"research",domain:x.id,label:a.ready?a.label:"Посмотреть задачи на восполнение данных",section:a.ready?a.section:"dev-plan-public"};
+  }).filter((x,i,all)=>all.findIndex(y=>y.id===x.id)===i);
+ }
  function developmentDecisionEvidence(report){
   const d=report?.decisions,hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x),num=x=>{if(!Number.isFinite(x))throw Error("Некорректное число.");return String(Number(x.toPrecision(10)));};
   if(d?.state!=="calculated"||!hash(report.fingerprint)||!hash(report.source?.sha256)||!Number.isInteger(d.endYear)||!Array.isArray(d.rows)||!d.rows.length||d.rows.length>14||!Array.isArray(d.preferred)||d.rows[0].id!=="requested")throw Error("Нет проверенного реестра решений.");
@@ -778,8 +794,9 @@ const EconomicAIScenario=(function scenarioCore(){
   for(const [title,rows] of groups)add(title,rows.length?rows.map(condensed).join(". ")+". Обозначения: да — условно проходит, ? — не установлено.":"Рассчитанные альтернативы этой группы отсутствуют.",limit);
   const checks=d.rows[0].checks.filter(c=>c.state!=="within").map(c=>c.title);
   if(checks.some(x=>typeof x!=="string"||x.length>100))throw Error("Некорректные названия проверок.");
-  add("Приоритеты проверки планового решения","Ограничения или неизвестные результаты исходной цели: "+(checks.join("; ")||"нет в перечисленных проверках")+". Госпрограммы и предприятия нельзя считать обеспеченными без отдельных данных. SHA-256 макробазы "+report.source.sha256+".","Предлагать только проверяемые следующие исследования и расчёты; не утверждать снятие ограничений, не менять цель и не выдумывать числа.");
-  return {kind:"development-decisions",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
+  const actions=developmentDecisionActions(report);
+  add("Приоритеты проверки планового решения","Ограничения или неизвестные результаты исходной цели: "+(checks.join("; ")||"нет в перечисленных проверках")+". Доступные действия: "+(actions.map(a=>a.id).join(", ")||"нет")+". SHA-256 макробазы "+report.source.sha256+".","Предлагать только проверяемые следующие исследования и расчёты; не утверждать снятие ограничений, не менять цель и не выдумывать числа.");
+  return {kind:"development-decisions",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length,actions:actions.map(a=>a.id)};
  }
  function developmentEvidence(report){
   const hash=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
@@ -810,7 +827,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence,developmentDecisionEvidence};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{

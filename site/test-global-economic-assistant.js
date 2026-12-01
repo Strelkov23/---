@@ -3401,3 +3401,12 @@ console.log("16 agent coordination checks passed");}
  A.equal(plan.sources.length,5);A.ok(C.utf8Size(JSON.stringify(plan.messages))<=11000);
  console.log("Development chat route, strict context capacity and parser parity checks passed");
 }
+
+{
+ const C=require("./global-economic-assistant.js");
+ const strict="Действие: [action-investment]";
+ require("node:assert/strict").deepEqual(C.decisionActionSelection(strict,["investment"]).map(x=>x.section),["dev-plan-investment-sensitivity"]);
+ require("node:assert/strict").deepEqual(C.decisionActionSelection(strict,["research"]),[]);
+ require("node:assert/strict").deepEqual(C.decisionActionSelection("Действие: [action-investment] https://example.org",["investment"]),[]);
+ require("node:assert/strict").deepEqual(C.decisionActionSelection("Действие: [action-investment]\nДействие: [action-unknown]",["investment"]),[]);
+}

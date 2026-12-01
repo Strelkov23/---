@@ -291,7 +291,7 @@ with sync_playwright() as p:
     assert "Альтернативы с продуктовыми мощностями" in page.locator("#gea-model-preview").inner_text()
     assert "Подготовлено к передаче: 5 из 5" in page.locator("#gea-model-preview").inner_text()
     page.locator("#gea-model-discard").click()
-    page.locator("#gea-toggle").click() if page.locator("#gea-panel").is_visible() else None
+    assert not page.locator("#gea-panel").is_visible()
     page.locator("#dev-plan-download-ai").click()
     assert manifest["data_fingerprint"] in page.locator("#gea-model-preview").inner_text()
     assert "Сценарии развития России" in page.locator("#gea-model-preview").inner_text()
