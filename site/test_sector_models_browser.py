@@ -297,6 +297,22 @@ with sync_playwright() as p:
         assert len(joint["periods"])==scenario["years"]
         assert joint["total"]>=joint["baseline"]-1e-5*max(1,joint["baseline"])
         assert joint["periods"][-1]["investment"]==0
+    priority=page.locator("#dev-plan-investment-priorities")
+    assert priority.count()==1
+    if joint["state"]=="calculated":
+        priority.locator("summary").click()
+        priority.get_by_role("button",name="Рассчитать приоритетный вариант").click()
+        with page.expect_download() as policy_download:
+            page.locator("#dev-plan-download").click()
+        policy_report=json.loads(Path(policy_download.value.path()).read_text())
+        policy=policy_report["investmentPriorities"]
+        assert policy["mode"]=="minimum" and policy["state"]=="calculated"
+        assert 0<=policy["minimumAttainment"]<=1
+        assert len(policy["sectors"])==len(joint["periods"][0]["sectors"])
+        priority.locator("input").first.fill("2")
+        with page.expect_download() as reset_download:
+            page.locator("#dev-plan-download").click()
+        assert "investmentPriorities" not in json.loads(Path(reset_download.value.path()).read_text())
     allocation=scenario["annualAllocation"]
     assert allocation["jointFeasibility"]=="not_established"
     if allocation["state"]=="calculated":
