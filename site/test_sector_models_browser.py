@@ -78,7 +78,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==19
+    assert scenario["schema"]==20
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -267,6 +267,13 @@ with sync_playwright() as p:
         assert x["capacityVerified"] is False and x["supplyLinksVerified"] is False
         assert x["points"][-1]["year"]==x["baseYear"]
         if x["median"] is not None:assert len(x["rates"])>=3
+    ca=scenario["chainAllocation"]
+    assert ca["state"]=="calculated" and 3<=len(ca["results"])<=6
+    assert page.locator("#dev-plan-chain-allocation").count()==1
+    for x in ca["results"]:
+        assert x["allocated"]>=x["proportional"]-1e-6*max(1,ca["target"])
+        assert x["imports"]<=x["importLimit"]+1e-6*max(1,x["importLimit"])
+        assert all(z["allocated"]<=z["target"]+1e-6*max(1,z["target"]) and z["output"]<=z["capacity"]+1e-6*max(1,z["capacity"]) for z in x["sectors"])
     finite_result(scenario)
     page.locator("#dev-plan-watch-save").click()
     saved=page.evaluate("JSON.parse(localStorage.getItem('economic-development-watch-v1'))")
