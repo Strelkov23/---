@@ -30,9 +30,13 @@ def main():
                         body=req.post_data_json
                         messages=body["messages"]
                         assert [m["role"] for m in messages]==["system","user"]
-                        assert "knowledge-1" in messages[0]["content"]
-                        assert "Сценарии развития России" in messages[0]["content"]
-                        assert "Интерпретируй только переданные результаты" in messages[1]["content"]
+                        public=json.loads(messages[1]["content"])
+                        assert set(public)=={"question","archiveMaterials"}
+                        cards=public["archiveMaterials"]
+                        assert [card["id"] for card in cards]==["knowledge-"+str(i) for i in range(1,6)]
+                        assert all(set(card)=={"id","title","description","limit"} and card["limit"] for card in cards)
+                        assert "Сценарии развития России" in cards[0]["title"]
+                        assert "Интерпретируй только переданные результаты" in public["question"]
                         assert 0<body["max_tokens"]<=620
                     except Exception:
                         result["payload_rejected"]=True
