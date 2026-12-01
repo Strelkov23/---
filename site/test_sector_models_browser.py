@@ -304,7 +304,9 @@ with sync_playwright() as p:
         efficiency.get_by_role("button",name="Минимизировать инвестиции").click()
         with page.expect_download() as efficiency_download:
             page.locator("#dev-plan-download").click()
-        efficient=json.loads(Path(efficiency_download.value.path()).read_text())["investmentEfficiency"]
+        efficiency_report=json.loads(Path(efficiency_download.value.path()).read_text())
+        assert "investmentEfficiency" in efficiency_report, efficiency.inner_text()
+        efficient=efficiency_report["investmentEfficiency"]
         cert=efficient["efficiency"]
         assert cert["state"]=="calculated" and cert["minimumInvestment"]<=cert["initialInvestment"]+1e-5*max(1,cert["initialInvestment"])
         assert abs(efficient["total"]-joint["total"])<=1e-5*max(1,joint["total"])
