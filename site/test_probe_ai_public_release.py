@@ -1,6 +1,6 @@
 """Offline regression for the public release probe; no network."""
 import unittest
-from probe_ai_public_release import probe, SCRIPTS, PAGES
+from probe_ai_public_release import probe, SCRIPTS, EXACT_SCRIPTS, PAGES, SCENARIO_IDS
 
 REV = "a" * 40
 BASE = "https://example.test/monitor/"
@@ -11,8 +11,9 @@ HTML = ('<html>' + ''.join('<div id="' + x + '"></div>' for x in
 class ProbeTests(unittest.TestCase):
     def setUp(self):
         self.payload = {"source-version.txt": (REV+"\n").encode()}
-        self.payload.update({x: x.encode() for x in SCRIPTS})
+        self.payload.update({x: x.encode() for x in EXACT_SCRIPTS})
         self.payload.update({x: HTML for x in PAGES})
+        self.payload["scenario.html"]=HTML.replace(b"</html>", (''.join('<div id="'+x+'"></div>' for x in sorted(SCENARIO_IDS))+'<script src="economic-model-evidence.js"></script></html>').encode())
 
     def run_probe(self):
         return probe(BASE, REV, lambda b, n, r: self.payload[n], lambda r,n: n.encode())
@@ -20,7 +21,7 @@ class ProbeTests(unittest.TestCase):
     def test_exact_release(self):
         result = self.run_probe()
         self.assertTrue(result["passed"])
-        self.assertEqual(len(result["checks"]), 8)
+        self.assertEqual(len(result["checks"]), 1+len(EXACT_SCRIPTS)+len(PAGES))
 
     def test_stale_revision(self):
         self.payload["source-version.txt"] = ("b"*40).encode()
@@ -42,6 +43,16 @@ class ProbeTests(unittest.TestCase):
         self.payload[PAGES[1]] = HTML.replace(SCRIPTS[1].encode(), b'other.js')
         self.assertFalse(self.run_probe()["passed"])
 
+    def test_scenario_workspace_gate(self):
+        self.payload["scenario.html"]=self.payload["scenario.html"].replace(b'dev-plan-examples',b'old-examples')
+        self.assertFalse(self.run_probe()["passed"])
+
+    def test_evidence_script_gate(self):
+        self.payload["economic-model-evidence.js"]=b"old evidence script"
+        result=self.run_probe()
+        self.assertFalse(result["passed"])
+        self.assertFalse(next(x["pass"] for x in result["checks"] if x["name"]=="economic-model-evidence.js"))
+
     def test_invalid_inputs(self):
         with self.assertRaises(ValueError):
             probe("http://example.test/", REV)
@@ -57,7 +68,7 @@ class ProbeTests(unittest.TestCase):
             return self.payload[n]
         result = probe(BASE, REV, reader, lambda r,n:n.encode())
         self.assertFalse(result["passed"])
-        self.assertEqual(len(result["checks"]),8)
+        self.assertEqual(len(result["checks"]),1+len(EXACT_SCRIPTS)+len(PAGES))
 
 if __name__ == "__main__":
     unittest.main()

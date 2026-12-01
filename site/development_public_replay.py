@@ -105,6 +105,24 @@ def autonomous_audit(report, manifest):
         "adopted":False,"jointFeasibility":"not_established"
     }
 
+def verify_research_bridge(report,reference,checks):
+    """The browser agent worklist must agree with the selected scenario.
+    An unavailable bridge is not silently treated as a successful check.
+    """
+    bridge=report.get("agentBridge",{})
+    if bridge.get("state")!="calculated":
+        return False
+    if bridge.get("reference")!=reference:
+        raise ValueError("Research bridge uses another scenario")
+    expected={k:v for k,v in checks.items() if v!="within"}
+    rows=bridge["rows"]
+    actual={r["id"]:r["state"] for r in rows}
+    if len(actual)!=len(rows) or actual!=expected:
+        raise ValueError("Research bridge disagrees with scenario constraints")
+    if any(r.get("owner")!=queue.RULES[r["id"]][2] or r.get("taskResolved") is not False or r.get("planningEligible") is not False for r in rows):
+        raise ValueError("Invalid agent assignment or premature task resolution")
+    return True
+
 def summarize(report, manifest, end, target):
     assert report["fingerprint"] == manifest["data_fingerprint"]
     assert report["source"]["sha256"] == manifest["files"]["compare.json"]["sha256"]
@@ -122,6 +140,7 @@ def summarize(report, manifest, end, target):
     verified = sorted({x["name"] for x in sources if x and x.get("sha256") and x.get("name") in FILES
                        and x["sha256"]==inputs(manifest)[x["name"]]})
     checks=queue.scenario_checks(report,ref["id"])
+    verify_research_bridge(report,ref["id"],checks)
     calibration=report.get("calibration",{})
     audit={"state":calibration.get("state","unavailable"),"accepted":[r["key"] for r in calibration.get("results",[]) if r.get("accepted") is True],"adopted":False}
     sensitivity=report.get("investmentSensitivity",{})

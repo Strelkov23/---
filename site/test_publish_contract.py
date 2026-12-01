@@ -27,7 +27,7 @@ class PublishContractTests(unittest.TestCase):
         browser=source.index("python3 ../test_chat_release_browser.py")
         self.assertLess(browser,source.index("uses: actions/upload-pages-artifact@v3"))
         self.assertLess(browser,source.index("uses: actions/deploy-pages@v4"))
-        required={"global-economic-assistant.js","economic-ai-page-context.js","economic-ai-scenario.js","index.html","historical.html"}
+        required={"global-economic-assistant.js","economic-ai-page-context.js","economic-ai-scenario.js","economic-model-evidence.js","economic-ai-forecast-memory.js","development-public-scenarios.json","scenario.html","index.html","historical.html"}
         for key in ("names","expected_names"):
             found=re.findall(r"^\s*"+key+r"=(\[\"analyst-cockpit\.html\".*\])$",source,re.M)
             self.assertEqual(len(found),1,key)
@@ -80,7 +80,9 @@ class PublishContractTests(unittest.TestCase):
         self.assertIn("EXPECTED_SOURCE_REVISION: ${{ needs.build.outputs.source_revision }}",source)
         verify=source.split("      - name: Verify public deployment",1)[1]
         self.assertIn('test "$actual_source" = "$EXPECTED_SOURCE_REVISION"',verify)
-        self.assertIn('assistant_pages={"index.html","historical.html","papers.html","analyst-cockpit.html"}',verify)
+        pages=re.findall(r"^\s*assistant_pages=(\{[^\n]+\})$",verify,re.M)
+        self.assertEqual(len(pages),1)
+        self.assertTrue({"index.html","historical.html","papers.html","analyst-cockpit.html","scenario.html"}<=ast.literal_eval(pages[0]))
         self.assertIn('assert {"gea-toggle","gea-panel","gea-question","gea-model"}<=parser.ids',verify)
         self.assertIn('assert {"global-economic-assistant.js","economic-ai-page-context.js","economic-ai-scenario.js"}<=parser.scripts',verify)
         ci=(root/".github/workflows/validate.yml").read_text(encoding="utf-8")
