@@ -67,6 +67,22 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={"width":1440,"height":900},accept_downloads=True)
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
+    # Quick navigation and examples remain usable on mobile, without running a model.
+    page.set_viewport_size({"width":390,"height":844})
+    page.goto("http://localhost:8765/scenario.html",wait_until="load")
+    nav=page.locator("#scenario-workspace-nav")
+    assert nav.locator("a").count()==7
+    for href in nav.locator("a").evaluate_all("(links)=>links.map(a=>a.getAttribute('href'))"):
+        assert page.locator(href).count()==1,href
+    nav.locator("a[href='#development-planner']").click()
+    example=page.locator("#dev-plan-examples button").first
+    query=example.get_attribute("data-query")
+    example.click()
+    assert page.locator("#dev-plan-question").input_value()==query
+    assert page.locator("#dev-plan-download").is_disabled()
+    assert page.locator("#dev-plan-question").evaluate("(e)=>document.activeElement===e")
+    assert nav.evaluate("(e)=>e.scrollWidth<=e.clientWidth+1")
+    page.set_viewport_size({"width":1440,"height":900})
     # Ordinary-language planner must execute against real manifest-backed inputs.
     from urllib.parse import urlencode
     command="Сценарии развития России на 5 лет с ростом ВВП 4%"
