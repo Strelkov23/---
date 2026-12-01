@@ -234,6 +234,19 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
   assert.ok(x.alternative.minimumDemandFraction>=1-1e-8);
   assert.ok(x.alternative.rows.every((y,i)=>Math.abs(y.revenue-100*(1+x.revenueGrowth/100)**(i+1))<1e-6));
  }
+ const capacity={state:"calculated",year:2024,products:[{code:"x",title:"X",utilization:98,headroom:100*(100/98-1)},{code:"y",title:"Y",utilization:70,headroom:100*(100/70-1)}],excluded:[]};
+ const corrected=core.developmentRegionalFiscalAlternatives(plan,resources,regional,fiscal,matrix,model.calculate,D.calculate,T.allocate,capacity);
+ const ps=corrected.productScreen;
+ assert.equal(ps.state,"calculated");assert.equal(ps.observed,2);assert.equal(ps.target.blockers.length,1);assert.equal(ps.target.blockers[0].code,"x");
+ assert.equal(ps.scenarios[0].alternative.growth,0);
+ assert.equal(ps.scenarios[1].alternative.growth,.4);
+ assert.equal(corrected.budgetScenarios[1].alternative.growth,.9);
+ for(const x of ps.scenarios){
+  const a=x.alternative;assert.equal(x.state,"conditional");assert.ok(a.product.within&&a.product.blockers.length===0);assert.ok(a.growth<=ps.rateCeiling+1e-8);
+  assert.ok(a.rows.every(y=>y.deficit<=a.deficitLimit+1e-6));assert.ok(a.regional.every(g=>g.within));assert.ok(a.minimumDemandFraction>=1-1e-8);
+ }
+ const noCapacity=core.developmentRegionalFiscalAlternatives(plan,resources,regional,fiscal,matrix,model.calculate,D.calculate,T.allocate,{...capacity,products:[{...capacity.products[0],headroom:999}]});
+ assert.equal(noCapacity.productScreen.state,"unavailable");assert.ok(noCapacity.productScreen.scenarios.every(x=>x.state==="unavailable"));
  const unknownBudget=core.developmentRegionalFiscalAlternatives(plan,resources,regional,null,matrix,model.calculate,D.calculate,T.allocate);
  assert.ok(unknownBudget.budgetScenarios.every(x=>x.state==="unavailable"&&x.alternative===null));
  const unknownRegion=core.developmentRegionalFiscalAlternatives(plan,resources,{},fiscal,matrix,model.calculate,D.calculate,T.allocate);
@@ -244,4 +257,49 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  const little={datasets:[{cap:10,groups:[{...group,total:50,variants:[{id:"target",state:"calculated",regions:[{key:"a",region:"A",base:50}]}]}]}]};
  assert.equal(core.developmentRegionalFiscalAlternatives(plan,resources,little,fiscal,matrix,model.calculate,D.calculate,T.allocate).fixedTarget.regional[0].state,"outside_model");
  console.log("Regional and fiscal correction: verified coverage, bounded growth search, deficit ceiling and unavailable funding checked");
+}
+
+{
+ const bases=[{year:2020,gdp:1000,employment:100},{year:2021,gdp:1020,employment:101},{year:2022,gdp:1010,employment:102},{year:2023,gdp:1050,employment:103},{year:2024,gdp:1100,employment:104}];
+ const plan=core.developmentPlan(bases,core.developmentRequest("Сценарии развития России на 5 лет с ростом ВВП 4%"),2024,model.calculate);
+ const report={kind:"historical_calibrated_development_scenarios",fingerprint:"a".repeat(64),source:{sha256:"b".repeat(64)},...plan,sector:{state:"unavailable"},regionalFiscal:{state:"unavailable"}};
+ const packet=core.developmentEvidence(report);
+ assert.equal(packet.kind,"development-scenarios");
+ assert.equal(packet.fingerprint,report.fingerprint);
+ assert.equal(packet.cards.length,5);
+ assert.equal(packet.total,packet.eligible);
+ assert.ok(packet.cards.every((c,i)=>c.id==="knowledge-"+(i+1)&&c.href==="scenario.html#development-planner"&&c.description.length<=800&&c.limit.length<=300));
+ assert.match(packet.cards[0].description,/2024/);
+ assert.match(packet.cards[1].description,/Целевой|Рост 4/);
+ assert.match(packet.cards[2].description,/недоступен/);
+ assert.throws(()=>core.developmentEvidence({...report,fingerprint:"bad"}));
+ assert.throws(()=>core.developmentEvidence({...report,years:16}));
+ const r={...report,sector:{state:"calculated",source:{sha256:"c".repeat(64)},variants:[{id:"target",state:"calculated",summary:{fraction:.7,totalInvestment:42}}]},regionalFiscal:{state:"calculated",groups:[{title:"Обработка",coverage:80}],fixedResources:{alternative:{growth:2}},fixedTarget:{fiscal:{state:"conditional",baseYear:2024,revenueGrowth:5,deficitLimit:100}}}};
+ const verified=core.developmentEvidence(r);
+ assert.match(verified.cards[2].description,/70%/);
+ assert.match(verified.cards[3].description,/80%/);
+ assert.match(verified.cards[3].description,/5%/);
+ assert.match(verified.cards[3].limit,/Финансирование не подтверждено/);
+ assert.throws(()=>core.developmentEvidence({...r,sector:{...r.sector,variants:[{...r.sector.variants[0],summary:{fraction:NaN,totalInvestment:42}}]}}));
+ console.log("Development AI evidence: bounds, provenance, missing inputs, and conditional constraints checked");
+}
+
+{
+ const D=require("./dynamic-plan.js");
+ const plan={years:4,variants:[{id:"target",params:{growth:5}}]};
+ const matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[0,0],effects:[[300000,100000],[10000,5000]]};
+ const resources={state:"calculated",initial:{params:{years:4,spare:5,investment:20,capitalRatio:3,depreciation:5,importLimit:500,allocation:"maximin",growth:[5,5]}}};
+ const p=core.developmentInvestmentPolicy(plan,matrix,resources,D.calculate);
+ assert.equal(p.state,"calculated");assert.equal(p.variants.length,3);assert.ok(p.preferred.length);
+ for(const x of p.variants){
+  assert.equal(x.rows.length,4);assert.deepEqual(x.params.growth,[5,5]);
+  assert.ok(Math.abs(x.sectors.reduce((a,y)=>a+y.investment,0)-x.summary.investment)<1e-7);
+  assert.ok(x.rows.every(y=>y.investment<=20+1e-7&&y.actualImport<=500+1e-7));
+ }
+ const chosen=p.variants.filter(x=>p.preferred.includes(x.id));
+ assert.ok(chosen.every(x=>p.variants.every(y=>x.summary.cumulativeRealized>=y.summary.cumulativeRealized-1e-6)));
+ assert.ok(p.variants.find(x=>x.id==="maximin").sectors[0].investment>p.variants.find(x=>x.id==="maximin").sectors[1].investment);
+ assert.equal(core.developmentInvestmentPolicy(plan,matrix,{},D.calculate).state,"unavailable");
+ assert.throws(()=>core.developmentInvestmentPolicy(plan,matrix,resources,()=>[]));
+ console.log("Development investment strategies, common resource limits, sector calendar and selection checks passed");
 }

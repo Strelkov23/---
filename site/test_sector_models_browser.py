@@ -68,16 +68,17 @@ with sync_playwright() as p:
     errors=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
     # Ordinary-language planner must execute against real manifest-backed inputs.
-    page.goto("http://localhost:8765/scenario.html#development-planner",wait_until="load")
-    page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с ростом ВВП 4%")
-    page.locator("#dev-plan-run").click()
+    from urllib.parse import urlencode
+    command="Сценарии развития России на 5 лет с ростом ВВП 4%"
+    page.goto("http://localhost:8765/scenario.html?"+urlencode({"dev-plan":command})+"#development-planner",wait_until="load")
+    assert page.locator("#dev-plan-question").input_value()==command
     ready(page,"dev-plan-download")
     assert page.locator("#dev-plan-result table").count()>=5
     assert "Отраслевой стресс-тест рассчитан" in page.locator("#dev-plan-status").inner_text()
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==11
+    assert scenario["schema"]==13
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -190,6 +191,21 @@ with sync_playwright() as p:
         assert a["minimumDemandFraction"]>=1-1e-8
         assert all(g["within"] for g in a["regional"])
         assert all(y["deficit"]<=a["deficitLimit"]+1e-8*max(1,y["expenditure"]) for y in a["rows"])
+    ps=rf["productScreen"]
+    assert ps["state"]=="calculated" and ps["observed"]==len(scenario["capacity"]["products"])
+    assert "Пересчёт с наблюдаемыми мощностями продукции" in page.locator("#dev-plan-result").inner_text()
+    assert [x["revenueGrowth"] for x in ps["scenarios"]]==[0,3,5,10]
+    for x,original in zip(ps["scenarios"],rf["budgetScenarios"]):
+        if x["state"]!="conditional":
+            assert x["alternative"] is None
+            continue
+        a=x["alternative"]
+        assert original["state"]=="conditional" and a["growth"]<=original["alternative"]["growth"]+1e-8
+        assert a["growth"]<=ps["rateCeiling"]+1e-8
+        assert a["product"]["within"] and not a["product"]["blockers"]
+        assert all(y["deficit"]<=a["deficitLimit"]+1e-8*max(1,y["expenditure"]) for y in a["rows"])
+        assert all(g["within"] for g in a["regional"])
+        assert a["minimumDemandFraction"]>=1-1e-8
     for alt in [rf["fixedTarget"],rf["fixedResources"]["alternative"]]:
         if not alt:continue
         f=alt["fiscal"]
@@ -198,8 +214,27 @@ with sync_playwright() as p:
         for g in alt["regional"]:
             if g.get("state")=="outside_model":continue
             assert g["within"] and math.isclose(g["target"],g["achieved"]+g["shortfall"],rel_tol=1e-8,abs_tol=1e-5)
+    ip=scenario["investmentPolicy"]
+    assert ip["state"]=="calculated" and len(ip["variants"])==3 and ip["preferred"]
+    assert "Отраслевой выбор инвестиционной стратегии" in page.locator("#dev-plan-result").inner_text()
+    for x in ip["variants"]:
+        assert len(x["rows"])==scenario["years"]
+        assert math.isclose(sum(g["investment"] for g in x["sectors"]),x["summary"]["investment"],rel_tol=1e-8,abs_tol=1e-5)
+        assert all(r["investment"]<=x["params"]["investment"]+1e-5 for r in x["rows"])
+        if x["id"] in ip["preferred"]:
+            assert x["summary"]["cumulativeRealized"]>=max(y["summary"]["cumulativeRealized"] for y in ip["variants"])-1e-8*max(1,x["summary"]["cumulativeRealized"])
     finite_result(scenario)
+    page.locator("#dev-plan-download-ai").click()
+    assert manifest["data_fingerprint"] in page.locator("#gea-model-preview").inner_text()
+    assert "Сценарии развития России" in page.locator("#gea-model-preview").inner_text()
+    assert "Территориальные и финансовые условия" in page.locator("#gea-model-preview").inner_text()
+    assert "Подготовлено к передаче: 5 из 5" in page.locator("#gea-model-preview").inner_text()
+    assert "Условные бюджетные варианты" in page.locator("#gea-model-preview").inner_text()
+    assert page.locator("#gea-model-send").is_visible()
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
+    assert page.locator("#dev-plan-download-ai").is_disabled()
+    assert not page.locator("#gea-model-send").is_visible()
+    assert not page.locator("#gea-panel").is_visible()
     assert page.locator("#dev-plan-download").is_disabled()
     page.locator("#dev-plan-run").click()
     page.wait_for_function("!document.querySelector('#dev-plan-run').disabled")
