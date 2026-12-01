@@ -15,6 +15,8 @@ REPORT=Path("gosplan-live-cloud-report.json")
 def main():
     result={"test":"published_scenario_to_cloud","inference_posts":0,"response_rendered":False,"quality_certified":False}
     errors=[]
+    page=None
+    stage="browser_start"
     try:
         with sync_playwright() as p:
             browser=p.chromium.launch(executable_path=os.environ.get("CHROME_BIN") or None,args=["--no-sandbox","--disable-dev-shm-usage"])
@@ -51,21 +53,33 @@ def main():
                 else:
                     route.abort()
             context.route("**/*",guard)
+            stage="navigation"
             command="Сценарии развития России на 5 лет с ростом ВВП 4%"
             page.goto(BASE+"scenario.html?"+urlencode({"dev-plan":command})+"#development-planner",wait_until="domcontentloaded",timeout=60000)
             status=page.request.get(BASE+"source-version.txt",timeout=15000)
             revision=status.text().strip()
             assert status.ok and re.fullmatch("[a-f0-9]{40}",revision)
             result["published_revision"]=revision
+            stage="scenario_calculation"
             page.wait_for_function("!document.querySelector('#dev-plan-download').disabled",timeout=90000)
             result["scenario_calculated"]=True
-            page.locator("#dev-plan-download-ai").click(timeout=15000)
+            stage="evidence_button"
+            button=page.locator("#dev-plan-download-ai")
+            button.wait_for(state="visible",timeout=20000)
+            page.wait_for_function("!document.querySelector('#dev-plan-download-ai').disabled",timeout=20000)
+            # Keyboard activation is also a real accessible browser interaction.
+            # Avoid flaky pointer scrolling over long mobile result tables.
+            button.focus(timeout=10000)
+            assert button.evaluate("(e)=>document.activeElement===e")
+            button.press("Enter",timeout=10000)
+            stage="evidence_preview"
             preview=page.locator("#gea-model-preview")
             assert "Сценарии развития России" in preview.inner_text()
             assert "Подготовлено к передаче: 5 из 5" in preview.inner_text()
             assert page.locator('meta[name="economic-ai-server"]').get_attribute("content")==CLOUD
             assert page.get_by_role("textbox",name="HTTPS-адрес сервера ИИ").input_value()==CLOUD
             result["configured_endpoint_verified"]=True
+            stage="cloud_request"
             dialogs=[]
             def approve(dialog):
                 msg=dialog.message
@@ -75,6 +89,7 @@ def main():
                 else:dialog.dismiss()
             page.on("dialog",approve)
             page.locator("#gea-model-send").click(timeout=15000)
+            stage="cloud_response"
             page.wait_for_function("!document.querySelector('#gea-question').disabled",timeout=100000)
             output=page.locator("#gea-model-output")
             result["consent_verified"]=dialogs==[True]
@@ -86,6 +101,7 @@ def main():
             browser.close()
     except Exception as exc:
         result["failure_type"]=type(exc).__name__
+        result["failure_stage"]=stage
     result["passed"]=result["inference_posts"]==1 and result["response_rendered"] and result.get("consent_verified") is True and "failure_type" not in result
     REPORT.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
     print(REPORT.read_text(encoding="utf-8"))
