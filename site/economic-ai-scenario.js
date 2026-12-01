@@ -648,4 +648,11 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
   finally{button.disabled=false;}
  };
  download.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="russia-development-scenarios.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+ // A chat result links to this same validated form, preserving the original request.
+ const transferred=new URLSearchParams(location.search).get("development");
+ if(transferred!==null){
+  try{EconomicAIScenario.developmentRequest(transferred);q.value=transferred;form.requestSubmit();}
+  catch(e){status.textContent=e.message||"Запрос не поддерживается."; }
+ }
+
 });
