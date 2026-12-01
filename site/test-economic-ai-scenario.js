@@ -303,3 +303,28 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentInvestmentPolicy(plan,matrix,resources,()=>[]));
  console.log("Development investment strategies, common resource limits, sector calendar and selection checks passed");
 }
+
+{
+ const D=require("./dynamic-plan.js");
+ const matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[50000,1000],effects:[[300000,10000],[10000,5000]]};
+ const plan={years:4,variants:[{id:"target",params:{growth:5}}]};
+ const resources={state:"calculated",initial:{params:{years:4,spare:5,investment:20,capitalRatio:3,depreciation:5,importLimit:500,allocation:"maximin",growth:[5,5]}}};
+ const r=core.developmentSectorMix(plan,matrix,resources,D.calculate);
+ assert.equal(r.state,"calculated");assert.equal(r.variants.length,4);assert.ok(r.preferred.length);
+ for(const x of r.variants){
+  assert.ok(Math.abs(x.summary.terminalTarget-r.target)<1e-6);
+  assert.ok(x.params.growth.every(y=>y>=0&&y<=20));
+  assert.ok(x.rows.every(y=>y.investment<=20+1e-7&&y.actualImport<=500+1e-7));
+ }
+ assert.ok(r.variants.find(x=>x.id==="import").params.growth[0]<5);
+ assert.ok(r.variants.find(x=>x.id==="import").params.growth[1]>5);
+ assert.ok(r.variants.find(x=>x.id==="capacity").params.growth[0]<5);
+ assert.ok(r.variants.filter(x=>r.preferred.includes(x.id)).every(x=>r.variants.every(y=>x.summary.terminalRealized>=y.summary.terminalRealized-1e-6)));
+ for(const rate of [0,20]){
+  const boundary=core.developmentSectorMix({...plan,variants:[{id:"target",params:{growth:rate}}]},matrix,resources,D.calculate);
+  assert.ok(boundary.variants.every(x=>x.params.growth.every(y=>y===rate)));
+ }
+ assert.equal(core.developmentSectorMix(plan,matrix,{},D.calculate).state,"unavailable");
+ assert.throws(()=>core.developmentSectorMix(plan,matrix,resources,()=>[]));
+ console.log("Differentiated demand mixes: common target, bounded rates, resources and objective checked");
+}
