@@ -78,7 +78,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==14
+    assert scenario["schema"]==15
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -234,6 +234,10 @@ with sync_playwright() as p:
         if x["id"] in mix["preferred"]:
             assert x["summary"]["terminalRealized"]>=max(y["summary"]["terminalRealized"] for y in mix["variants"])-1e-8*max(1,x["summary"]["terminalRealized"])
     finite_result(scenario)
+    page.locator("#dev-plan-watch-save").click()
+    saved=page.evaluate("JSON.parse(localStorage.getItem('economic-development-watch-v1'))")
+    assert saved["endYear"]==scenario["base"]["year"]+scenario["years"] and len(saved["versions"])==1
+    assert "Цель сохранена" in page.locator("#dev-plan-watch-status").inner_text()
     page.locator("#dev-plan-download-ai").click()
     assert manifest["data_fingerprint"] in page.locator("#gea-model-preview").inner_text()
     assert "Сценарии развития России" in page.locator("#gea-model-preview").inner_text()
@@ -250,6 +254,16 @@ with sync_playwright() as p:
     page.wait_for_function("!document.querySelector('#dev-plan-run').disabled")
     assert page.locator("#dev-plan-download").is_disabled()
     assert "Другие цели пока не рассчитываются" in page.locator("#dev-plan-status").inner_text()
+    # Simulate one previous input revision without changing real server data.
+    page.evaluate("""()=>{const key='economic-development-watch-v1',w=JSON.parse(localStorage.getItem(key));w.versions[0].inputs.hashes['capital-data.json']='0'.repeat(64);w.versions[0].verified=w.versions[0].verified.filter(x=>x!=='capital-data.json');localStorage.setItem(key,JSON.stringify(w));}""")
+    page.goto("http://localhost:8765/scenario.html#development-planner",wait_until="load")
+    page.wait_for_function("document.querySelector('#dev-plan-watch-status').textContent.includes('новая версия сохранена')",timeout=60000)
+    saved2=page.evaluate("JSON.parse(localStorage.getItem('economic-development-watch-v1'))")
+    assert len(saved2["versions"])==2 and saved2["endYear"]==saved["endYear"]
+    assert saved2["versions"][-1]["inputs"]["hashes"]["capital-data.json"]==manifest["files"]["capital-data.json"]["sha256"]
+    assert "Последний пересмотр" in page.locator("#dev-plan-watch-history").inner_text()
+    page.locator("#dev-plan-watch-stop").click()
+    assert page.evaluate("localStorage.getItem('economic-development-watch-v1')") is None
     from urllib.parse import urlencode
     params={}
     for prefix in ("sp-potential","sp-investment","sp-policy","sp-fiscal","sp-credit","sp-integrated"):
