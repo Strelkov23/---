@@ -1,0 +1,91 @@
+"""Explicit live smoke test: one synthetic public scenario, at most one inference POST.
+A transport success is not an economic accuracy or feasibility certification.
+"""
+import json
+import os
+import re
+from pathlib import Path
+from urllib.parse import urlencode
+from playwright.sync_api import sync_playwright
+
+BASE="https://strelkov23.github.io/---/"
+CLOUD="https://economic-review-ai.talekseevic46.workers.dev/v1/chat"
+REPORT=Path("gosplan-live-cloud-report.json")
+
+def main():
+    result={"test":"published_scenario_to_cloud","inference_posts":0,"response_rendered":False,"quality_certified":False}
+    errors=[]
+    try:
+        with sync_playwright() as p:
+            browser=p.chromium.launch(executable_path=os.environ.get("CHROME_BIN") or None,args=["--no-sandbox","--disable-dev-shm-usage"])
+            context=browser.new_context(viewport={"width":390,"height":844},accept_downloads=True,service_workers="block")
+            page=context.new_page()
+            page.on("pageerror",lambda e:errors.append(type(e).__name__))
+            def guard(route):
+                req=route.request
+                if req.url==CLOUD and req.method=="POST":
+                    if result["inference_posts"]>=1:
+                        route.abort();return
+                    try:
+                        body=req.post_data_json
+                        messages=body["messages"]
+                        assert [m["role"] for m in messages]==["system","user"]
+                        assert "knowledge-1" in messages[0]["content"]
+                        assert "Сценарии развития России" in messages[0]["content"]
+                        assert "Интерпретируй только переданные результаты" in messages[1]["content"]
+                        assert 0<body["max_tokens"]<=620
+                    except Exception:
+                        result["payload_rejected"]=True
+                        route.abort();return
+                    result["inference_posts"]+=1
+                    result["public_context_present"]=True
+                    route.continue_()
+                elif req.url in (CLOUD,CLOUD.replace("/v1/chat","/v1/status")) and req.method in ("GET","OPTIONS"):
+                    route.continue_()
+                elif req.url.startswith(BASE) and req.method=="GET":
+                    route.continue_()
+                else:
+                    route.abort()
+            context.route("**/*",guard)
+            command="Сценарии развития России на 5 лет с ростом ВВП 4%"
+            page.goto(BASE+"scenario.html?"+urlencode({"dev-plan":command})+"#development-planner",wait_until="domcontentloaded",timeout=60000)
+            status=page.request.get(BASE+"source-version.txt",timeout=15000)
+            revision=status.text().strip()
+            assert status.ok and re.fullmatch("[a-f0-9]{40}",revision)
+            result["published_revision"]=revision
+            page.wait_for_function("!document.querySelector('#dev-plan-download').disabled",timeout=90000)
+            result["scenario_calculated"]=True
+            page.locator("#dev-plan-download-ai").click(timeout=15000)
+            preview=page.locator("#gea-model-preview")
+            assert "Сценарии развития России" in preview.inner_text()
+            assert "Подготовлено к передаче: 5 из 5" in preview.inner_text()
+            assert page.locator('meta[name="economic-ai-server"]').get_attribute("content")==CLOUD
+            assert page.get_by_role("textbox",name="HTTPS-адрес сервера ИИ").input_value()==CLOUD
+            result["configured_endpoint_verified"]=True
+            dialogs=[]
+            def approve(dialog):
+                msg=dialog.message
+                permitted=dialog.type=="confirm" and "Передать 5 из 5 карточек" in msg and CLOUD in msg
+                dialogs.append(permitted)
+                if permitted:dialog.accept()
+                else:dialog.dismiss()
+            page.on("dialog",approve)
+            page.locator("#gea-model-send").click(timeout=15000)
+            page.wait_for_function("!document.querySelector('#gea-question').disabled",timeout=100000)
+            output=page.locator("#gea-model-output")
+            result["consent_verified"]=dialogs==[True]
+            result["response_rendered"]=output.locator("strong").count()>0 and output.locator("#gea-model-audit").count()==1
+            result["audit_visible"]=output.locator("#gea-model-audit").count()==1
+            result["audit_summary"]=output.locator("#gea-model-audit summary").inner_text() if result["audit_visible"] else None
+            result["page_error_count"]=len(errors)
+            assert result["inference_posts"]==1 and result["consent_verified"] and result["response_rendered"] and not errors
+            browser.close()
+    except Exception as exc:
+        result["failure_type"]=type(exc).__name__
+    result["passed"]=result["inference_posts"]==1 and result["response_rendered"] and result.get("consent_verified") is True and "failure_type" not in result
+    REPORT.write_text(json.dumps(result,ensure_ascii=False,indent=2),encoding="utf-8")
+    print(REPORT.read_text(encoding="utf-8"))
+    return 0 if result["passed"] else 1
+
+if __name__=="__main__":
+    raise SystemExit(main())
