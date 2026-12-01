@@ -4607,13 +4607,13 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const manifest=await Provenance.validateManifest(await load("data-manifest.json"));
    const entry=await Provenance.get(manifest,"compare.json",root);
    const plan=EconomicAIScenario.developmentPlan(ReproductionPlan.baselines(entry.data),route.request,Number(manifest.built.slice(0,4))-1,ReproductionPlan.calculate);
-   if(!active())return;
+   if(!active()){finishChat(turn,{state:"cancelled",answer:"Расчёт остановлен."});return;}
    const fmt=v=>v.toLocaleString("ru-RU",{maximumFractionDigits:2});
    const lines=plan.variants.map(v=>v.title+": рост "+fmt(v.params.growth)+"% в год; ВВП в "+v.summary.year+" г. — "+fmt(v.summary.gdp/1e9)+" млрд долл. 2015 г.; инвестиционный разрыв "+fmt(v.summary.gap/1e9)+" млрд долл.; разрыв труда "+fmt(v.summary.laborGap/1e6)+" млн чел.");
    const sources=[{id:"development-plan",kind:"Сценарный расчёт",title:"Открыть полный расчёт Госплана 2.0",description:"Автоматический запуск по вашему запросу: отрасли, регионы, бюджет, предприятия, ограничения и альтернативы.",href:route.href,limit:"Условные модели; согласованный общий баланс не установлен."}];
    finishChat(turn,{state:"complete",answer:"Сценарии на "+plan.years+" лет, база "+plan.base.year+" г.\n\n"+lines.join("\n\n")+"\n\nОткройте полный расчёт для проверки ресурсов и альтернатив.",sources,note:plan.note+" Расчёт выполнен локально по проверенному архиву, без отправки сообщения в облако."});
    status.textContent="Сценарии рассчитаны.";clearChatComposer();
-  }catch(e){if(active()){finishChat(turn,{state:"notice",answer:e?.message||"Сценарный расчёт недоступен."});status.textContent="Не удалось рассчитать сценарии."}}
+  }catch(e){if(active()){finishChat(turn,{state:"notice",answer:e?.message||"Сценарный расчёт недоступен."});status.textContent="Не удалось рассчитать сценарии."}else finishChat(turn,{state:"cancelled",answer:"Расчёт остановлен."});}
   finally{lock(false);}
  }
  async function sendGeneralChat(){
