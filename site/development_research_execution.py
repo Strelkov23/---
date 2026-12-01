@@ -6,6 +6,7 @@ are cleared by a successful search.
 import hashlib
 import json
 import math
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 WDI="economic-ai-discovery.json"
@@ -93,6 +94,50 @@ def discovered_observations(data,codes,closed):
                            observations=len(years),source=r["url"],dataset=WDI,kind="reference_observation"))
     return result
 
+# Compare the two verified WDI snapshots by exact identity and closed year.
+# This is an admission screen, not automatic calibration or a write to the archive.
+ADMISSION_STATES=("already_registered","candidate_extension","candidate_new_series","conflict","insufficient_metadata","no_candidate")
+def observation_admission(normalized,discovered,codes,closed):
+    out=[]
+    def numeric(v):
+        if isinstance(v,bool) or not isinstance(v,(int,float,str)):raise ValueError("Non-numeric")
+        d=Decimal(str(v))
+        if not d.is_finite():raise ValueError("Non-finite")
+        return d
+    for code in sorted(set(codes)):
+        existing=[r for r in (normalized or {}).get("rows",[]) if isinstance(r,dict) and r.get("dataset")=="wdi" and r.get("series")==code and r.get("territory")=="Россия" and r.get("frequency")=="annual" and r.get("kind")=="fact" and isinstance(r.get("period"),str) and len(r["period"])==4 and r["period"].isascii() and r["period"].isdecimal() and 1991<=int(r["period"])<=closed]
+        candidate=(discovered or {}).get("rows",{}).get(code)
+        row=dict(code=code,state="no_candidate",registeredYears=0,candidateYears=0,matchingYears=0,newYears=0,conflictingYears=0,planningEligible=False)
+        try:
+            known={}
+            identities=set()
+            for r in existing:
+                if r["period"] in known:raise ValueError("Duplicate year")
+                identities.add((r["title"],r["unit"]))
+                known[r["period"]]=numeric(r["value"])
+            row["registeredYears"]=len(known)
+            if len(identities)>1:raise ValueError("Incompatible registered metadata")
+            if not candidate or candidate.get("status")!="ok":
+                out.append(row);continue
+            incoming={y:numeric(v) for y,v in candidate["values"].items() if 1991<=int(y)<=closed}
+            row["candidateYears"]=len(incoming)
+            if not incoming:
+                out.append(row);continue
+            if not all(isinstance(candidate.get(k),str) and candidate[k].strip() for k in ("title","unit","definition","success")):
+                row["state"]="insufficient_metadata"
+            elif identities and (candidate["title"],candidate["unit"]) not in identities:
+                row["state"]="conflict"
+            else:
+                shared=set(known)&set(incoming)
+                row["matchingYears"]=sum(known[y]==incoming[y] for y in shared)
+                row["conflictingYears"]=len(shared)-row["matchingYears"]
+                row["newYears"]=len(set(incoming)-set(known))
+                row["state"]="conflict" if row["conflictingYears"] else "candidate_extension" if known and row["newYears"] else "already_registered" if known else "candidate_new_series"
+        except (KeyError,TypeError,ValueError,InvalidOperation,OverflowError):
+            row["state"]="conflict"
+        out.append(row)
+    return {"scope":"reference_admission_screen_only","rows":out,"counts":{k:sum(r["state"]==k for r in out) for k in ADMISSION_STATES},"planningEligibleCount":0}
+
 def corporate_candidates(data,closed):
     if not data:return []
     rows=[r for r in data["rows"].values() if data["sources"][r["company"]]["status"]=="ok" and any(y<=closed for y in r["years"])]
@@ -124,7 +169,9 @@ def execute(public,manifest,queue):
         rows.append(dict(id=key,state=state,sources=sources,findings=findings,taskResolved=False))
     wd=datasets.get(WDI,(None,None))[1]
     acquisition=wd.get("planning_priority") if wd else None
-    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,
+    codes={code for t in tasks for code in CODES.get(t["id"],())}
+    admission=observation_admission(datasets.get(OBS,(None,None))[1],wd,codes,closed)
+    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,admission=admission,
                 sources=[x[0] for x in datasets.values()],rows=rows,
                 counts={k:sum(r["state"]==k for r in rows) for k in ("evidence_found","not_configured","inputs_unavailable","no_match")},note=NOTE)
 
@@ -140,6 +187,19 @@ def validate(result,queue,manifest):
         if x["state"]=="verified":
             if x["sha256"]!=manifest["files"][name]["sha256"]:raise ValueError("Wrong source hash")
         elif x["state"]!="unavailable" or x["sha256"] is not None:raise ValueError("Invalid source state")
+    admission=result.get("admission")
+    expected_codes=sorted({code for t in queue["tasks"] for code in CODES.get(t["id"],())})
+    if not isinstance(admission,dict) or admission.get("scope")!="reference_admission_screen_only" or admission.get("planningEligibleCount")!=0 or not isinstance(admission.get("rows"),list) or [r.get("code") for r in admission["rows"]]!=expected_codes:
+        raise ValueError("Invalid admission screen")
+    for row in admission["rows"]:
+        if row.get("state") not in ADMISSION_STATES or row.get("planningEligible") is not False or any(type(row.get(k)) is not int or not 0<=row[k]<=110 for k in ("registeredYears","candidateYears","matchingYears","newYears","conflictingYears")):
+            raise ValueError("Invalid admission row")
+        if row["matchingYears"]+row["conflictingYears"]>min(row["registeredYears"],row["candidateYears"]) or row["matchingYears"]+row["conflictingYears"]+row["newYears"]>row["candidateYears"]:
+            raise ValueError("Invalid admission counts")
+        if row["state"] in ("candidate_extension","candidate_new_series","already_registered") and (row["conflictingYears"] or not row["candidateYears"] or row["matchingYears"]+row["newYears"]!=row["candidateYears"]):
+            raise ValueError("Invalid candidate state")
+    if admission.get("counts")!={k:sum(r["state"]==k for r in admission["rows"]) for k in ADMISSION_STATES}:
+        raise ValueError("Invalid admission summary")
     acquisition=result.get("acquisition")
     if acquisition is not None:
         allowed={code for codes in CODES.values() for code in codes}

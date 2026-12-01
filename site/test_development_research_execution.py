@@ -31,6 +31,21 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(failed["rows"][0]["findings"],[])
             result["rows"][0]["taskResolved"]=True
             with self.assertRaises(ValueError):x.validate(result,self.q,self.m)
+    def test_admission(self):
+        code=self.r["series"]
+        candidate={"status":"ok","title":self.r["title"],"unit":self.r["unit"],"definition":"Labor force definition","success":"2026-01-01T00:00:00Z","values":{"2024":42,"2025":43,"2026":44}}
+        def screen(rows,record=candidate):
+            return x.observation_admission({"rows":rows},{"rows":{code:record}},[code],2025)["rows"][0]
+        r=screen([self.r])
+        self.assertEqual((r["state"],r["matchingYears"],r["newYears"]),("candidate_extension",1,1))
+        self.assertFalse(r["planningEligible"])
+        self.assertEqual(screen([])["state"],"candidate_new_series")
+        self.assertEqual(screen([self.r],{**candidate,"values":{"2024":42}})["state"],"already_registered")
+        self.assertEqual(screen([self.r],{**candidate,"values":{"2024":41}})["state"],"conflict")
+        self.assertEqual(screen([self.r],{**candidate,"unit":"millions"})["state"],"conflict")
+        self.assertEqual(screen([self.r],{**candidate,"unit":""})["state"],"insufficient_metadata")
+        self.assertEqual(screen([self.r,self.r])["state"],"conflict")
+        self.assertEqual(screen([self.r],{**candidate,"status":"error"})["state"],"no_candidate")
     def test_unrelated_archive(self):
         with self.assertRaises(ValueError):x.execute(".",self.m,{**self.q,"fingerprint":"b"*64})
 

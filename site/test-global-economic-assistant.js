@@ -3458,3 +3458,29 @@ console.log("16 agent coordination checks passed");}
  A.deepEqual(S.developmentRequest(run("А с ростом ВВП 5%",nextTurn).question),{endYear:null,years:10,target:5});
  console.log("Scenario follow-ups: preserve goals, reject invalid or unrelated receipts");
 }
+
+(async()=>{
+ const assert=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const fingerprint="a".repeat(64),tasks=[{id:"enterprises",title:"Предприятия",query:"поставки",state:"unknown",priority:2},{id:"labor",title:"Труд",query:"занятость",state:"constraint",priority:1},{id:"fiscal",title:"Бюджет",query:"бюджет",state:"unknown",priority:2}];
+ const calls=[],card={title:"Источник",description:"Метаданные",limit:"Не подтверждает факты",href:"scenario.html"};
+ const result=await C.developmentResearchBatch(tasks,fingerprint,async q=>{calls.push(q);if(q==="бюджет")return {fingerprint:"b".repeat(64),cards:[card]};return {fingerprint,cards:q==="занятость"?[card,card,card,card]:[]};});
+ assert.deepEqual(calls,["занятость","поставки","бюджет"]);assert.deepEqual(result.results.map(r=>r.state),["found","empty","unavailable"]);assert.equal(result.results[0].cards.length,3);assert.equal(result.results[0].cards[0].id,"labor-1");
+ let active=true;const cancelled=await C.developmentResearchBatch(tasks,fingerprint,async()=>{active=false;return {fingerprint,cards:[card]};},()=>active);assert.equal(cancelled.state,"cancelled");assert.equal(cancelled.results.length,0);
+ await assert.rejects(()=>C.developmentResearchBatch([...tasks,tasks[0]],fingerprint,async()=>({fingerprint,cards:[]})));
+ await assert.rejects(()=>C.developmentResearchBatch([{...tasks[0],query:"https://example.org"}],fingerprint,async()=>({fingerprint,cards:[]})));
+ console.log("Scenario research batch: priority, snapshot isolation, bounded results, cancellation");
+})().catch(e=>{console.error(e);process.exitCode=1;});
+
+{
+ const assert=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const card={title:"Документ",description:"Справочная запись: описание",limit:"Метаданные",href:"scenario.html"};
+ const batch={fingerprint:"a".repeat(64),state:"complete",total:2,results:[{id:"sector",title:"Отрасли",state:"found",cards:[card,card]},{id:"capacity",title:"Мощности",state:"found",cards:[{...card,description:"Аннотация авторов: другой текст"}]}]};
+ const r=C.developmentResearchRegister(batch);
+ assert.equal(r.uniqueSources,1);assert.equal(r.hitCount,3);assert.equal(r.duplicateReferences,2);assert.equal(r.planningEligibleCount,0);
+ assert.deepEqual(r.sources[0].taskIds,["sector","capacity"]);assert.equal(r.sources[0].variants.length,2);assert.equal(r.sources[0].planningEligible,false);
+ assert.deepEqual(r.sources[0].variants.map(v=>v.kind),["reference","abstract"]);
+ assert.throws(()=>C.developmentResearchRegister({...batch,total:3}));
+ assert.throws(()=>C.developmentResearchRegister({...batch,results:[batch.results[0],batch.results[0]]}));
+ assert.equal(C.developmentResearchRegister({...batch,state:"cancelled",results:[]}).uniqueSources,0);
+ console.log("Research register preserves task references and conflicting descriptions without promoting unverified inputs");
+}

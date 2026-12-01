@@ -492,6 +492,21 @@ def main():
         assert not planner.locator("#gea-model-evidence").is_visible()
         log.get_by_text("Исследовательские задачи",exact=False).click()
         assert log.get_by_role("button",name="Найти материалы: Предприятия и поставки",exact=True).is_visible()
+        assert log.get_by_role("button",name="Выполнить все исследования по архиву",exact=True).is_enabled()
+        log.get_by_role("button",name="Выполнить все исследования по архиву",exact=True).click()
+        planner.wait_for_function("document.querySelector('#gea-status').textContent==='Исследование по архиву завершено.'",timeout=60000)
+        batch=planner.locator("#gea-development-research-results")
+        assert "Поиск завершён." in batch.inner_text()
+        assert "Предприятия и поставки" in batch.inner_text()
+        assert "Отпечаток архива:" in batch.inner_text()
+        assert "Уникальных источников:" in batch.inner_text()
+        assert "Допущено в расчёты: 0" in batch.inner_text()
+        with planner.expect_download() as register_download:
+            batch.get_by_role("button",name="Скачать реестр материалов",exact=True).click()
+        register=json.loads(Path(register_download.value.path()).read_text())
+        assert register["kind"]=="scenario_research_register" and register["planningEligibleCount"]==0
+        assert register["uniqueSources"]==len({r["href"] for r in register["sources"]})
+        assert not planning_external,planning_external
         link=log.get_by_role("link",name="Открыть полный расчёт",exact=True)
         assert link.is_visible()
         planner.locator("#gea-question").fill("А с ростом ВВП 5%?")
