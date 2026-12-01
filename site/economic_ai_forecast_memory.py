@@ -35,7 +35,18 @@ def summarize(rows):
     for (code,source,unit,h),xs in sorted(groups.items()):
         n=len(xs);errors=[abs(r["point"]-r["first_actual"]) for r in xs];baseline=[abs(r["naive"]-r["first_actual"]) for r in xs]
         mae=sum(errors)/n;naive=sum(baseline)/n
-        result.append(dict(code=code,source=source,unit=unit,horizon=h,n=n,mae=mae,naive_mae=naive,better_than_naive=mae<naive,range_hits=sum(r["low"]<=r["first_actual"]<=r["high"] for r in xs),status="small_sample" if n<10 else "diagnostic"))
+        # Use the same paired targets for both vintages. Missing latest facts
+        # are not zero and must not alter the frozen first-vintage score.
+        paired=[r for r in xs if r["latest_actual"] is not None]
+        revision=None
+        if paired:
+            count=len(paired)
+            first=sum(abs(r["point"]-r["first_actual"]) for r in paired)/count
+            latest=sum(abs(r["point"]-r["latest_actual"]) for r in paired)/count
+            revision=dict(n=count,revised=sum(r["first_actual"]!=r["latest_actual"] for r in paired),
+                          first_mae=first,latest_mae=latest,mae_change=latest-first,
+                          mean_absolute_revision=sum(abs(r["latest_actual"]-r["first_actual"]) for r in paired)/count)
+        result.append(dict(code=code,source=source,unit=unit,horizon=h,n=n,mae=mae,naive_mae=naive,better_than_naive=mae<naive,range_hits=sum(r["low"]<=r["first_actual"]<=r["high"] for r in xs),status="small_sample" if n<10 else "diagnostic",revision=revision))
     return result
 def advance(d,current,stamp,record_new=True):
     validate(d)
@@ -54,7 +65,7 @@ def advance(d,current,stamp,record_new=True):
     rows=d["rows"];ident={identity(r) for r in rows}
     for r in rows:
         actual=known.get((r["code"],r["source"],r["unit"]),{}).get(r["target"])
-        r["latest_actual"]=actual
+        r["latest_actual"]=actual if not before(stamp,r["target"]) else None
         if r["first_actual"] is None and actual is not None and not before(stamp,r["target"]):
             r["first_actual"]=actual;r["first_seen"]=stamp
     for r in new:
