@@ -555,3 +555,18 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentChatEvidence(plan,checks,d,hash,hash,"https://example.org/"));
  assert.throws(()=>core.developmentChatEvidence(plan,checks,{...d,reference:"other"},hash,hash,href));
 }
+
+{
+ const R=require("./reproduction-plan.js"),base={year:2024,gdp:1000,employment:100},params={years:2,growth:10,productivity:1,laborGrowth:0,capitalRatio:3,depreciation:5,budget:20};
+ const plan={base,years:2,variants:[{id:"target",title:"Целевой",params,summary:core.summary(R.calculate(base,params))}]};
+ const diagnostic=core.developmentChatDiagnostics(plan,{},R.calculate),tasks=core.developmentResearchTasks(diagnostic);
+ assert.ok(tasks.length>=2&&tasks.length<=8);
+ assert.equal(tasks[0].priority,1);
+ assert.ok(tasks.some(x=>x.id==="enterprises"&&x.state==="unknown"));
+ assert.equal(new Set(tasks.map(x=>x.id)).size,tasks.length);
+ assert.ok(tasks.every(x=>x.query.length<=240&&!x.query.includes("http")));
+ const within={...diagnostic,checks:diagnostic.checks.map(x=>({...x,state:"within"}))};
+ assert.deepEqual(core.developmentResearchTasks(within),[]);
+ assert.throws(()=>core.developmentResearchTasks({...diagnostic,checks:diagnostic.checks.slice(1)}));
+ console.log("Research queue maps validated diagnostics to bounded public archive queries");
+}
