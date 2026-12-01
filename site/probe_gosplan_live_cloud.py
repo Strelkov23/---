@@ -83,8 +83,15 @@ def main():
             assert preview.is_visible(), "Evidence preparation was rejected; see scenario status"
             assert "Сценарии развития России" in preview.inner_text()
             assert "Подготовлено к передаче: 5 из 5" in preview.inner_text()
-            assert page.locator('meta[name="economic-ai-server"]').get_attribute("content")==CLOUD
-            assert page.get_by_role("textbox",name="HTTPS-адрес сервера ИИ").input_value()==CLOUD
+            result["evidence_cards_verified"]=True
+            stage="endpoint_configuration"
+            configured=page.locator('meta[name="economic-ai-server"]')
+            assert configured.count()==1, "No configured cloud endpoint in published HTML"
+            assert configured.get_attribute("content")==CLOUD
+            # The address belongs to a collapsed settings disclosure. Read the actual
+            # input regardless of visibility instead of a role selector excluding it.
+            address=page.locator('input[aria-label="HTTPS-адрес сервера ИИ"]')
+            assert address.count()==1 and address.input_value()==CLOUD
             result["configured_endpoint_verified"]=True
             stage="cloud_request"
             dialogs=[]
