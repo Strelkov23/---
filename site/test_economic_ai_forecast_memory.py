@@ -23,4 +23,30 @@ class ForecastMemoryTests(unittest.TestCase):
         d=advance(empty(),sample(),"2026-01-01T00:00:00+00:00")
         d=advance(d,sample(),"2028-01-01T00:00:00+00:00")
         self.assertEqual(d["summary"],[])
+    def test_revision_diagnostics_preserve_first_score(self):
+        d=advance(empty(),sample(),"2026-01-01T00:00:00+00:00")
+        d=advance(d,sample(110),"2028-01-01T00:00:00+00:00")
+        d=advance(d,sample(125),"2028-02-01T00:00:00+00:00")
+        s=d["summary"][0]
+        self.assertEqual(s["mae"],10)
+        self.assertEqual(s["revision"],dict(n=1,revised=1,first_mae=10,latest_mae=5,mae_change=-5,mean_absolute_revision=15))
+        d=advance(d,sample(),"2028-03-01T00:00:00+00:00")
+        self.assertEqual(d["summary"][0]["mae"],10)
+        self.assertIsNone(d["summary"][0]["revision"])
+    def test_paired_sample_excludes_missing_latest(self):
+        d=advance(empty(),sample(),"2026-01-01T00:00:00+00:00")
+        d=advance(d,sample(110),"2028-01-01T00:00:00+00:00")
+        row=d["rows"][0]
+        second=dict(row,target="2028",first_actual=90,latest_actual=None)
+        s=summarize([row,second])[0]
+        self.assertEqual(s["n"],2)
+        self.assertEqual(s["mae"],20)
+        self.assertEqual(s["revision"]["n"],1)
+        self.assertEqual(s["revision"]["first_mae"],10)
+    def test_future_fact_not_treated_as_revision(self):
+        d=advance(empty(),sample(),"2026-01-01T00:00:00+00:00")
+        d=advance(d,sample(110),"2026-12-01T00:00:00+00:00")
+        self.assertIsNone(d["rows"][0]["latest_actual"])
+        self.assertIsNone(d["rows"][0]["first_actual"])
+        self.assertEqual(d["summary"],[])
 if __name__=="__main__":unittest.main()
