@@ -368,6 +368,16 @@ with sync_playwright() as p:
         assert x["allocated"]>=x["proportional"]-1e-6*max(1,ca["target"])
         assert x["imports"]<=x["importLimit"]+1e-6*max(1,x["importLimit"])
         assert all(z["allocated"]<=z["target"]+1e-6*max(1,z["target"]) and z["output"]<=z["capacity"]+1e-6*max(1,z["capacity"]) for z in x["sectors"])
+    ef=page.locator("#dev-plan-enterprise-finance")
+    assert ef.count()==1
+    context=scenario["enterpriseFinance"]
+    assert context["financingEstablished"] is False and context["productMappingEstablished"] is False
+    if context["state"]=="calculated":
+        assert context["source"]["sha256"]==manifest["files"]["sme-finance.json"]["sha256"]
+        assert sum(r["paired"] for r in context["rows"])==context["total"]["paired"]
+        assert int(context["total"]["incomeCents"])-int(context["total"]["expenseCents"])==int(context["total"]["balanceCents"])
+        ef.locator("summary").click()
+        assert "Финансовый год" in ef.inner_text()
     decisions=scenario["decisions"]
     assert decisions["state"]=="calculated" and decisions["rows"][0]["id"]=="requested"
     assert page.locator("#dev-plan-decisions").count()==1
