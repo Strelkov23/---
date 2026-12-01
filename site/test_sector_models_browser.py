@@ -291,6 +291,19 @@ with sync_playwright() as p:
         for item in task["inputs"]:
             if item["state"]!="missing":
                 assert item["sha256"]==manifest["files"][item["name"]]["sha256"]
+    admission=scenario["admission"]
+    assert admission["state"]=="calculated" and admission["adopted"] is False
+    assert admission["fingerprint"]==scenario["fingerprint"]
+    assert len(admission["rows"])==4
+    assert admission["admittedObservations"]==sum(len(r["added"]) for r in admission["rows"])
+    assert all(int(y)<=admission["closedYear"] for r in admission["rows"] for y in r["added"])
+    assert all(r["planningEligible"]==(r["state"]=="experimental_extension") for r in admission["rows"])
+    if admission["experiment"]:
+        assert admission["experiment"]["adopted"] is False
+        assert admission["experiment"]["summary"]["year"]==scenario["base"]["year"]+scenario["years"]
+    ah=page.locator("#dev-plan-admission")
+    ah.locator("summary").click()
+    assert "Допущено новых наблюдений" in ah.inner_text()
     rf=scenario["regionalFiscal"]
     assert rf["state"]=="calculated"
     assert "Территориальные и финансовые условия альтернатив" in page.locator("#dev-plan-result").inner_text()
