@@ -228,3 +228,28 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(core.developmentRegionalFiscalAlternatives(plan,resources,little,fiscal,matrix,model.calculate,D.calculate,T.allocate).fixedTarget.regional[0].state,"outside_model");
  console.log("Regional and fiscal correction: verified coverage, bounded growth search, deficit ceiling and unavailable funding checked");
 }
+
+{
+ const bases=[{year:2020,gdp:1000,employment:100},{year:2021,gdp:1020,employment:101},{year:2022,gdp:1010,employment:102},{year:2023,gdp:1050,employment:103},{year:2024,gdp:1100,employment:104}];
+ const plan=core.developmentPlan(bases,core.developmentRequest("Сценарии развития России на 5 лет с ростом ВВП 4%"),2024,model.calculate);
+ const report={kind:"historical_calibrated_development_scenarios",fingerprint:"a".repeat(64),source:{sha256:"b".repeat(64)},...plan,sector:{state:"unavailable"},regionalFiscal:{state:"unavailable"}};
+ const packet=core.developmentEvidence(report);
+ assert.equal(packet.kind,"development-scenarios");
+ assert.equal(packet.fingerprint,report.fingerprint);
+ assert.equal(packet.cards.length,5);
+ assert.equal(packet.total,packet.eligible);
+ assert.ok(packet.cards.every((c,i)=>c.id==="knowledge-"+(i+1)&&c.href==="scenario.html#development-planner"&&c.description.length<=800&&c.limit.length<=300));
+ assert.match(packet.cards[0].description,/2024/);
+ assert.match(packet.cards[1].description,/Целевой|Рост 4/);
+ assert.match(packet.cards[2].description,/недоступен/);
+ assert.throws(()=>core.developmentEvidence({...report,fingerprint:"bad"}));
+ assert.throws(()=>core.developmentEvidence({...report,years:16}));
+ const r={...report,sector:{state:"calculated",source:{sha256:"c".repeat(64)},variants:[{id:"target",state:"calculated",summary:{fraction:.7,totalInvestment:42}}]},regionalFiscal:{state:"calculated",groups:[{title:"Обработка",coverage:80}],fixedResources:{alternative:{growth:2}},fixedTarget:{fiscal:{state:"conditional",baseYear:2024,revenueGrowth:5,deficitLimit:100}}}};
+ const verified=core.developmentEvidence(r);
+ assert.match(verified.cards[2].description,/70%/);
+ assert.match(verified.cards[3].description,/80%/);
+ assert.match(verified.cards[3].description,/5%/);
+ assert.match(verified.cards[3].limit,/Финансирование не подтверждено/);
+ assert.throws(()=>core.developmentEvidence({...r,sector:{...r.sector,variants:[{...r.sector.variants[0],summary:{fraction:NaN,totalInvestment:42}}]}}));
+ console.log("Development AI evidence: bounds, provenance, missing inputs, and conditional constraints checked");
+}
