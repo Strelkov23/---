@@ -4289,6 +4289,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
   const evidenceBox=add(form,"details","");evidenceBox.id="gea-model-evidence";evidenceBox.hidden=true;
   add(evidenceBox,"summary",page==="research-projects.html"?"Материалы исследования":"Результаты расчётной модели");
   const evidencePreview=add(evidenceBox,"div","");evidencePreview.id="gea-model-preview";
+  const localSummary=add(evidenceBox,"button","Сводка расчёта без облака");localSummary.type="button";localSummary.id="gea-model-local-summary";attachmentButtons.push(localSummary);
   const evidenceSend=add(evidenceBox,"button","Анализировать расчёт с облачным ИИ");evidenceSend.type="button";evidenceSend.id="gea-model-send";attachmentButtons.push(evidenceSend);
   const evidenceOutput=add(evidenceBox,"div","");evidenceOutput.id="gea-model-output";evidenceOutput.setAttribute("aria-live","polite");
   let evidence=null,activeEvidenceAbort=null;
@@ -4318,6 +4319,19 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    for(const c of evidence.cards){const item=add(evidencePreview,"article","");add(item,"strong","["+c.id+"] "+c.title);add(item,"p",c.description);add(item,"small",c.limit);}
    evidenceBox.hidden=false;evidenceBox.open=true;open();evidenceSend.focus();
   });
+  localSummary.onclick=()=>{
+   if(busy||!evidence)return;
+   const prepared=evidence;
+   evidenceOutput.replaceChildren();
+   add(evidenceOutput,"strong","Сводка подготовленных материалов");
+   add(evidenceOutput,"p","Локальная выборка из расчёта, без обращения к облачному ИИ. Это не новый расчёт и не независимая проверка.");
+   for(const c of prepared.cards){
+    const item=add(evidenceOutput,"article","");
+    const link=add(item,"a","["+c.id+"] "+c.title);link.href=localHref(c.href);
+    add(item,"p",c.description);add(item,"small",c.limit);
+   }
+   add(evidenceOutput,"p","Для других параметров выполните новый расчёт. Неизвестные ограничения не считаются устранёнными.");
+  };
   evidenceSend.onclick=async()=>{
    if(busy||!evidence)return;const prepared=evidence;
    let endpoint;try{endpoint=C.serverChatEndpoint(serverChatAddress.value);}catch{evidenceOutput.textContent="Настройте адрес облачного ИИ.";return;}
