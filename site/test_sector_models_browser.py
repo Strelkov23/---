@@ -77,7 +77,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==9
+    assert scenario["schema"]==10
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -165,6 +165,24 @@ with sync_playwright() as p:
         assert fixed["io"]["within"]
     if resources["fixedTarget"]["state"]=="calculated":
         assert resources["fixedTarget"]["io"]["within"] and resources["fixedTarget"]["macro"]["alternative"]["within"]
+    rf=scenario["regionalFiscal"]
+    assert rf["state"]=="calculated"
+    assert "Территориальные и финансовые условия альтернатив" in page.locator("#dev-plan-result").inner_text()
+    assert rf["groups"] and all(0<g["coverage"]<=100.5 for g in rf["groups"])
+    if rf["fixedResources"]["state"]=="conditional":
+        alt=rf["fixedResources"]["alternative"]
+        assert alt["growth"]<=resources["fixedResources"]["alternative"]["growth"]+1e-8
+        assert all(g["within"] for g in alt["regional"])
+        assert all(r["alpha"]>=1-1e-8 for r in alt["ioRows"])
+        assert all(r["gap"]<=1e-9*max(1,r["required"],r["budget"]) for r in alt["macroRows"])
+    for alt in [rf["fixedTarget"],rf["fixedResources"]["alternative"]]:
+        if not alt:continue
+        f=alt["fiscal"]
+        assert f["state"]=="conditional" and f["financingEstablished"] is False
+        assert all(r["deficit"]<=f["deficitLimit"]+1e-8*max(1,r["expenditure"]) for r in f["rows"])
+        for g in alt["regional"]:
+            if g.get("state")=="outside_model":continue
+            assert g["within"] and math.isclose(g["target"],g["achieved"]+g["shortfall"],rel_tol=1e-8,abs_tol=1e-5)
     finite_result(scenario)
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
     assert page.locator("#dev-plan-download").is_disabled()
