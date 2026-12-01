@@ -386,6 +386,21 @@ with sync_playwright() as p:
         with page.expect_download() as substitution_reset:
             page.locator("#dev-plan-download").click()
         assert "supplySubstitution" not in json.loads(Path(substitution_reset.value.path()).read_text())
+        substitution.get_by_role("button",name="Сравнить все группы поставщиков").click()
+        with page.expect_download() as network_download:
+            page.locator("#dev-plan-download").click()
+        network_report=json.loads(Path(network_download.value.path()).read_text())
+        assert "supplyNetwork" in network_report, substitution.inner_text()
+        network=network_report["supplyNetwork"]
+        assert network["technologyVerified"] is False and network["enterpriseNetworkEstablished"] is False
+        assert len(network["outages"])==len(network["alternatives"])==len(network["names"])
+        assert all(a["lost"]>=0 for a in network["outages"])
+        assert all(a["gain"]>=0 for a in network["alternatives"])
+        assert [a["lost"] for a in network["outages"]]==sorted((a["lost"] for a in network["outages"]),reverse=True)
+        substitution.get_by_label("Снижение мощности, %").fill("40")
+        with page.expect_download() as network_reset:
+            page.locator("#dev-plan-download").click()
+        assert "supplyNetwork" not in json.loads(Path(network_reset.value.path()).read_text())
     allocation=scenario["annualAllocation"]
     assert allocation["jointFeasibility"]=="not_established"
     if allocation["state"]=="calculated":
