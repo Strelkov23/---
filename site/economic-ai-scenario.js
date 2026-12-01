@@ -1897,6 +1897,14 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  watchExport.onclick=()=>{if(!watch)return;const url=URL.createObjectURL(new Blob([JSON.stringify(watch,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="development-scenario-history.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  const clear=()=>{document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-tool-route"}}));serial++;report=null;currentManifest=null;result.replaceChildren();download.disabled=true;ai.disabled=true;watchSave.disabled=true;document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-scenarios"}}));document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-decisions"}}));};
  q.oninput=()=>{clear();status.textContent="Запрос изменён. Выполните расчёт.";};
+ const exampleHost=document.getElementById("dev-plan-examples");
+ if(exampleHost)for(const example of exampleHost.querySelectorAll("button[data-query]"))example.addEventListener("click",()=>{
+  const value=example.dataset.query;
+  if(typeof value!=="string"||!value.trim()||value.length>240)return;
+  if(q.value!==value){q.value=value;q.dispatchEvent(new Event("input",{bubbles:true}));}
+  q.focus();
+ });
+
  form.onsubmit=async e=>{
   e.preventDefault();clear();const token=serial;button.disabled=true;status.textContent="Проверка статистики и построение вариантов…";
   try{
