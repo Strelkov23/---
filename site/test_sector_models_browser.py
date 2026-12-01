@@ -78,7 +78,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==15
+    assert scenario["schema"]==16
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -233,6 +233,15 @@ with sync_playwright() as p:
         assert all(r["investment"]<=x["params"]["investment"]+1e-5 and r["actualImport"]<=x["params"]["importLimit"]+1e-5 for r in x["rows"])
         if x["id"] in mix["preferred"]:
             assert x["summary"]["terminalRealized"]>=max(y["summary"]["terminalRealized"] for y in mix["variants"])-1e-8*max(1,x["summary"]["terminalRealized"])
+    calibration=scenario["calibration"]
+    assert page.locator("#dev-plan-calibration").count()==1
+    assert calibration["state"] in ("calculated","unavailable")
+    if calibration["state"]=="calculated":
+        assert calibration["adopted"] is False
+        assert len(calibration["holdoutYears"])==4 and max(calibration["trainingYears"])<min(calibration["holdoutYears"])
+        assert calibration["experimental"]["summary"]["year"]==scenario["base"]["year"]+scenario["years"]
+        for x in calibration["results"]:
+            if not x["accepted"]:assert x["proposed"]==x["baseline"]
     finite_result(scenario)
     page.locator("#dev-plan-watch-save").click()
     saved=page.evaluate("JSON.parse(localStorage.getItem('economic-development-watch-v1'))")

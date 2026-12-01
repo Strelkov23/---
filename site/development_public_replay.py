@@ -10,7 +10,8 @@ import math
 import os
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
-from playwright.sync_api import sync_playwright
+import development_research_queue as queue
+import development_research_execution as execution
 
 FILE = "development-public-scenarios.json"
 FILES = ("compare.json","sectors.json","capital-data.json","regional-manufacturing.json",
@@ -43,7 +44,10 @@ def summarize(report, manifest, end, target):
                report.get("enterprises",{}).get("source")]
     verified = sorted({x["name"] for x in sources if x and x.get("sha256") and x.get("name") in FILES
                        and x["sha256"]==inputs(manifest)[x["name"]]})
-    return {"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
+    checks=queue.scenario_checks(report,ref["id"])
+    calibration=report.get("calibration",{})
+    audit={"state":calibration.get("state","unavailable"),"accepted":[r["key"] for r in calibration.get("results",[]) if r.get("accepted") is True],"adopted":False}
+    return {"calibration":audit,"checks":checks,"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
             "inputs":inputs(manifest),"verified":verified,**data}
 
 def prior_versions(previous, case_id, end, target):
@@ -59,7 +63,7 @@ def prior_versions(previous, case_id, end, target):
     return versions
 
 def append(versions,new):
-    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap")
+    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap","checks","calibration")
     if versions and all(versions[-1].get(k)==new[k] for k in comparable):
         return versions
     return (versions+[new])[-8:]
@@ -80,6 +84,7 @@ def main():
         except (ValueError,OSError): pass
     receipt={"schema":SCHEMA,"fingerprint":manifest["data_fingerprint"],"built":manifest["built"],
              "note":"Публичные условные сценарии, не прогноз и не государственный план. Расчёт при обновлении архива; история до восьми различающихся версий.","cases":[]}
+    from playwright.sync_api import sync_playwright
     with sync_playwright() as pw:
         browser=pw.chromium.launch(executable_path=os.environ.get("CHROME_BIN","/usr/bin/google-chrome"),args=["--no-sandbox","--disable-dev-shm-usage"])
         for case_id,end,target,title in CASES:
@@ -107,8 +112,13 @@ def main():
                 context.close()
             receipt["cases"].append(row)
         browser.close()
+    receipt["researchQueue"]=queue.build(receipt,queue.agent_context(args.public,manifest),manifest)
+    queue.validate(receipt["researchQueue"],receipt,manifest)
+    receipt["researchExecution"]=execution.execute(args.public,manifest,receipt["researchQueue"])
+    execution.validate(receipt["researchExecution"],receipt["researchQueue"],manifest)
     if args.require_calculated:
         assert all(x["state"]=="calculated" for x in receipt["cases"]),receipt
+        assert receipt["researchQueue"]["agentBaseline"]=="verified",receipt["researchQueue"]
     data=json.dumps(receipt,ensure_ascii=False,allow_nan=False,separators=(",",":"))+"\n"
     assert len(data.encode())<200000
     out=args.public/FILE

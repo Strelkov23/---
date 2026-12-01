@@ -66,4 +66,34 @@ class DiscoveryTests(unittest.TestCase):
         data=advance(data,set(),"2026-12-28T03:17:00+00:00",True,metadata,empty)
         self.assertEqual(data["rows"]["NY.TEST"]["status"],"empty")
         self.assertEqual(data["rows"]["NY.TEST"]["values"],{})
+    def test_planning_priority_preserves_budget_and_due_dates(self):
+        priority=["SL.TLF.TOTL.IN","GC.DOD.TOTL.GD.ZS","NE.GDI.FTOT.ZS"]
+        rows={c:dict(status="waiting",checked=None) for c in priority}
+        rows.update({"NY.NEW"+str(i):dict(status="waiting",checked=None) for i in range(40)})
+        rows.update({"NY.ERR"+str(i):dict(status="error",checked="2026-11-01T00:00:00+00:00") for i in range(5)})
+        selected=[code for code,_ in refresh_queue(rows,STAMP,priority)]
+        self.assertEqual(len(selected),MAX_BATCH)
+        self.assertEqual(sum(code.startswith("NY.ERR") for code in selected),RETRY_BATCH)
+        self.assertGreaterEqual(len(set(selected)&set(priority)),PRIORITY_BATCH)
+        rows[priority[0]].update(status="ok",checked=STAMP)
+        self.assertNotIn(priority[0],[c for c,_ in refresh_queue(rows,STAMP,priority)])
+        self.assertEqual(planning_codes(["NY.TEST",priority[1],priority[1]]),(priority[1],))
+    def test_targeted_catalogue_import(self):
+        code="SL.TLF.TOTL.IN"
+        def catalogue(page):
+            data=metadata(page)
+            data[0]["total"]=3
+            data[1].append({"id":code,"source":{"id":"2"},"name":"Labor force","unit":"persons","sourceNote":"Definition"})
+            return data
+        data=advance(blank(),set(),STAMP,True,catalogue,observation,priority_codes=[code])
+        self.assertEqual(data["planning_priority"]["requested"],[code])
+        self.assertEqual(data["planning_priority"]["attempted"],[code])
+        self.assertEqual(data["planning_priority"]["populated"],[code])
+        self.assertEqual(data["rows"][code]["values"],{"2025":3.0})
+        self.assertNotIn(code,advance(blank(),{code},STAMP,True,catalogue,observation,priority_codes=[code])["rows"])
+    def test_no_prior_receipt(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(planning_priorities(Path(d),set(),STAMP),())
 if __name__=="__main__":unittest.main()
