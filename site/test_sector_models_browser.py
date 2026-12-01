@@ -297,6 +297,18 @@ with sync_playwright() as p:
         assert len(joint["periods"])==scenario["years"]
         assert joint["total"]>=joint["baseline"]-1e-5*max(1,joint["baseline"])
         assert joint["periods"][-1]["investment"]==0
+    efficiency=page.locator("#dev-plan-investment-efficiency")
+    assert efficiency.count()==1
+    if joint["state"]=="calculated" and len(joint["periods"][0]["sectors"])*(2*scenario["years"]-1)<=220:
+        efficiency.locator("summary").click()
+        efficiency.get_by_role("button",name="Минимизировать инвестиции").click()
+        with page.expect_download() as efficiency_download:
+            page.locator("#dev-plan-download").click()
+        efficient=json.loads(Path(efficiency_download.value.path()).read_text())["investmentEfficiency"]
+        cert=efficient["efficiency"]
+        assert cert["state"]=="calculated" and cert["minimumInvestment"]<=cert["initialInvestment"]+1e-5*max(1,cert["initialInvestment"])
+        assert abs(efficient["total"]-joint["total"])<=1e-5*max(1,joint["total"])
+        assert cert["objectiveLoss"]<=1.1e-7
     priority=page.locator("#dev-plan-investment-priorities")
     assert priority.count()==1
     if joint["state"]=="calculated":
