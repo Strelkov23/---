@@ -927,3 +927,22 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(run(stable.slice(-6)).state,"unavailable");
  console.log("Forecast health: regime shift, degradation, matured outcomes and future isolation");
 }
+
+{
+ const hash="a".repeat(64),report={kind:"historical_calibrated_development_scenarios",fingerprint:hash,source:{sha256:hash},jointInvestment:{state:"calculated",total:120,investment:25},sectorMix:{state:"calculated"},regional:{state:"unavailable"},bankEvidence:{state:"calculated",period:"2026-Q1",matched:100,cohort:200,lossMaking:5}};
+ const route=q=>core.developmentToolRoute(q,report);
+ const r=route("Инвестиции и кредит");
+ assert.equal(r.state,"routed");assert.deepEqual(r.tools.map(x=>[x.id,x.state]),[["investment","calculated"],["finance","requires_input"]]);
+ assert.equal(r.packet.cards.length,2);assert.equal(r.packet.kind,"development-tool-route");
+ assert.equal(r.packet.fingerprint,hash);assert.ok(r.packet.cards[0].description.includes("120"));
+ assert.equal(route("Поставки").tools[0].state,"requires_input");
+ assert.equal(route("Логистика").tools[0].state,"unavailable");
+ assert.equal(route("Банки").tools[0].state,"calculated");
+ assert.equal(route("Привет").state,"unmatched");assert.equal(route("Привет").packet,null);
+ const broad=route("Прогноз инвестиции кредит поставки регионы банки предприятия сценарий");assert.equal(broad.tools.length,5);assert.equal(broad.omitted,3);
+ assert.throws(()=>core.developmentToolRoute("кредит",{}));assert.throws(()=>route(""));assert.throws(()=>route("а".repeat(301)));
+ report.financeConstrainedPlan={state:"calculated",total:100,investment:20,financial:{within:true}};
+ assert.equal(route("Кредит").tools[0].state,"calculated");
+ delete report.financeConstrainedPlan;assert.equal(route("Кредит").tools[0].state,"requires_input");
+ console.log("Scenario tool routing: multiple themes, explicit inputs, current evidence and unavailable results");
+}
