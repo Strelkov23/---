@@ -156,6 +156,7 @@ jobs:
           CHROME_BIN=$(command -v google-chrome) python3 ../test_global_browser.py
           CHROME_BIN=$(command -v google-chrome) python3 ../test_sector_models_browser.py
           python3 ../test_development_research_queue.py
+          python3 ../test_development_research_execution.py
           CHROME_BIN=$(command -v google-chrome) python3 ../development_public_replay.py --require-calculated
           CHROME_BIN=$(command -v google-chrome) python3 ../test_visual_system.py
           CHROME_BIN=$(command -v google-chrome) python3 ../test_iv_browser.py

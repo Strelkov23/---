@@ -645,6 +645,21 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const body=t.createTBody();for(const x of rq.tasks){if(!Object.hasOwn(names,x.owner)||!Object.hasOwn(states,x.agentState)||!["needs_data","review_constraint"].includes(x.state)||typeof x.title!=="string"||typeof x.action!=="string")continue;
     const r=body.insertRow();for(const value of [x.title,x.action,names[x.owner]+" · "+states[x.agentState],x.state==="needs_data"?"Нужны данные":"Проверить ограничение"])r.insertCell().textContent=value;
    }
+   const ex=d.researchExecution;
+   if(ex?.schema===1&&ex.fingerprint===d.fingerprint&&Array.isArray(ex.rows)&&ex.rows.length===rq.tasks.length){
+    const detail=node("details","",queueHost);detail.id="dev-plan-research-execution";node("summary","Результаты автоматического поиска данных",detail);
+    node("p","Поиск по сверенным опубликованным каталогам. Найденные наблюдения справочные; документы-кандидаты не считаются проверенными данными.",detail);
+    const labels={evidence_found:"Найдены материалы",not_configured:"Нет поискового маршрута",inputs_unavailable:"Каталог недоступен",no_match:"Совпадений нет"};
+    for(const x of ex.rows){
+     const t=rq.tasks.find(t=>t.id===x.id);if(!t||!Object.hasOwn(labels,x.state)||!Array.isArray(x.findings)||x.findings.length>7)continue;
+     const item=node("details","",detail);node("summary",t.title+" — "+labels[x.state],item);
+     for(const f of x.findings){
+      if(typeof f.title!=="string")continue;
+      if(f.kind==="reference_observation"&&Number.isFinite(f.value)&&Number.isInteger(f.year))node("p",f.title+" · "+f.year+" г. · "+f.value.toLocaleString("ru-RU",{maximumSignificantDigits:9})+" "+String(f.unit||"")+" · "+String(f.code||""),item);
+      else if(f.kind==="document_candidate"){try{const u=new URL(f.source);if(u.protocol==="https:"&&["www.novatek.ru","report.rosatom.ru","www.report.rosatom.ru"].includes(u.hostname)){const row=node("p","Документ-кандидат: ",item);node("a",f.title,row).href=u.href;}}catch{}}
+     }
+    }
+   }
    node("a","Открыть исследовательский центр",queueHost).href="research-centre.html";
   }
   node("a","Скачать публичную историю (JSON)",publicHost).href="development-public-scenarios.json";

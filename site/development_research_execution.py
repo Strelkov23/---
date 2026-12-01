@@ -1,0 +1,154 @@
+"""Execute bounded, exact-identity searches for scenario research tasks.
+Only manifest-verified local data are read. Discovery links are candidates,
+not extracted or validated corporate observations. No economic constraints
+are cleared by a successful search.
+"""
+import hashlib
+import json
+import math
+from pathlib import Path
+
+WDI="economic-ai-discovery.json"
+CORP="economic-corporate-discovery.json"
+OBS="normalized-observations.json"
+LIMITS={WDI:16*1024*1024,CORP:4*1024*1024,OBS:96*1024*1024}
+CODES={
+    "scenario-investment":("NE.GDI.FTOT.ZS","NE.GDI.TOTL.ZS","NY.GNS.ICTR.ZS","NE.GDI.FTOT.KD.ZG"),
+    "scenario-labor":("SL.TLF.TOTL.IN","SL.EMP.TOTL.SP.ZS","SL.UEM.TOTL.ZS","SL.GDP.PCAP.EM.KD"),
+    "scenario-sector":("NV.IND.MANF.KD.ZG","NE.IMP.GNFS.ZS","NV.IND.TOTL.KD.ZG"),
+    "scenario-capacity":("NV.IND.MANF.KD.ZG",),
+    "scenario-fiscal":("GC.REV.XGRT.GD.ZS","GC.XPN.TOTL.GD.ZS","GC.DOD.TOTL.GD.ZS"),
+}
+CORPORATE_TASKS={"scenario-capacity","scenario-enterprises","scenario-sector"}
+NOTE="Автоматический поиск по уже опубликованным проверенным каталогам. Совпадение кода ряда означает наличие справочного наблюдения, а не пригодность для калибровки модели. Ссылки на корпоративные документы — кандидаты, не проверенные производственные данные. Ограничения сценария не снимаются автоматически."
+
+def read_verified(public,manifest,name):
+    try:
+        info=manifest["files"][name];path=Path(public)/name
+        if not 0<info["bytes"]<=LIMITS[name] or path.stat().st_size!=info["bytes"]:
+            raise ValueError("Invalid size")
+        raw=path.read_bytes()
+        if len(raw)!=info["bytes"] or hashlib.sha256(raw).hexdigest()!=info["sha256"]:
+            raise ValueError("Hash mismatch")
+        data=json.loads(raw)
+        if name==WDI:
+            import economic_ai_discovery
+            economic_ai_discovery.validate(data)
+        elif name==CORP:
+            import economic_corporate_discovery
+            economic_corporate_discovery.validate(data)
+        else:
+            if data.get("schema")!=1 or not isinstance(data.get("rows"),list):
+                raise ValueError("Invalid normalized observations")
+        return {"name":name,"state":"verified","sha256":info["sha256"]},data
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,IndexError):
+        return {"name":name,"state":"unavailable","sha256":None},None
+
+def finite_number(x):
+    if isinstance(x,bool) or not isinstance(x,(int,float,str)) or isinstance(x,str) and not x.strip():
+        return None
+    try:
+        y=float(x)
+        return y if math.isfinite(y) else None
+    except (ValueError,OverflowError):return None
+
+def exact_observations(data, codes, closed):
+    """Match only WDI annual Russian facts with exact series identity.
+    Multiple incompatible identities for one code are not collapsed."""
+    groups={}
+    if not data:return []
+    for r in data["rows"]:
+        if not isinstance(r,dict) or r.get("dataset")!="wdi" or r.get("kind")!="fact" or r.get("frequency")!="annual" or r.get("territory")!="Россия" or r.get("series") not in codes:
+            continue
+        period=r.get("period")
+        if not isinstance(period,str) or len(period)!=4 or not period.isascii() or not period.isdecimal() or not 1991<=int(period)<=closed:
+            continue
+        v=finite_number(r.get("value"))
+        if v is None or any(not isinstance(r.get(k),str) or not r[k] for k in ("title","unit","source")):
+            continue
+        key=(r["series"],r["title"],r["unit"],r["source"])
+        y=int(period)
+        row=groups.setdefault(key,{})
+        row.setdefault(y,[]).append(v)
+    result=[]
+    for code in codes:
+        matches=[(k,v) for k,v in groups.items() if k[0]==code]
+        if len(matches)!=1:continue
+        (_,title,unit,source),values=matches[0]
+        if any(len(x)!=1 for x in values.values()):continue
+        year=max(values)
+        result.append(dict(code=code,title=title,unit=unit,year=year,value=values[year][0],observations=len(values),
+                           source=source,dataset=OBS,kind="reference_observation"))
+    return result
+
+def discovered_observations(data,codes,closed):
+    result=[]
+    for code in codes:
+        r=(data or {}).get("rows",{}).get(code)
+        if not r or r["status"]!="ok":continue
+        years=[int(y) for y in r["values"] if 1991<=int(y)<=closed]
+        if not years:continue
+        year=max(years)
+        result.append(dict(code=code,title=r["title"],unit=r["unit"],year=year,value=r["values"][str(year)],
+                           observations=len(years),source=r["url"],dataset=WDI,kind="reference_observation"))
+    return result
+
+def corporate_candidates(data,closed):
+    if not data:return []
+    rows=[r for r in data["rows"].values() if data["sources"][r["company"]]["status"]=="ok" and any(y<=closed for y in r["years"])]
+    rows.sort(key=lambda r:(max(r["years"]),r["last_seen"],r["url"]),reverse=True)
+    return [dict(title=r["title"],source=r["url"],company=r["company"],years=r["years"],dataset=CORP,kind="document_candidate")
+            for r in rows[:3]]
+
+def execute(public,manifest,queue):
+    if queue["fingerprint"]!=manifest["data_fingerprint"]:raise ValueError("Mixed archives")
+    closed=int(manifest["built"][:4])-1
+    tasks=queue["tasks"]
+    if len(tasks)>10 or len({t["id"] for t in tasks})!=len(tasks):raise ValueError("Invalid task registry")
+    required=set()
+    if any(t["id"] in CODES for t in tasks):required.update((OBS,WDI))
+    if any(t["id"] in CORPORATE_TASKS for t in tasks):required.add(CORP)
+    datasets={name:read_verified(public,manifest,name) for name in sorted(required)}
+    rows=[]
+    for t in tasks:
+        key=t["id"];codes=CODES.get(key,())
+        sources=([OBS,WDI] if codes else [])+([CORP] if key in CORPORATE_TASKS else [])
+        findings=[]
+        if codes:
+            current=exact_observations(datasets[OBS][1],codes,closed)
+            present={r["code"] for r in current}
+            findings.extend(current)
+            findings.extend(discovered_observations(datasets[WDI][1],[k for k in codes if k not in present],closed))
+        if key in CORPORATE_TASKS:findings.extend(corporate_candidates(datasets[CORP][1],closed))
+        state="evidence_found" if findings else "not_configured" if not sources else "inputs_unavailable" if not any(datasets[n][0]["state"]=="verified" for n in sources) else "no_match"
+        rows.append(dict(id=key,state=state,sources=sources,findings=findings,taskResolved=False))
+    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",
+                sources=[x[0] for x in datasets.values()],rows=rows,
+                counts={k:sum(r["state"]==k for r in rows) for k in ("evidence_found","not_configured","inputs_unavailable","no_match")},note=NOTE)
+
+def validate(result,queue,manifest):
+    if result["fingerprint"]!=queue["fingerprint"] or result["fingerprint"]!=manifest["data_fingerprint"] or result["closedYear"]!=int(manifest["built"][:4])-1 or result["schema"]!=1 or result["mode"]!="verified_catalogue_search" or result["note"]!=NOTE:
+        raise ValueError("Invalid execution binding")
+    if [r["id"] for r in result["rows"]]!=[t["id"] for t in queue["tasks"]]:
+        raise ValueError("Invalid execution task list")
+    sources={x["name"]:x for x in result["sources"]}
+    if len(sources)!=len(result["sources"]) or set(sources)-set(LIMITS):
+        raise ValueError("Invalid source list")
+    for name,x in sources.items():
+        if x["state"]=="verified":
+            if x["sha256"]!=manifest["files"][name]["sha256"]:raise ValueError("Wrong source hash")
+        elif x["state"]!="unavailable" or x["sha256"] is not None:raise ValueError("Invalid source state")
+    for r in result["rows"]:
+        expected=([OBS,WDI] if r["id"] in CODES else [])+([CORP] if r["id"] in CORPORATE_TASKS else [])
+        if r["sources"]!=expected or any(x not in sources for x in expected) or r["taskResolved"] is not False or len(r["findings"])>7:
+            raise ValueError("Invalid execution result")
+        state="evidence_found" if r["findings"] else "not_configured" if not expected else "inputs_unavailable" if not any(sources[x]["state"]=="verified" for x in expected) else "no_match"
+        if r["state"]!=state:raise ValueError("Invalid execution state")
+        for f in r["findings"]:
+            if f["dataset"] not in expected or sources[f["dataset"]]["state"]!="verified":raise ValueError("Unverified finding")
+            if f["kind"]=="reference_observation":
+                if f["dataset"] not in (OBS,WDI) or f["code"] not in CODES.get(r["id"],()) or not 1991<=f["year"]<=result["closedYear"] or finite_number(f["value"]) is None:raise ValueError("Invalid observation")
+            elif f["kind"]!="document_candidate" or f["dataset"]!=CORP or r["id"] not in CORPORATE_TASKS:raise ValueError("Invalid candidate")
+    if result["counts"]!={k:sum(r["state"]==k for r in result["rows"]) for k in ("evidence_found","not_configured","inputs_unavailable","no_match")}:
+        raise ValueError("Invalid execution counts")
+    return True

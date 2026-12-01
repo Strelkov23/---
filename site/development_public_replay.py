@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 import development_research_queue as queue
+import development_research_execution as execution
 
 FILE = "development-public-scenarios.json"
 FILES = ("compare.json","sectors.json","capital-data.json","regional-manufacturing.json",
@@ -111,6 +112,8 @@ def main():
         browser.close()
     receipt["researchQueue"]=queue.build(receipt,queue.agent_context(args.public,manifest),manifest)
     queue.validate(receipt["researchQueue"],receipt,manifest)
+    receipt["researchExecution"]=execution.execute(args.public,manifest,receipt["researchQueue"])
+    execution.validate(receipt["researchExecution"],receipt["researchQueue"],manifest)
     if args.require_calculated:
         assert all(x["state"]=="calculated" for x in receipt["cases"]),receipt
         assert receipt["researchQueue"]["agentBaseline"]=="verified",receipt["researchQueue"]
