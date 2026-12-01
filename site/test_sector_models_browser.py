@@ -236,6 +236,23 @@ with sync_playwright() as p:
                 assert max(m["earlierOutcomes"])<min(m["recentOutcomes"])
                 assert max(m["recentOutcomes"])<=m["asOf"]
                 assert m["review"]==(m["degraded"] or m["underperforms"])
+    router=page.locator("#dev-plan-tool-router")
+    assert router.count()==1
+    question=router.get_by_label("Вопрос для подбора инструментов")
+    question.fill("Инвестиции и кредит")
+    router.get_by_role("button",name="Подобрать инструменты").click()
+    assert "Инвестиции и производственные мощности" in router.inner_text()
+    assert "Финансовая реализуемость" in router.inner_text()
+    assert "Передать результаты ИИ" in router.inner_text()
+    router.get_by_role("button",name="Открыть модуль").first.click()
+    assert page.locator("#dev-plan-joint-investment").evaluate("(el)=>el.open")
+    # Close details again: later tests intentionally open these sections.
+    page.locator("#dev-plan-joint-investment").evaluate("(el)=>el.open=false")
+    question.fill("Привет")
+    router.get_by_role("button",name="Подобрать инструменты").click()
+    assert "Не найдена поддерживаемая тема" in router.inner_text()
+    assert router.get_by_role("button",name="Передать результаты ИИ").count()==0
+    question.fill("")
     rf=scenario["regionalFiscal"]
     assert rf["state"]=="calculated"
     assert "Территориальные и финансовые условия альтернатив" in page.locator("#dev-plan-result").inner_text()
