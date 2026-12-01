@@ -234,6 +234,19 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
   assert.ok(x.alternative.minimumDemandFraction>=1-1e-8);
   assert.ok(x.alternative.rows.every((y,i)=>Math.abs(y.revenue-100*(1+x.revenueGrowth/100)**(i+1))<1e-6));
  }
+ const capacity={state:"calculated",year:2024,products:[{code:"x",title:"X",utilization:98,headroom:100*(100/98-1)},{code:"y",title:"Y",utilization:70,headroom:100*(100/70-1)}],excluded:[]};
+ const corrected=core.developmentRegionalFiscalAlternatives(plan,resources,regional,fiscal,matrix,model.calculate,D.calculate,T.allocate,capacity);
+ const ps=corrected.productScreen;
+ assert.equal(ps.state,"calculated");assert.equal(ps.observed,2);assert.equal(ps.target.blockers.length,1);assert.equal(ps.target.blockers[0].code,"x");
+ assert.equal(ps.scenarios[0].alternative.growth,0);
+ assert.equal(ps.scenarios[1].alternative.growth,.4);
+ assert.equal(corrected.budgetScenarios[1].alternative.growth,.9);
+ for(const x of ps.scenarios){
+  const a=x.alternative;assert.equal(x.state,"conditional");assert.ok(a.product.within&&a.product.blockers.length===0);assert.ok(a.growth<=ps.rateCeiling+1e-8);
+  assert.ok(a.rows.every(y=>y.deficit<=a.deficitLimit+1e-6));assert.ok(a.regional.every(g=>g.within));assert.ok(a.minimumDemandFraction>=1-1e-8);
+ }
+ const noCapacity=core.developmentRegionalFiscalAlternatives(plan,resources,regional,fiscal,matrix,model.calculate,D.calculate,T.allocate,{...capacity,products:[{...capacity.products[0],headroom:999}]});
+ assert.equal(noCapacity.productScreen.state,"unavailable");assert.ok(noCapacity.productScreen.scenarios.every(x=>x.state==="unavailable"));
  const unknownBudget=core.developmentRegionalFiscalAlternatives(plan,resources,regional,null,matrix,model.calculate,D.calculate,T.allocate);
  assert.ok(unknownBudget.budgetScenarios.every(x=>x.state==="unavailable"&&x.alternative===null));
  const unknownRegion=core.developmentRegionalFiscalAlternatives(plan,resources,{},fiscal,matrix,model.calculate,D.calculate,T.allocate);

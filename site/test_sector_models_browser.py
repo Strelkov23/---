@@ -78,7 +78,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==11
+    assert scenario["schema"]==12
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -191,6 +191,21 @@ with sync_playwright() as p:
         assert a["minimumDemandFraction"]>=1-1e-8
         assert all(g["within"] for g in a["regional"])
         assert all(y["deficit"]<=a["deficitLimit"]+1e-8*max(1,y["expenditure"]) for y in a["rows"])
+    ps=rf["productScreen"]
+    assert ps["state"]=="calculated" and ps["observed"]==len(scenario["capacity"]["products"])
+    assert "Пересчёт с наблюдаемыми мощностями продукции" in page.locator("#dev-plan-result").inner_text()
+    assert [x["revenueGrowth"] for x in ps["scenarios"]]==[0,3,5,10]
+    for x,original in zip(ps["scenarios"],rf["budgetScenarios"]):
+        if x["state"]!="conditional":
+            assert x["alternative"] is None
+            continue
+        a=x["alternative"]
+        assert original["state"]=="conditional" and a["growth"]<=original["alternative"]["growth"]+1e-8
+        assert a["growth"]<=ps["rateCeiling"]+1e-8
+        assert a["product"]["within"] and not a["product"]["blockers"]
+        assert all(y["deficit"]<=a["deficitLimit"]+1e-8*max(1,y["expenditure"]) for y in a["rows"])
+        assert all(g["within"] for g in a["regional"])
+        assert a["minimumDemandFraction"]>=1-1e-8
     for alt in [rf["fixedTarget"],rf["fixedResources"]["alternative"]]:
         if not alt:continue
         f=alt["fiscal"]
