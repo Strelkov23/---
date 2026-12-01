@@ -392,7 +392,30 @@ const EconomicAIScenario=(function scenarioCore(){
   const coverageComplete=!missing.length&&groups.every(g=>g.coverage>=99.5);
   return {state:"calculated",reference:reference.id,groups:groups.map(({regions,...g})=>g),missing,coverageComplete,fixedResources,fixedTarget,note:"При неизменных макроэкономических, межотраслевых и территориальных лимитах проверяется общая численная сетка темпов. Охват относится только к сопоставимым отгрузкам; для сохранения цели рассчитывается условное повышение регионального предела. Бюджет проверяется отдельно: годовой номинальный дефицит не должен превышать дефицит базового года (или ноль при профиците). Вычисленный рост доходов — требование, а не прогноз или подтверждённое финансирование. Не установлена совместная материально-финансовая выполнимость."};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives};
+ function developmentEvidence(report){
+  const hash=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
+  if(!report||report.kind!=="historical_calibrated_development_scenarios"||!hash(report.fingerprint)||!hash(report.source?.sha256)||!Number.isInteger(report.base?.year)||!Number.isInteger(report.years)||report.years<1||report.years>15||!Array.isArray(report.variants)||report.variants.length<3||report.variants.length>4)throw Error("Нет проверенного расчёта сценариев.");
+  const fmt=v=>{if(!Number.isFinite(v))throw Error("Некорректное число расчёта");return String(Number(v.toPrecision(10)));};
+  const cards=[],href="scenario.html#development-planner";
+  const add=(title,description,limit)=>{if(cards.length>=5||description.length>800||limit.length>300)throw Error("Размер карточки превышен.");cards.push({id:"knowledge-"+(cards.length+1),title,description,limit,href});};
+  const v=report.variants.find(x=>x.id==="target")||report.variants.find(x=>x.id==="central");
+  if(!v||v.summary.year!==report.base.year+report.years)throw Error("Несогласованный горизонт.");
+  add("Сценарии развития России","База "+report.base.year+" г.; горизонт "+report.years+" лет; "+report.variants.map(x=>x.title+": рост "+fmt(x.params.growth)+"%/год, конечный ВВП "+fmt(x.summary.gdp/1e9)+" млрд долл. 2015 г.").join("; ")+"; SHA-256 базы "+report.source.sha256+".","Исторические квантили и заданная цель — условные траектории, не прогноз и не вероятности.");
+  add("Инвестиции и труд: "+v.title,"Рост "+fmt(v.params.growth)+"%/год; инвестиционный разрыв за горизонт "+fmt(v.summary.gap/1e9)+" млрд долл. 2015 г.; разрыв труда последнего года "+fmt(v.summary.laborGap/1e6)+" млн чел.; бюджет инвестиций "+fmt(v.params.budget)+"% предыдущего ВВП; производительность "+fmt(v.params.productivity)+"%/год.","Капитал и инвестиционный бюджет — условные параметры; расчёт не доказывает выполнимость.");
+  const io=report.sector?.variants?.find(x=>x.id===v.id&&x.state==="calculated");
+  if(report.sector?.state==="calculated"&&hash(report.sector.source?.sha256)&&io){
+   add("Межотраслевой стресс-тест: "+v.title,"Выполнимая доля спроса "+fmt(io.summary.fraction*100)+"%; дополнительные инвестиции до конца периода "+fmt(io.summary.totalInvestment)+" млрд руб.; SHA-256 "+report.sector.source.sha256+".","Рост ВВП условно перенесён на конечный спрос. Денежные единицы межотраслевого баланса не суммируются с макроэкономическим расчётом.");
+  }else add("Межотраслевой стресс-тест","Проверенный результат для выбранного сценария недоступен.","Не подставлять отсутствующие показатели и не утверждать выполнимость.");
+  const rf=report.regionalFiscal,f=rf?.fixedTarget?.fiscal;
+  if(rf?.state==="calculated"){
+   const g=rf.groups||[],alt=rf.fixedResources?.alternative;
+   const description=(alt?"Найденный темп при прежних производственных и региональных лимитах "+fmt(alt.growth)+"%/год. ":"Подтверждённый темп при прежних лимитах не установлен. ")+(g.length?"Региональный охват: "+g.map(x=>x.title+" "+fmt(x.coverage)+"%").join("; ")+". ":"Региональные данные отсутствуют. ")+(f?.state==="conditional"?"База бюджета "+f.baseYear+" г.; требуемый рост номинальных доходов "+fmt(f.revenueGrowth)+"%/год; лимит дефицита "+fmt(f.deficitLimit)+" млрд руб.":"Бюджетные требования не установлены.");
+   add("Территориальные и финансовые условия",description,"Охват может быть неполным. Рост доходов — условное требование, не прогноз. Финансирование не подтверждено; совместная материально-финансовая выполнимость не установлена.");
+  }else add("Территориальные и финансовые условия","Согласованный расчёт региональных и бюджетных ограничений недоступен.","Отсутствие результата не означает отсутствие ограничений.");
+  add("Границы применимости","База архива SHA-256 "+report.fingerprint+". Мощности: "+(report.capacity?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+"; предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты, не полный отчёт. Отдельно проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
+  return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
+ }
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentEvidence};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -440,7 +463,9 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  const $=id=>document.getElementById("dev-plan-"+id),form=$("form"),q=$("question"),status=$("status"),result=$("result"),button=$("run"),download=$("download");
  let serial=0,report=null;
  const node=(tag,value,parent=result)=>{const e=document.createElement(tag);e.textContent=value;parent.append(e);return e;};
- const clear=()=>{serial++;report=null;result.replaceChildren();download.disabled=true;};
+ const ai=EconomicModelEvidence.attach(download,()=>report?EconomicAIScenario.developmentEvidence(report):null,status);
+ ai.disabled=true;
+ const clear=()=>{serial++;report=null;result.replaceChildren();download.disabled=true;ai.disabled=true;document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-scenarios"}}));};
  q.oninput=()=>{clear();status.textContent="Запрос изменён. Выполните расчёт.";};
  form.onsubmit=async e=>{
   e.preventDefault();clear();const token=serial;button.disabled=true;status.textContent="Проверка статистики и построение вариантов…";
@@ -643,7 +668,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      }
     }
    }catch{node("p","Не удалось проверить территориальные и бюджетные альтернативы.",tfHost);}
-   report={schema:10,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review,alternatives,resources,regionalFiscal};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
+   report={schema:10,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review,alternatives,resources,regionalFiscal};download.disabled=false;ai.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
   finally{button.disabled=false;}
  };
