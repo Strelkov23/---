@@ -1515,6 +1515,29 @@ const EconomicAIScenario=(function scenarioCore(){
   const cards=tools.map((d,i)=>({id:"knowledge-"+(i+1),title:d.title,description:d.description,limit:d.limit,href:"scenario.html#"+d.section}));
   return {state:tools.length?"routed":"unmatched",tools,omitted:Math.max(0,matches.length-tools.length),packet:tools.length?{kind:"development-tool-route",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length}:null,note:"Выбор по тематическим словам из запроса; не языковая модель и не свободное выполнение команд. Используются только результаты текущего расчёта. Неуказанные параметры не подставляются автоматически."};
  }
+ // Execute only explicitly approved, bounded local tasks. Never invent assumptions.
+ function developmentTaskBatch(query,report,approved,handlers){
+  const route=developmentToolRoute(query,report),manual=new Set(["finance","supply","regional"]),ids=route.tools.map(t=>t.id);
+  if(!Array.isArray(approved)||new Set(approved).size!==approved.length||approved.some(id=>!manual.has(id)||!ids.includes(id))||!handlers||typeof handlers!=="object")throw Error("Некорректный выбор задач.");
+  const steps=[];
+  for(const tool of route.tools){
+   const {id,title,section}=tool;
+   if(!approved.includes(id)){steps.push({id,title,section,state:tool.state==="calculated"?"reused":tool.state,description:tool.description,assumptions:null});continue;}
+   const handler=Object.hasOwn(handlers,id)?handlers[id]:null;
+   if(!handler||typeof handler.read!=="function"||typeof handler.run!=="function"||tool.state==="unavailable"){steps.push({id,title,section,state:"unavailable",description:"Нет доступного расчётного инструмента.",assumptions:null});continue;}
+   let assumptions=null;
+   try{
+    assumptions=handler.read();
+    if(!Array.isArray(assumptions)||!assumptions.length||assumptions.length>12||assumptions.some(x=>typeof x?.label!=="string"||x.label.length>200||typeof x.value!=="string"||!x.value.trim()||x.value.length>300))throw Error("Проверьте параметры.");
+   }catch{steps.push({id,title,section,state:"requires_input",description:"Проверьте параметры в модуле.",assumptions:null});continue;}
+   try{
+    handler.run();
+    const updated=developmentToolRoute(query,report).tools.find(x=>x.id===id);
+    steps.push({id,title,section,state:updated?.state==="calculated"?"completed":"failed",description:updated?.state==="calculated"?updated.description:"Расчёт не подтверждён; откройте модуль.",assumptions});
+   }catch{steps.push({id,title,section,state:"failed",description:"Расчёт не подтверждён; откройте модуль.",assumptions});}
+  }
+  return {state:!steps.length?"unmatched":steps.every(x=>["completed","reused"].includes(x.state))?"completed":"partial",fingerprint:report.fingerprint,query:query.trim(),steps,omitted:route.omitted,completed:steps.filter(x=>x.state==="completed").length,reused:steps.filter(x=>x.state==="reused").length,jointFeasibility:"not_established",note:"Последовательность локальных расчётов с явно подтверждёнными параметрами. Невыполненные задачи не считаются завершёнными; независимые результаты не доказывают общий оптимум. Облачный ИИ и внешние запросы не запускаются."};
+ }
  function developmentEvidence(report){
   const hash=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
   if(!report||report.kind!=="historical_calibrated_development_scenarios"||!hash(report.fingerprint)||!hash(report.source?.sha256)||!Number.isInteger(report.base?.year)||!Number.isInteger(report.years)||report.years<1||report.years>15||!Array.isArray(report.variants)||report.variants.length<3||report.variants.length>4)throw Error("Нет проверенного расчёта сценариев.");
@@ -1544,7 +1567,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentRegionalLogistics,developmentRegionalResilience,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentAdaptiveForecast,developmentForecastHealth,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentSupplyNetwork,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentToolRoute,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentRegionalLogistics,developmentRegionalResilience,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentAdaptiveForecast,developmentForecastHealth,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentSupplyNetwork,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentToolRoute,developmentTaskBatch,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -1699,6 +1722,11 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const entry=await Provenance.get(m,"compare.json",root);
    const bases=ReproductionPlan.baselines(entry.data),plan=EconomicAIScenario.developmentPlan(bases,request,Number(m.built.slice(0,4))-1,ReproductionPlan.calculate);
    if(token!==serial)return;
+   const batchHandlers=Object.create(null);
+   const batchFields=fields=>fields.map(a=>{
+    if(!a.value||!a.validity.valid)throw Error("Проверьте параметры.");
+    return {label:a.getAttribute("aria-label"),value:a.tagName==="SELECT"?a.selectedOptions[0]?.textContent||"":a.value};
+   });
    const fmt=v=>v.toLocaleString("ru-RU",{maximumFractionDigits:2});
    node("h3","Сравнение сценариев до "+(plan.base.year+plan.years)+" года");
    node("p","База: "+plan.base.year+" г. · "+plan.changes.length+" годовых изменений · "+plan.changes[0].from+"–"+plan.changes.at(-1).to+" гг.");
@@ -1824,6 +1852,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
       table("Региональная структура",["Регион","Доля отгрузок РФ, %","Лимит","Равномерный","Приоритетный","Устойчивый"],r.resilient.rows.map((a,i)=>[a.region,fmt(a.nationalShare*100),fmt(a.limit),fmt(r.balanced.rows[i].increment),fmt(r.concentrated.rows[i].increment),fmt(a.increment)]));
      }catch{node("p","Не удалось подтвердить оптимум размещения.",output);}
     };
+    batchHandlers.regional={read:()=>batchFields([group,...inputs]),run:()=>run.onclick()};
    }else node("p","Нет сопоставимых региональных групп.",resilienceHost);
    const territoryLink=node("a","Настроить территориальные ограничения вручную",regionalHost);territoryLink.href="territorial-plan.html";
    const fiscalHost=node("section","");node("h3","Федеральный бюджет и государственные программы",fiscalHost);
@@ -2216,6 +2245,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
       table("Прямые закупки выбранной группы",["Поставщик","Поток, млн руб.","Доля закупок, %"],r.incoming.map(a=>[r.names[a.supplier],fmt(a.value),fmt(100*a.purchaseShare)]));
      }catch{node("p","Не удалось подтвердить сравнение поставщиков.",output);}
     };
+    batchHandlers.supply={read:()=>batchFields([selects[0],selects[2],...inputs]),run:()=>network.onclick()};
    }else node("p","Необходим отраслевой календарь.",substitutionHost);
    let jointInvestment={state:"unavailable",jointFeasibility:"not_established"};
    const jointHost=node("details","",investmentHost);jointHost.id="dev-plan-joint-investment";node("summary","Совместная оптимизация инвестиций и производства",jointHost);
@@ -2301,6 +2331,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
       const body=t.createTBody();for(const a of f.rows){const r=body.insertRow();for(const v of [a.period+(a.afterHorizon?" (после плана)":""),...[a.investment,a.own,a.publicFunding,a.credit,a.unfunded,a.interest,a.principal,a.closing,a.serviceGap].map(fmt)])r.insertCell().textContent=v;}
      }catch{node("p","Не удалось согласовать финансовый календарь.",output);}
     };
+    batchHandlers.finance={read:()=>batchFields(inputs),run:()=>optimize.onclick()};
    }else node("p","Необходим рассчитанный инвестиционный календарь.",financeHost);
    const priorityHost=node("details","",investmentHost);priorityHost.id="dev-plan-investment-priorities";node("summary","Отраслевые приоритеты и целевые минимумы",priorityHost);
    node("p","Настройте условные веса групп (0–10) и минимумы в процентах от их суммарного дополнительного спроса. Начальные веса равны 1, минимумы 50% — демонстрационные, а не социальные нормативы.",priorityHost);
@@ -2361,20 +2392,44 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     try{
      const r=C.developmentToolRoute(rq.value,report);node("p",r.note,routed);
      if(r.state==="unmatched"){node("p","Не найдена поддерживаемая тема. Уточните вопрос о прогнозе, инвестициях, финансировании, поставках, регионах, банках или предприятиях.",routed);return;}
+     const approved=[];
      for(const a of r.tools){
       const item=node("div","",routed);node("h4",a.title,item);node("p",a.description,item);node("p",a.limit,item);
       const link=node("button","Открыть модуль",item);link.type="button";link.onclick=()=>{const el=document.getElementById(a.section);if(!el)return;for(let p=el;p;p=p.parentElement)if(p.tagName==="DETAILS")p.open=true;el.scrollIntoView({block:"start"});};
+      if(Object.hasOwn(batchHandlers,a.id)&&a.state!=="unavailable"){
+       try{
+        const fields=batchHandlers[a.id].read(),label=node("label","",item),check=node("input","",label);check.type="checkbox";check.setAttribute("aria-label","Подтвердить параметры: "+a.title);
+        label.append(document.createTextNode(" Выполнить с указанными ниже параметрами"));
+        node("p",fields.map(x=>x.label+": "+x.value).join("; "),item);
+        approved.push({id:a.id,check,signature:JSON.stringify(fields)});
+       }catch{node("p","Для запуска заполните параметры в модуле.",item);}
+      }
      }
      if(r.omitted)node("p","Дополнительных совпадений: "+r.omitted+". Уточните вопрос для их отдельной проверки.",routed);
+     const batch=node("button","Выполнить выбранные задачи",routed);batch.type="button";
+     const batchOut=node("div","",routed);batchOut.setAttribute("aria-live","polite");
+     batch.onclick=()=>{
+      batchOut.replaceChildren();delete report.taskBatch;
+      document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-tool-route"}}));
+      try{
+       const selected=approved.filter(x=>x.check.checked);
+       if(selected.some(x=>JSON.stringify(batchHandlers[x.id].read())!==x.signature))throw Error("Параметры изменились. Подберите инструменты заново.");
+       const b=C.developmentTaskBatch(rq.value,report,selected.map(x=>x.id),batchHandlers);report.taskBatch=b;
+       node("p",b.note,batchOut);node("p","Выполнено: "+b.completed+"; использовано готовых результатов: "+b.reused+" из "+b.steps.length+".",batchOut);
+       const labels={completed:"Выполнено",reused:"Готовый результат",requires_input:"Нужны параметры",unavailable:"Недоступно",failed:"Не подтверждено"};
+       for(const step of b.steps)node("p",step.title+" — "+labels[step.state]+". "+step.description,batchOut);
+      }catch(e){node("p",e.message,batchOut);}
+     };
      const ask=node("button","Передать результаты ИИ",routed);ask.type="button";ask.onclick=()=>{
       try{const current=C.developmentToolRoute(rq.value,report);if(!current.packet)throw Error("Нет подобранных инструментов.");if(document.dispatchEvent(new CustomEvent("economic-model-evidence",{detail:current.packet,cancelable:true})))throw Error("Панель ИИ недоступна.");}catch(e){node("p",e.message,routed);}
      };
     }catch(e){node("p",e.message,routed);}
    };
-   const invalidateRoute=()=>{routed.replaceChildren();document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-tool-route"}}));};
+   const invalidateRoute=()=>{routed.replaceChildren();if(report)delete report.taskBatch;document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-tool-route"}}));};
    rq.oninput=invalidateRoute;routeBtn.onclick=()=>{invalidateRoute();renderRoute();};
    // The result element persists; replace the previous listener rather than accumulating handlers.
    result.oninput=e=>{if(!routerHost.contains(e.target))invalidateRoute();};
+   result.onchange=e=>{if(!routerHost.contains(e.target))invalidateRoute();};
    result.onclick=e=>{if(!routerHost.contains(e.target)&&e.target.closest?.("button"))invalidateRoute();};rq.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();invalidateRoute();renderRoute();}});
    if(watch&&!isPinned&&watch.endYear===plan.base.year+plan.years&&watch.target===request.target){try{const next=C.developmentRevisionAppend(watch,C.developmentRevisionSnapshot(report,m));if(next!==watch&&persist(next))watchStatus.textContent="Сценарий пересчитан; новая версия сохранена.";else if(next===watch)watchStatus.textContent="Расчёт повторён; существенных изменений нет.";}catch{watchStatus.textContent="Расчёт выполнен, но новая версия истории не сохранена.";}}
    status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
