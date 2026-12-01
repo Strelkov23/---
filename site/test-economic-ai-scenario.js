@@ -486,3 +486,22 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(JSON.stringify(report),before);assert.ok(core.developmentDecisionActions(report).some(x=>x.id==="recheck"));
  assert.throws(()=>core.developmentDecisionRecheck(report,null,()=>[],null));
 }
+
+{
+ const matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[10000,10000],effects:[[100000,0],[0,100000]]};
+ const plan={years:3,variants:[{id:"target",title:"Целевой",params:{growth:4}}]};
+ const budget={unit:"млрд руб.",scope:"Федеральный бюджет РФ",rows:[{year:2024,values:{revenue:100,expenditure:110,balance:-10},source:"https://example.org/budget"}]};
+ const entry=data=>({data,sha256:"a".repeat(64)}),D=require("./dynamic-plan.js");
+ const quick=core.developmentQuickChecks(plan,2024,entry(matrix),entry(budget),D.calculate);
+ assert.equal(quick.sector.state,"calculated");assert.equal(quick.fiscal.state,"calculated");
+ assert.deepEqual(quick.sector.variants,core.developmentSectorStress(matrix,plan,D.calculate).variants);
+ assert.deepEqual(quick.fiscal.variants,core.developmentFiscal(budget,plan,2024).variants);
+ assert.equal(quick.fiscal.source.sha256,"a".repeat(64));
+ const bad=core.developmentQuickChecks(plan,2024,{data:matrix,sha256:"bad"},entry(budget),D.calculate);
+ assert.equal(bad.sector.state,"unavailable");assert.equal(bad.fiscal.state,"calculated");
+ const partial=core.developmentQuickChecks(plan,2024,entry(matrix),entry({...budget,rows:[]}),D.calculate);
+ assert.equal(partial.sector.state,"calculated");assert.equal(partial.fiscal.state,"unavailable");
+ const noModule=core.developmentQuickChecks(plan,2024,entry(matrix),entry(budget),null);
+ assert.equal(noModule.sector.state,"unavailable");assert.equal(noModule.fiscal.state,"calculated");
+ console.log("Independent quick checks and partial archive failure isolation passed");
+}

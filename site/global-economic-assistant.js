@@ -4419,9 +4419,26 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const plan=EconomicAIScenario.developmentPlan(ReproductionPlan.baselines(entry.data),request,Number(manifest.built.slice(0,4))-1,ReproductionPlan.calculate);
    const fmt=v=>v.toLocaleString("ru-RU",{maximumFractionDigits:2});
    const lines=plan.variants.map(v=>v.title+": рост "+fmt(v.params.growth)+"%/год; ВВП "+fmt(v.summary.gdp/1e9)+" млрд долл. 2015 г.; инвестиционный разрыв "+fmt(v.summary.gap/1e9)+" млрд долл. 2015 г.; разрыв занятости "+fmt(v.summary.laborGap/1e6)+" млн чел.");
-   const answer=["Параметры запроса: "+p.question+".","Условные макросценарии до "+(plan.base.year+plan.years)+" года (база "+plan.base.year+" г.).",...lines,"Не прогноз. Отраслевые, территориальные и бюджетные ограничения проверяются в полном расчёте."].join("\n");
-   const source={id:"development-plan",title:"Полный расчёт сценариев",description:"База compare.json; отпечаток архива "+manifest.data_fingerprint+".",limit:"При открытии полного расчёта на актуальном архиве данные могут измениться. Макрорасчёт не подтверждает общую выполнимость.",href:p.href};
-   finishChat(turn,{state:"complete",answer,note:plan.note,sources:[source]});
+   status.textContent="Проверка отраслевых и бюджетных ограничений…";
+   const [sectorInput,budgetInput]=await Promise.allSettled([
+    (async()=>{await loadScript("dynamic-plan.js",()=>typeof DynamicPlan!=="undefined");return Provenance.get(manifest,"sectors.json",base);})(),
+    Provenance.get(manifest,"federal-budget.json",base)
+   ]);
+   if(!active())throw Error("cancelled");
+   const checks=EconomicAIScenario.developmentQuickChecks(plan,Number(manifest.built.slice(0,4))-1,sectorInput.status==="fulfilled"?sectorInput.value:null,budgetInput.status==="fulfilled"?budgetInput.value:null,typeof DynamicPlan==="undefined"?null:DynamicPlan.calculate);
+   const blocks=["Параметры запроса: "+p.question+".","Условные макросценарии до "+(plan.base.year+plan.years)+" года (база "+plan.base.year+" г.).",...lines];
+   const sources=[{id:"development-plan",title:"Полный расчёт сценариев",description:"Макроэкономическая база compare.json; SHA-256 "+entry.sha256+"; отпечаток архива "+manifest.data_fingerprint+".",limit:"При открытии полного расчёта на актуальном архиве данные могут измениться. Макрорасчёт не подтверждает общую выполнимость.",href:p.href}];
+   const io=checks.sector,fy=checks.fiscal;
+   if(io.state==="calculated"){
+    blocks.push("Отраслевой стресс-тест (баланс 2021 г.): "+io.variants.map(v=>v.title+": "+(v.state==="calculated"?fmt(v.summary.fraction*100)+"% выполнимой доли дополнительного конечного спроса":"не рассчитан")).join("; ")+".","Условные годовые лимиты: инвестиции 1000 млрд руб., импорт 500 млрд руб.; резерв мощности 5%. Темп спроса задан независимо, не выведен из ВВП.");
+    sources.push({id:"development-sector",title:"Межотраслевой стресс-тест",description:"Баланс отечественной продукции 2021 г.; SHA-256 "+io.source.sha256+".",limit:io.note,href:p.href});
+   }else blocks.push("Отраслевой стресс-тест: нет проверенного результата.");
+   if(fy.state==="calculated"){
+    blocks.push("Стресс-тест федерального бюджета (база "+fy.year+" г.): "+fy.variants.map(v=>v.title+": сальдо последнего периода "+fmt(v.last.balance)+" млрд руб.").join("; ")+".","Доходы фиксированы, расходы меняются с условным темпом, цены неизменны. Это не план финансирования.");
+    sources.push({id:"development-fiscal",title:"Стресс-тест федерального бюджета",description:"Документальная бюджетная база "+fy.year+" г.; SHA-256 "+fy.source.sha256+".",limit:fy.note,href:p.href});
+   }else blocks.push("Бюджетный стресс-тест: нет проверенного результата.");
+   blocks.push("Не прогноз. Модели имеют разные базы и единицы; результаты не суммируются. Территории, предприятия и общая выполнимость требуют полного расчёта.");
+   finishChat(turn,{state:"complete",answer:blocks.join("\n"),note:plan.note,sources});
    status.textContent="Сценарии рассчитаны.";clearChatComposer();
   }catch(e){
    const cancelled=!active();finishChat(turn,{state:cancelled?"cancelled":"error",answer:cancelled?"Расчёт остановлен.":"Не удалось выполнить макрорасчёт по проверенному архиву. Проверьте горизонт и доступность данных.",sources:[]});status.textContent=cancelled?"Расчёт остановлен.":"Расчёт недоступен.";
