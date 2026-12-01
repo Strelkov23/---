@@ -1757,6 +1757,29 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const r=body.insertRow(),v=x.current;
    for(const val of [x.title,x.state==="calculated"&&v?.fingerprint===d.fingerprint?v.baseYear:"—",x.state==="calculated"&&v?.fingerprint===d.fingerprint&&Number.isFinite(v.gdp)?(v.gdp/1e9).toLocaleString("ru-RU",{maximumFractionDigits:2}):"Нет актуального расчёта",x.versions.length])r.insertCell().textContent=val;
   }
+  const autonomous=d.cases.filter(x=>x.state==="calculated"&&x.current?.fingerprint===d.fingerprint&&x.current.autonomy?.adopted===false&&x.current.autonomy?.jointFeasibility==="not_established");
+  if(autonomous.length){
+   const auditHost=node("details","",publicHost);auditHost.id="dev-plan-public-autonomy";node("summary","Автоматическая проверка прогнозов и данных",auditHost);
+   node("p","Расчёты при публикации архива, без личных запросов и облачной языковой модели. Экспериментальные результаты не заменяют утверждённые модели.",auditHost);
+   for(const x of autonomous){
+    const a=x.current.autonomy;node("h4",x.title,auditHost);
+    const forecasts=a.forecast?.rows;
+    if(a.forecast?.state==="calculated"&&Array.isArray(forecasts)&&forecasts.length<=3){
+     const table=node("table","",auditHost),head=table.createTHead().insertRow();
+     for(const title of ["Горизонт, лет","Исторических проверок","Оценка ВВП, млрд долл. 2015 г.","Средняя ошибка, %"]){const th=node("th",title,head);th.scope="col";}
+     const body=table.createTBody();
+     for(const r of forecasts){if(![1,3,5].includes(r.years)||!Number.isInteger(r.count)||r.count<5||!Number.isFinite(r.estimate)||!Number.isFinite(r.mape?.adaptive))continue;
+      const row=body.insertRow();for(const v of [r.years,r.count,(r.estimate/1e9).toLocaleString("ru-RU",{maximumFractionDigits:2}),r.mape.adaptive.toLocaleString("ru-RU",{maximumFractionDigits:2})])row.insertCell().textContent=v;
+     }
+    }else node("p","Адаптивный прогноз недоступен.",auditHost);
+    const signals=a.health?.signals;
+    if(a.health?.state==="calculated"&&Array.isArray(signals)&&signals.length<=4)node("p","Сигналов пересмотра: "+signals.length+".",auditHost);
+    const tasks=a.research?.tasks;
+    if(a.research?.state==="calculated"&&Array.isArray(tasks)&&tasks.length<=8)node("p","Нерешённых исследовательских задач: "+tasks.length+".",auditHost);
+    const rows=a.admission?.rows;
+    if(a.admission?.state==="calculated"&&Array.isArray(rows)&&rows.length===4&&rows.every(r=>Number.isInteger(r.added)&&r.added>=0))node("p","Новых экспериментальных наблюдений: "+rows.reduce((s,r)=>s+r.added,0)+". Допуск в основную модель не выполнен.",auditHost);
+   }
+  }
   const rq=d.researchQueue;
   if(rq?.schema===1&&rq.fingerprint===d.fingerprint&&Array.isArray(rq.tasks)&&rq.tasks.length<=10){
    const queueHost=node("details","",publicHost);queueHost.id="dev-plan-research-queue";node("summary","Задачи исследовательских агентов ("+rq.tasks.length+")",queueHost);
