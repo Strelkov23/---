@@ -339,10 +339,19 @@ with sync_playwright() as p:
         assert cash["priceBasis"]=="2021" and cash["calendar"]=="jointInvestment"
         assert abs(cash["totals"]["unfunded"]-joint["investment"])<=1e-5*max(1,joint["investment"])
         assert cash["totals"]["credit"]==0 and cash["rows"][-1]["closing"]==0
+        finance.get_by_role("button",name="Построить план с финансовыми ограничениями").click()
+        with page.expect_download() as integrated_download:
+            page.locator("#dev-plan-download").click()
+        integrated_report=json.loads(Path(integrated_download.value.path()).read_text())
+        assert "financeConstrainedPlan" in integrated_report, finance.inner_text()
+        integrated=integrated_report["financeConstrainedPlan"]
+        assert integrated["financial"]["within"] is True and integrated["financingEstablished"] is False
+        assert integrated["investment"]<=1e-6 and integrated["total"]<=joint["total"]+1e-5*max(1,joint["total"])
         finance.get_by_label("Собственные средства в год").fill("100")
         with page.expect_download() as finance_reset:
             page.locator("#dev-plan-download").click()
-        assert "investmentFinance" not in json.loads(Path(finance_reset.value.path()).read_text())
+        reset=json.loads(Path(finance_reset.value.path()).read_text())
+        assert "investmentFinance" not in reset and "financeConstrainedPlan" not in reset
     priority=page.locator("#dev-plan-investment-priorities")
     assert priority.count()==1
     if joint["state"]=="calculated":
