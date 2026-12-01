@@ -218,6 +218,24 @@ with sync_playwright() as p:
                 assert abs(sum(e["weights"])-1)<1e-8
                 assert all(x["outcomeYear"]<=e["origin"] for x in e["training"])
             assert all(x>=0 for x in r["metrics"].values())
+    health=scenario["forecastHealth"]
+    assert health["adopted"] is False
+    hh=page.locator("#dev-plan-forecast-health")
+    assert hh.count()==1
+    if health["state"]=="calculated":
+        hh.locator("summary").click()
+        assert "Медиана темпов" in hh.inner_text()
+        assert health["regime"]["threshold"]>=2
+        assert health["reviewRequired"]==bool(health["signals"])
+        for r in health["metrics"]:
+            if r["state"]!="calculated":
+                continue
+            for m in r["monitoring"]+[r["current"]]:
+                assert len(m["recentOutcomes"])==3
+                assert 5<=len(m["earlierOutcomes"])<=10
+                assert max(m["earlierOutcomes"])<min(m["recentOutcomes"])
+                assert max(m["recentOutcomes"])<=m["asOf"]
+                assert m["review"]==(m["degraded"] or m["underperforms"])
     rf=scenario["regionalFiscal"]
     assert rf["state"]=="calculated"
     assert "Территориальные и финансовые условия альтернатив" in page.locator("#dev-plan-result").inner_text()
