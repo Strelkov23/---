@@ -912,7 +912,7 @@ const EconomicAIScenario=(function scenarioCore(){
     const loss=free.map(j=>-direction(cFull,j)),saving=free.map(j=>-direction(costFull,j));
     const shifted=[],rhs=[],push=(a,z)=>{
      if(z< -1e-7||!Number.isFinite(z))throw Error("Исходный оптимум недопустим.");
-     const scale=Math.max(1,Math.max(0,z),...a.map(Math.abs));
+     const scale=Math.max(1e-12,Math.max(0,z),...a.map(Math.abs));
      shifted.push(a.map(v=>v/scale));rhs.push(Math.max(0,z)/scale);
     };
     for(let i=0;i<m;i++)push(free.map(j=>tableau[i][j]),base[basis[i]]);
