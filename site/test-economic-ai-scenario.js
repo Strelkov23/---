@@ -505,3 +505,38 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(noModule.sector.state,"unavailable");assert.equal(noModule.fiscal.state,"calculated");
  console.log("Independent quick checks and partial archive failure isolation passed");
 }
+
+{
+ const T=require("./territorial-plan.js"),M=require("./regional-manufacturing.js"),S=require("./regional-disparities.js");
+ const plan={years:1,variants:[{id:"target",title:"Целевой",params:{growth:10}}]},entry=data=>({data,sha256:"b".repeat(64)});
+ const row=(region,value,id)=>({region,value,group:"total",year:2024,level:region==="Российская Федерация"?"Страна":"Регион",okato:region,oktmo:region,edition:"2025",version:"v1",row:id});
+ const regional={groups:[{id:"total",title:"Обработка",section:"C"}],rows:[row("Российская Федерация",1000,1),row("Московская область",200,2)]};
+ const cap={capacity:[{code:"a",title:"A",year:2024,group:"test",source:"official",coverage:"same product",utilization_pct:95}]};
+ const physical={schema:1,rows:[{id:"x",title:"X",year:2024,origin:"corporate",verification:"document_rechecked",value:100,scope:"company",unit:"тыс. тонн",source:"https://example.org/report",checked:"2025-01-01"}]};
+ const inputs={"capital-data.json":entry(cap),"economic-ai-physical.json":entry(physical),"regional-manufacturing.json":entry(regional)};
+ const tools={atlas:M,sample:S.sample,territorial:T},r=core.developmentCoverageChecks(plan,2024,inputs,tools);
+ assert.equal(r.capacity.state,"calculated");assert.equal(r.capacity.products[0].scenarios[0].capacityBinding,true);
+ assert.equal(r.enterprises.rows.length,1);assert.equal(r.regional.state,"calculated");
+ assert.equal(r.regional.datasets[0].groups[0].coverage,20);assert.equal(r.regional.datasets[1].state,"unavailable");
+ assert.deepEqual(r.regional.datasets[0].groups,core.developmentRegional(regional,plan,2024,M,S.sample,T).groups);
+ const bad=core.developmentCoverageChecks(plan,2024,{...inputs,"capital-data.json":{data:cap,sha256:"bad"}},tools);
+ assert.equal(bad.capacity.state,"unavailable");assert.equal(bad.regional.state,"calculated");assert.equal(bad.enterprises.state,"calculated");
+ console.log("Territorial, capacity and corporate checks: independent availability and evidence coverage");
+}
+
+{
+ const R=require("./reproduction-plan.js"),base={year:2024,gdp:1000,employment:100};
+ const params={years:2,growth:10,productivity:1,laborGrowth:0,capitalRatio:3,depreciation:5,budget:20};
+ const rows=R.calculate(base,params),plan={base,years:2,variants:[{id:"target",title:"Целевой",params,summary:core.summary(rows)}]};
+ const diagnostic=core.developmentChatDiagnostics(plan,{},R.calculate);
+ assert.equal(diagnostic.reference,"target");
+ assert.equal(diagnostic.jointFeasibility,"not_established");
+ assert.equal(diagnostic.checks.length,8);
+ assert.equal(diagnostic.checks.find(x=>x.domain==="enterprises").state,"unknown");
+ assert.equal(diagnostic.checks.find(x=>x.domain==="macro").state,"constraint");
+ assert.equal(diagnostic.alternatives.fixedTarget.state,"calculated");
+ assert.equal(diagnostic.alternatives.fixedTarget.alternative.params.growth,10);
+ assert.ok(diagnostic.alternatives.fixedResources.alternative.params.growth<=10);
+ assert.equal(core.developmentChatDiagnostics(plan,{},()=>{throw Error("bad")}).alternatives,null);
+ console.log("Chat diagnostics preserve goal, distinguish unknown evidence and isolate alternatives failure");
+}
