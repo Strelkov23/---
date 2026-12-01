@@ -64,6 +64,21 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(x.reference_supplement(normalized,discovered,screen,sources[:1],2025)["series"],[])
         conflict={"rows":{code:{**candidate,"values":{"2024":41,"2025":43}}}}
         self.assertEqual(x.reference_supplement(normalized,conflict,x.observation_admission(normalized,conflict,[code],2025),sources,2025)["series"],[])
+    def test_single_pass_subset_preserves_conflicts_and_missingness(self):
+        code=self.r["series"]
+        other=[{**self.r,"dataset":"other"},{**self.r,"territory":"Москва"},{**self.r,"series":"UNRELATED"},{**self.r,"frequency":"monthly"}]
+        matching=[self.r,{**self.r,"period":"2026"},{**self.r,"period":"invalid"},dict(self.r)]
+        archive={"schema":1,"rows":other+matching}
+        subset=x.planning_observation_subset(archive,[code])
+        self.assertEqual(subset["rows"],matching)
+        self.assertIsNone(x.planning_observation_subset(None,[code]))
+        self.assertEqual(x.planning_observation_subset(archive,[])["rows"],[])
+        self.assertEqual(x.exact_observations(archive,[code],2025),x.exact_observations(subset,[code],2025))
+        candidate={"status":"ok","title":self.r["title"],"unit":self.r["unit"],"definition":"Labor force definition","success":"2026-01-01T00:00:00Z","values":{"2024":42,"2025":43}}
+        discovered={"rows":{code:candidate}}
+        original=x.observation_admission(archive,discovered,[code],2025)
+        self.assertEqual(original,x.observation_admission(subset,discovered,[code],2025))
+        self.assertEqual(original["rows"][0]["state"],"conflict")
     def test_unrelated_archive(self):
         with self.assertRaises(ValueError):x.execute(".",self.m,{**self.q,"fingerprint":"b"*64})
 
