@@ -3484,3 +3484,14 @@ console.log("16 agent coordination checks passed");}
  assert.equal(C.developmentResearchRegister({...batch,state:"cancelled",results:[]}).uniqueSources,0);
  console.log("Research register preserves task references and conflicting descriptions without promoting unverified inputs");
 }
+
+
+{
+ const p=core.chatActionPlan("Публичный сценарий развития России до 2030 года");
+ A.equal(p.kind,"development");A.equal(p.preferPublished,true);
+ A.equal(p.question,"Сценарии развития России до 2030 года");
+ A.equal(core.chatActionPlan("Сценарии развития России до 2030 года").preferPublished,undefined);
+ A.equal(core.chatActionPlan("Публичный сценарий развития России до 2035 года с ростом ВВП 4%").preferPublished,true);
+ A.equal(core.chatActionPlan("Публичный сценарий развития России на 30 лет").kind,"clarify");
+ console.log("Published scenario explicit chat routing passed");
+}
