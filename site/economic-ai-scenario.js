@@ -248,7 +248,41 @@ const EconomicAIScenario=(function scenarioCore(){
   });
   return {variants,note:"Сводка ограничений по независимым условным моделям. Не складывает денежные величины разных лет, валют и контуров. Даже отсутствие выявленного разрыва не доказывает выполнимость общего плана. Статус «не установлено» означает недостающую проверку или неполный охват. Для единого плана нужны согласованные балансы и подтверждённые межмодельные связи."};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview};
+ // Correct only the macro model; never certify feasibility across other models.
+ function developmentAlternatives(plan,calculate){
+  if(!Number.isInteger(plan?.years)||plan.years<1||plan.years>15||!Array.isArray(plan.variants)||!Number.isFinite(plan.base?.gdp)||plan.base.gdp<=0||!Number.isFinite(plan.base?.employment)||plan.base.employment<=0)throw Error("Нет макроэкономической базы.");
+  const reference=plan.variants.find(v=>v.id==="target")||plan.variants.find(v=>v.id==="central");
+  if(!reference||!Number.isFinite(reference.params?.growth))throw Error("Нет целевой траектории.");
+  const p=reference.params,base=plan.base;
+  const inspect=params=>{
+   const rows=calculate(base,params);
+   if(rows.length!==plan.years||rows.some(r=>![r.gdp,r.required,r.budget,r.gap,r.employmentNeed,r.employmentAvailable,r.laborGap].every(Number.isFinite)))throw Error("Некорректный расчёт.");
+   const investmentOK=rows.every(r=>r.gap<=1e-9*Math.max(1,r.required,r.budget)),laborOK=rows.every(r=>r.laborGap<=1e-9*Math.max(1,r.employmentNeed,r.employmentAvailable));
+   return {params,rows,summary:summary(rows),maxLaborGap:Math.max(...rows.map(r=>r.laborGap)),investmentOK,laborOK,within:investmentOK&&laborOK};
+  };
+  const original=inspect(p);
+  let fixedResources={state:"unsupported",tested:0,alternative:null};
+  if(p.growth>=0){
+   // Exhaustively test a bounded 0.1 percentage-point grid and the exact target.
+   const rates=[...new Set([...Array.from({length:Math.floor(p.growth*10+1e-8)+1},(_,i)=>i/10),p.growth])].filter(x=>x<=p.growth+1e-8).sort((a,b)=>b-a);
+   let alternative=null;
+   for(const growth of rates){const v=inspect({...p,growth});if(v.within){alternative=v;break;}}
+   fixedResources={state:alternative?"calculated":"no_candidate",gridSize:rates.length,tested:alternative?rates.findIndex(x=>x===alternative.params.growth)+1:rates.length,alternative};
+  }
+  // With the growth target unchanged, compute the minimum budget share and
+  // productivity growth implied by each annual capital and employment requirement.
+  const budgetNeed=Math.max(0,...original.rows.map((r,i)=>100*r.required/(i?original.rows[i-1].gdp:base.gdp)));
+  const productivityNeed=Math.max(...original.rows.map((r,i)=>100*((r.gdp/base.gdp*base.employment/r.employmentAvailable)**(1/(i+1))-1)));
+  const ceilTenth=x=>Math.ceil((x-1e-10)*10)/10;
+  const proposed={...p,budget:Math.max(p.budget,ceilTenth(budgetNeed)),productivity:Math.max(p.productivity,ceilTenth(productivityNeed))};
+  let fixedTarget={state:"outside_model",budgetNeed,productivityNeed,alternative:null};
+  if(fields.every(([k,_label,lo,hi])=>Number.isFinite(proposed[k])&&proposed[k]>=lo&&proposed[k]<=hi)){
+   const v=inspect(proposed);
+   fixedTarget={state:v.within?"calculated":"unresolved",budgetNeed,productivityNeed,alternative:v};
+  }
+  return {reference:{id:reference.id,title:reference.title},original,fixedResources,fixedTarget,note:"Автоматический подбор условных макроэкономических альтернатив: либо максимальный найденный на сетке 0,1 п.п. неотрицательный темп при прежних ресурсных предпосылках, либо сохранение цели с увеличением условной нормы инвестиций и производительности. Проверяются все годы. Не установлено, что необходимые инвестиции и рост производительности достижимы в реальности; отраслевые, территориальные и бюджетные ограничения этими расчётами не сняты."};
+ }
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -438,7 +472,23 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     const checks=node("ul","",detail);for(const c of v.checks)node("li",c.label+" — "+states[c.state],checks);
     node("h4","Что необходимо проверить дальше",detail);const actions=node("ul","",detail);for(const action of v.actions)node("li",action,actions);
    }
-   report={schema:7,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
+   const alternativeHost=node("section","");reviewHost.after(alternativeHost);node("h3","Автоматический подбор альтернатив",alternativeHost);
+   let alternatives={state:"unavailable"};
+   try{
+    const correction=EconomicAIScenario.developmentAlternatives(plan,ReproductionPlan.calculate);
+    alternatives={state:"calculated",...correction};
+    node("p",correction.note,alternativeHost);node("p","Исходная траектория: "+correction.reference.title+".",alternativeHost);
+    const aw=node("div","",alternativeHost);aw.className="table-scroll";const at=node("table","",aw),ah=at.createTHead().insertRow();
+    for(const label of ["Вариант","Рост ВВП, %/год","Инвестиционный бюджет, % ВВП","Производительность, %/год","Инвестиционный разрыв, млрд долл. 2015 г.","Максимальный разрыв труда, млн чел."]){const th=node("th",label,ah);th.scope="col";}
+    const ab=at.createTBody();
+    for(const [label,alt] of [["Исходный",correction.original],["Прежние ресурсы",correction.fixedResources.alternative],["Сохранение цели",correction.fixedTarget.alternative]]){
+     const r=ab.insertRow();const cell=r.insertCell();if(!alt){cell.textContent=label;const td=r.insertCell();td.colSpan=5;td.textContent="Не найдено в допустимых границах модели";continue;}
+     const link=node("a",label,cell),u=new URL(EconomicAIScenario.path(plan.base.year,alt.params),location.href);if(typeof pinned!=="undefined"&&pinned)u.searchParams.set("snapshot",pinned);link.href=u.href;
+     for(const x of [fmt(alt.params.growth),fmt(alt.params.budget),fmt(alt.params.productivity),fmt(alt.summary.gap/1e9),fmt(alt.maxLaborGap/1e6)])r.insertCell().textContent=x;
+    }
+    node("p","Для сохранения цели расчётная минимальная инвестиционная норма: "+fmt(correction.fixedTarget.budgetNeed)+"% предыдущего ВВП; минимальный среднегодовой рост производительности: "+fmt(correction.fixedTarget.productivityNeed)+"%. Эти требования не являются оценкой доступных ресурсов.",alternativeHost);
+   }catch{node("p","Подбор альтернатив недоступен для этой базы.",alternativeHost);}
+   report={schema:8,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review,alternatives};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
   finally{button.disabled=false;}
  };
