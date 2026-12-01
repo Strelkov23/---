@@ -51,7 +51,9 @@ def summarize(report, manifest, end, target):
     investment_audit={"state":sensitivity.get("state","unavailable"),"requiredBudget":sensitivity.get("baseThreshold"),"tested":len(sensitivity.get("results",[]))}
     robust=report.get("robustness",{})
     robustness_audit={"state":robust.get("state","unavailable"),"preferred":robust.get("preferred",[]),"gainVsUniform":robust.get("gainVsUniform")}
-    return {"robustness":robustness_audit,"investmentSensitivity":investment_audit,"calibration":audit,"checks":checks,"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
+    history=report.get("enterpriseHistory",{})
+    enterprise_audit={"state":history.get("state","unavailable"),"rows":len(history.get("rows",[])),"endYear":history.get("endYear"),"historical":sum(r.get("median") is not None for r in history.get("rows",[]))}
+    return {"enterpriseHistory":enterprise_audit,"robustness":robustness_audit,"investmentSensitivity":investment_audit,"calibration":audit,"checks":checks,"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
             "inputs":inputs(manifest),"verified":verified,**data}
 
 def prior_versions(previous, case_id, end, target):
@@ -67,7 +69,7 @@ def prior_versions(previous, case_id, end, target):
     return versions
 
 def append(versions,new):
-    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap","checks","calibration","investmentSensitivity","robustness")
+    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap","checks","calibration","investmentSensitivity","robustness","enterpriseHistory")
     if versions and all(versions[-1].get(k)==new[k] for k in comparable):
         return versions
     return (versions+[new])[-8:]

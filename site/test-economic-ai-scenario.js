@@ -407,3 +407,16 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentSectorRobustness(matrix,mix,()=>[]));
  console.log("Sector robustness: common target, 20 stress runs, verified resource ceilings and maximin selection checked");
 }
+
+{
+ const data={schema:"iv-physical-v1",companies:[{id:"firm",scope:"group",verification:"source_rechecked",source:"https://example.org/report",metrics:[{id:"steel",unit:"t"}],rows:[{year:2021,steel:100},{year:2022,steel:110},{year:2023,steel:121},{year:2024,steel:133.1},{year:2025,steel:1000,verification:"secondary_rechecked"}]}]};
+ const ent={rows:[{id:"firm-steel",title:"Steel",scope:"group",unit:"t",year:2024,base:133.1,newerUnverified:true}]};
+ const plan={base:{year:2025},years:5,variants:[{id:"target",params:{growth:4}}]};
+ const r=core.developmentEnterpriseHistory(data,ent,plan,2025),a=r.rows[0];
+ assert.equal(r.state,"calculated");assert.equal(a.endYear,2030);assert.equal(a.years,6);assert.equal(a.points.length,4);assert.ok(Math.abs(a.median-10)<1e-8);
+ assert.ok(Math.abs(a.target-133.1*1.04**6)<1e-8);assert.ok(Math.abs(a.historic-133.1*1.1**6)<1e-8);assert.equal(a.capacityVerified,false);assert.equal(a.supplyLinksVerified,false);
+ assert.equal(core.developmentEnterpriseHistory(data,{rows:[{...ent.rows[0],base:140}]},plan,2025).state,"unavailable");
+ const short=structuredClone(data);short.companies[0].rows.shift();
+ assert.equal(core.developmentEnterpriseHistory(short,ent,plan,2025).rows[0].historic,null);
+ console.log("Enterprise history: verified anchors, common calendar endpoint, minimum sample and secondary exclusion checked");
+}

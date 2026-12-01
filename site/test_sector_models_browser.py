@@ -78,7 +78,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==18
+    assert scenario["schema"]==19
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -258,6 +258,15 @@ with sync_playwright() as p:
         assert len(x["results"])==5
         assert math.isclose(x["worstTerminal"],min(y["terminalRealized"] for y in x["results"]))
         assert all(0<=y["terminalFraction"]<=1 and y["terminalImport"]<=y["params"]["importLimit"]+1e-5 for y in x["results"])
+    eh=scenario["enterpriseHistory"]
+    assert eh["state"]=="calculated" and eh["rows"]
+    assert page.locator("#dev-plan-enterprise-history").count()==1
+    assert eh["endYear"]==scenario["base"]["year"]+scenario["years"]
+    for x in eh["rows"]:
+        assert x["endYear"]==eh["endYear"] and x["years"]==eh["endYear"]-x["baseYear"]
+        assert x["capacityVerified"] is False and x["supplyLinksVerified"] is False
+        assert x["points"][-1]["year"]==x["baseYear"]
+        if x["median"] is not None:assert len(x["rates"])>=3
     finite_result(scenario)
     page.locator("#dev-plan-watch-save").click()
     saved=page.evaluate("JSON.parse(localStorage.getItem('economic-development-watch-v1'))")
