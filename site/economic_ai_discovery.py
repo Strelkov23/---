@@ -7,7 +7,10 @@ from pathlib import Path
 import provenance,series,wdi_metadata
 
 FILE="economic-ai-discovery.json"
-MAX_SERIES=150
+GENERAL_LIMIT=150
+PLANNING_SLOTS=16
+MAX_SERIES=GENERAL_LIMIT+PLANNING_SLOTS
+PRIORITY_BATCH=2
 BATCH=6
 MAX_BATCH=8
 RETRY_BATCH=2
@@ -54,8 +57,44 @@ def validate(data):
         if r["status"]=="ok" and not r["values"]:raise ValueError("Empty successful row")
         for field in ("checked","success"):
             if r[field] and dt(r[field]).tzinfo is None:raise ValueError("Timezone missing")
+    if "planning_priority" in data:
+        p=data["planning_priority"]
+        if set(p)!={"requested","attempted","populated"} or any(not isinstance(p[k],list) or list(planning_codes(p[k]))!=p[k] for k in p) or not set(p["populated"])<=set(p["attempted"])<=set(p["requested"]) or len(p["attempted"])>MAX_BATCH or any(code not in data["rows"] or data["rows"][code]["status"]!="ok" or not data["rows"][code]["values"] for code in p["populated"]):raise ValueError("Invalid planning acquisition ledger")
     return {"discovery_candidates":len(data["rows"]),"discovery_populated":sum(bool(r["values"]) for r in data["rows"].values()),"discovery_observations":sum(len(r["values"]) for r in data["rows"].values())}
-def refresh_queue(rows,stamp):
+def planning_codes(codes):
+    from development_research_execution import CODES
+    allowed={code for group in CODES.values() for code in group}
+    return tuple(dict.fromkeys(code for code in codes if isinstance(code,str) and code in allowed))[:PLANNING_SLOTS]
+
+def planning_priorities(previous,excluded,stamp):
+    """Previous derived receipt is a bounded scheduling hint, not a new source.
+    Reconcile it with the previous manifest and validate its task/result contract.
+    No URL or unregistered indicator can be supplied by a receipt.
+    """
+    import development_research_queue as tasks
+    import development_research_execution as execution
+    path=previous/"development-public-scenarios.json"
+    try:
+        if not path.is_file() or path.stat().st_size>200000:return ()
+        manifest=json.loads((previous/"data-manifest.json").read_text(encoding="utf-8"))
+        if manifest.get("schema")!=provenance.SCHEMA or provenance.fingerprint(manifest["files"])!=manifest["data_fingerprint"]:return ()
+        receipt=json.loads(path.read_text(encoding="utf-8"))
+        if receipt.get("schema")!=1 or receipt.get("fingerprint")!=manifest["data_fingerprint"] or receipt.get("built")!=manifest["built"]:return ()
+        age=dt(stamp)-dt(receipt["built"])
+        if age<timedelta(0) or age>timedelta(days=14):return ()
+        q=receipt["researchQueue"];x=receipt["researchExecution"]
+        tasks.validate(q,receipt,manifest);execution.validate(x,q,manifest)
+        by={r["id"]:r for r in x["rows"]}
+        wanted=[]
+        for task in q["tasks"]:
+            if task["state"]!="needs_data":continue
+            found={f["code"] for f in by[task["id"]]["findings"] if f["kind"]=="reference_observation"}
+            wanted.extend(code for code in execution.CODES.get(task["id"],()) if code not in found and code not in excluded)
+        return planning_codes(wanted)
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError):
+        return ()
+
+def refresh_queue(rows,stamp,priority_codes=()):
     eligible=[(code,r) for code,r in rows.items() if r["status"]!="metadata_missing" and due(r["checked"],stamp,REFRESH_DAYS if r["status"] in ("ok","empty") else 2)]
     new=sorted((x for x in eligible if x[1]["checked"] is None),key=lambda x:x[0])
     regular=sorted((x for x in eligible if x[1]["checked"] is not None and x[1]["status"]!="error"),key=lambda x:(x[1]["checked"],x[0]))
@@ -65,6 +104,13 @@ def refresh_queue(rows,stamp):
     # Interleave new and overdue established rows, reserving limited capacity for retries.
     for pool in (retry,):
         selected.extend(pool[:budget])
+    # Reserve at most two non-error slots, without overriding due dates or retry caps.
+    priority=set(planning_codes(priority_codes))
+    targeted=sorted([x for x in regular+new if x[0] in priority],key=lambda x:(x[1]["checked"] or "",x[0]))[:min(PRIORITY_BATCH,budget-len(selected))]
+    selected.extend(targeted)
+    used={code for code,_ in targeted}
+    regular=[x for x in regular if x[0] not in used]
+    new=[x for x in new if x[0] not in used]
     while len(selected)<budget and (regular or new):
         for pool in (regular,new):
             if pool and len(selected)<budget:selected.append(pool.pop(0))
@@ -86,11 +132,13 @@ def get_series(code):
     from source_registry import fetch
     from observation_contract import json_load
     return json_load(fetch(series.api(code)).raw)
-def advance(data,excluded,stamp,refresh,metadata_request=None,series_request=None):
+def advance(data,excluded,stamp,refresh,metadata_request=None,series_request=None,priority_codes=()):
     validate(data)
     if dt(stamp).tzinfo is None:raise ValueError("Build time must have timezone")
     data["built"]=stamp
     data["rows"]={k:v for k,v in data["rows"].items() if k not in excluded}
+    priority_codes=tuple(x for x in planning_codes(priority_codes) if x not in excluded)
+    data["planning_priority"]={"requested":list(priority_codes),"attempted":[],"populated":[]}
     if not refresh:return data
     rows=data["rows"]
     if due(data["catalog_checked"],stamp,7 if data["catalog_status"]=="ok" else 1):
@@ -104,18 +152,24 @@ def advance(data,excluded,stamp,refresh,metadata_request=None,series_request=Non
                     # Do not silently attach an old numerical series to a changed definition.
                     r.update(meta,values={},checked=None,success=None,status="waiting",source_updated=None)
                 elif r["status"]=="metadata_missing":r["status"]="waiting"
-            # Limit grows to a bounded pilot. Round-robin prefixes to avoid a single domain.
+            # Keep the original general capacity and reserve additional places
+            # only for exact, catalogued planning indicators. Never evict history.
+            for code in priority_codes:
+                if code in candidates and code not in rows and len(rows)<MAX_SERIES:
+                    rows[code]=dict(candidates[code],url=series.api(code),values={},checked=None,success=None,status="waiting",source_updated=None)
+            # Round-robin prefixes to avoid a single domain.
             buckets={p:[] for p in PREFIXES}
             for code in sorted(candidates.keys()-rows.keys()):
                 buckets[next(p for p in PREFIXES if code.startswith(p))].append(code)
-            while len(rows)<MAX_SERIES and any(buckets.values()):
+            while len(rows)<GENERAL_LIMIT and any(buckets.values()):
                 for p in PREFIXES:
-                    if buckets[p] and len(rows)<MAX_SERIES:
+                    if buckets[p] and len(rows)<GENERAL_LIMIT:
                         code=buckets[p].pop(0);rows[code]=dict(candidates[code],url=series.api(code),values={},checked=None,success=None,status="waiting",source_updated=None)
             data["catalog_success"]=stamp;data["catalog_status"]="ok"
         except Exception:
             data["catalog_status"]="error"
-    queue=refresh_queue(rows,stamp)
+    queue=refresh_queue(rows,stamp,priority_codes)
+    data["planning_priority"]["attempted"]=[code for code,_ in queue if code in priority_codes]
     request=series_request or get_series
     for code,r in queue:
         r["checked"]=stamp
@@ -123,6 +177,7 @@ def advance(data,excluded,stamp,refresh,metadata_request=None,series_request=Non
             vals,updated=values_from_payload(request(code),code,stamp)
             r.update(values=vals,success=stamp,source_updated=updated,status="ok" if vals else "empty")
         except Exception:r["status"]="error"
+    data["planning_priority"]["populated"]=[code for code in data["planning_priority"]["attempted"] if rows[code]["status"]=="ok" and rows[code]["values"]]
     validate(data)
     return data
 def publish(out,previous,excluded,stamp,refresh):
@@ -132,6 +187,7 @@ def publish(out,previous,excluded,stamp,refresh):
         manifest=json.loads((previous/"data-manifest.json").read_text(encoding="utf-8"))
         if provenance.file_info(path)!=manifest["files"].get(FILE):raise ValueError("Discovery archive checksum mismatch")
         data=json.loads(path.read_text(encoding="utf-8"))
-    data=advance(data,excluded,stamp,refresh)
+    priority=planning_priorities(previous,excluded,stamp) if refresh else ()
+    data=advance(data,excluded,stamp,refresh,priority_codes=priority)
     (out/FILE).write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
     return data

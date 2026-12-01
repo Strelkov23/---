@@ -122,7 +122,9 @@ def execute(public,manifest,queue):
         if key in CORPORATE_TASKS:findings.extend(corporate_candidates(datasets[CORP][1],closed))
         state="evidence_found" if findings else "not_configured" if not sources else "inputs_unavailable" if not any(datasets[n][0]["state"]=="verified" for n in sources) else "no_match"
         rows.append(dict(id=key,state=state,sources=sources,findings=findings,taskResolved=False))
-    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",
+    wd=datasets.get(WDI,(None,None))[1]
+    acquisition=wd.get("planning_priority") if wd else None
+    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,
                 sources=[x[0] for x in datasets.values()],rows=rows,
                 counts={k:sum(r["state"]==k for r in rows) for k in ("evidence_found","not_configured","inputs_unavailable","no_match")},note=NOTE)
 
@@ -138,6 +140,11 @@ def validate(result,queue,manifest):
         if x["state"]=="verified":
             if x["sha256"]!=manifest["files"][name]["sha256"]:raise ValueError("Wrong source hash")
         elif x["state"]!="unavailable" or x["sha256"] is not None:raise ValueError("Invalid source state")
+    acquisition=result.get("acquisition")
+    if acquisition is not None:
+        allowed={code for codes in CODES.values() for code in codes}
+        if sources.get(WDI,{}).get("state")!="verified" or not isinstance(acquisition,dict) or set(acquisition)!={"requested","attempted","populated"} or any(not isinstance(v,list) or len(v)>16 or len(set(v))!=len(v) or not set(v)<=allowed for v in acquisition.values()) or not set(acquisition["populated"])<=set(acquisition["attempted"])<=set(acquisition["requested"]) or len(acquisition["attempted"])>8:
+            raise ValueError("Invalid acquisition report")
     for r in result["rows"]:
         expected=([OBS,WDI] if r["id"] in CODES else [])+([CORP] if r["id"] in CORPORATE_TASKS else [])
         if r["sources"]!=expected or any(x not in sources for x in expected) or r["taskResolved"] is not False or len(r["findings"])>7:

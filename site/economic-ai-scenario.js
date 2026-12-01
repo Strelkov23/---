@@ -649,6 +649,11 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    if(ex?.schema===1&&ex.fingerprint===d.fingerprint&&Array.isArray(ex.rows)&&ex.rows.length===rq.tasks.length){
     const detail=node("details","",queueHost);detail.id="dev-plan-research-execution";node("summary","Результаты автоматического поиска данных",detail);
     node("p","Поиск по сверенным опубликованным каталогам. Найденные наблюдения справочные; документы-кандидаты не считаются проверенными данными.",detail);
+    const ac=ex.acquisition;
+    if(ac&&["requested","attempted","populated"].every(k=>Array.isArray(ac[k])&&ac[k].length<=16)){
+     node("p","Целевой сбор статистики при последнем обновлении: запрошено направлений "+ac.requested.length+", проверено рядов "+ac.attempted.length+", получено непустых рядов "+ac.populated.length+".",detail);
+     if(ac.populated.length)node("p","Получены ряды: "+ac.populated.filter(x=>typeof x==="string"&&/^[A-Z0-9_.-]{1,80}$/.test(x)).join(", ")+". Это новые или обновлённые справочные наблюдения, а не автоматически принятые коэффициенты моделей.",detail);
+    }
     const labels={evidence_found:"Найдены материалы",not_configured:"Нет поискового маршрута",inputs_unavailable:"Каталог недоступен",no_match:"Совпадений нет"};
     for(const x of ex.rows){
      const t=rq.tasks.find(t=>t.id===x.id);if(!t||!Object.hasOwn(labels,x.state)||!Array.isArray(x.findings)||x.findings.length>7)continue;
