@@ -1510,6 +1510,55 @@ const EconomicAIScenario=(function scenarioCore(){
   });
   return {state:"calculated",fingerprint,reference:ref.id,agentSource:verified?{name:"economic-ai-agents.json",sha256:entry.sha256,built:d.built}:null,rows,counts:{tasks:rows.length,withHints:rows.filter(r=>r.hints.length).length,missingInputs:rows.filter(r=>r.inputs.some(x=>x.state==="missing")).length},jointFeasibility:"not_established",note:"Задачи сформированы по текущей цели, а не по публичному демонстрационному сценарию. Состояния агентов — из сверенного архива. Материалы публичного поиска — только указатели на кандидатов; сверяются отпечаток и заявленные хеши каталогов, но сами найденные документы здесь не проверяются. Новые коэффициенты в модели не поступают, ограничения не снимаются. Очередь рекомендаций не означает запуск фоновой работы."};
  }
+ // Narrow experimental admission: never replace an existing verified observation.
+ function developmentAdmission(baseEntry,discoveryEntry,manifest,plan,baselines,calculate){
+  const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x),validEntry=(e,n)=>hash(e?.sha256)&&e.sha256===manifest?.files?.[n]?.sha256;
+  if(!validEntry(baseEntry,"compare.json")||!hash(manifest?.data_fingerprint)||!Number.isInteger(plan?.base?.year)||typeof baselines!=="function"||typeof calculate!=="function")throw Error("Нет проверенной базы.");
+  const closed=Number(manifest.built?.slice(0,4))-1;
+  if(!Number.isInteger(closed)||closed<plan.base.year)throw Error("Некорректный год отсечения.");
+  const specs=[
+   ["NY.GDP.MKTP.KD","GDP (constant 2015 US$)","долл. США в ценах 2015 года",x=>Number.isFinite(x)&&x>0],
+   ["SL.TLF.TOTL.IN","Labor force, total","человек",x=>Number.isFinite(x)&&x>0],
+   ["SL.UEM.TOTL.ZS","Unemployment, total (% of total labor force) (modeled ILO estimate)","% рабочей силы",x=>Number.isFinite(x)&&x>=0&&x<100],
+   ["NE.GDI.FTOT.ZS","Gross fixed capital formation (% of GDP)","% ВВП",x=>Number.isFinite(x)&&x>=0&&x<=100]
+  ];
+  const verified=validEntry(discoveryEntry,"economic-ai-discovery.json")&&discoveryEntry.data?.schema===1;
+  const base=baseEntry.data,merged={...base},rows=[];
+  for(const [code,title,unit,valid] of specs){
+   const original=base?.[code],candidate=verified?discoveryEntry.data.rows?.[code]:null;
+   const result={code,state:"no_candidate",overlap:0,conflicts:[],added:[],planningEligible:false};
+   rows.push(result);
+   if(!verified){result.state="source_unavailable";continue;}
+   if(!candidate)continue;
+   const expected="https://api.worldbank.org/v2/country/RUS/indicator/"+code+"?format=json&per_page=200";
+   if(original?.unit!==unit||!original.values||candidate.title!==title||candidate.status!=="ok"||candidate.url!==expected||typeof candidate.definition!=="string"||!candidate.definition.trim()||!candidate.values||typeof candidate.values!=="object"||Array.isArray(candidate.values)){result.state="metadata_mismatch";continue;}
+   const existing=original.values,values=candidate.values,years=Object.keys(values);
+   if(years.length>150||years.some(y=>!/^\d{4}$/.test(y)||Number(y)<1991||!valid(values[y]))){result.state="invalid_values";continue;}
+   const overlap=years.filter(y=>Number(y)<=closed&&Object.hasOwn(existing,y));
+   result.overlap=overlap.length;result.conflicts=overlap.filter(y=>!valid(existing[y])||Math.abs(existing[y]-values[y])>1e-9*Math.max(1,Math.abs(existing[y]),Math.abs(values[y]))).sort();
+   if(result.conflicts.length){result.state="conflict";continue;}
+   if(overlap.length<3){result.state="insufficient_overlap";continue;}
+   const added=years.filter(y=>Number(y)<=closed&&!Object.hasOwn(existing,y)).sort();
+   if(!added.length){result.state="already_registered";continue;}
+   merged[code]={...original,values:{...existing,...Object.fromEntries(added.map(y=>[y,values[y]]))}};
+   result.added=added;result.state="experimental_extension";result.planningEligible=true;
+  }
+  const count=rows.reduce((s,r)=>s+r.added.length,0);
+  let experiment=null;
+  if(count){
+   const b=baselines(merged),v=plan.variants?.find(x=>x.id==="target")||plan.variants?.find(x=>x.id==="central");
+   if(v&&Array.isArray(b)){
+    const compatible=b.filter(x=>Number.isInteger(x.year)&&x.year<=closed&&x.year<=plan.base.year+plan.years-1).sort((a,b)=>b.year-a.year),latest=compatible[0];
+    const horizon=latest?plan.base.year+plan.years-latest.year:0;
+    if(latest&&horizon>=1&&horizon<=15){
+     const params={...v.params,years:horizon},output=summary(calculate(latest,params));
+     if(output.year!==plan.base.year+plan.years||![output.gdp,output.gap,output.laborGap].every(Number.isFinite))throw Error("Несогласованный эксперимент.");
+     experiment={baseYear:latest.year,params,summary:output,reference:v.id,originalBaseYear:plan.base.year,originalSummary:v.summary,adopted:false};
+    }
+   }
+  }
+  return {state:"calculated",fingerprint:manifest.data_fingerprint,source:{name:"compare.json",sha256:baseEntry.sha256},candidateSource:verified?{name:"economic-ai-discovery.json",sha256:discoveryEntry.sha256}:null,closedYear:closed,rows,admittedObservations:count,experiment,adopted:false,note:"Узкий экспериментальный допуск четырёх рядов WDI: точный код, название, исходная единица, URL России, статус источника, допустимые значения, не менее трёх совпадающих годовых наблюдений, отсутствие конфликтов. Дополняются только отсутствующие закрытые годы; основной архив и исходный сценарий не меняются. Совпадение не доказывает независимость источника. Эксперимент использует прежние темпы и конечный год; не подтверждает новую калибровку или общую выполнимость."};
+ }
  function developmentChatEvidence(plan,checks,diagnostic,fingerprint,macroHash,href){
   const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
   if(!hash(fingerprint)||!hash(macroHash)||typeof href!=="string"||!/^scenario\.html\?dev-plan=[^\s\\#]+#development-planner$/.test(href))throw Error("Нет проверенного расчёта.");
@@ -1604,7 +1653,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentRegionalLogistics,developmentRegionalResilience,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentAdaptiveForecast,developmentForecastHealth,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentSupplyNetwork,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentAgentBridge,developmentChatEvidence,developmentToolRoute,developmentTaskBatch,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentRegionalLogistics,developmentRegionalResilience,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentAdaptiveForecast,developmentForecastHealth,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentSupplyNetwork,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentAgentBridge,developmentAdmission,developmentChatEvidence,developmentToolRoute,developmentTaskBatch,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -2444,6 +2493,16 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      const open=node("button","Перейти к расчёту",d);open.type="button";open.onclick=()=>{const el=document.getElementById(a.section);if(el){for(let p=el;p;p=p.parentElement)if(p.tagName==="DETAILS")p.open=true;el.scrollIntoView({block:"start"});}};
     }
    }catch{if(token!==serial)return;bridgeStatus.textContent="Не удалось согласовать исследовательские задачи с архивом.";}
+   const admissionHost=node("details","",result);admissionHost.id="dev-plan-admission";node("summary","Экспериментальный допуск новых макроэкономических данных",admissionHost);
+   try{
+    let candidate=null;try{candidate=await Provenance.get(m,"economic-ai-discovery.json",root);}catch{}
+    if(token!==serial)return;
+    const a=C.developmentAdmission(entry,candidate,m,plan,ReproductionPlan.baselines,ReproductionPlan.calculate);report.admission=a;
+    node("p",a.note,admissionHost);node("p","Допущено новых наблюдений в эксперимент: "+a.admittedObservations+". Исходный расчёт сохранён.",admissionHost);
+    const states={no_candidate:"Нет кандидата",source_unavailable:"Источник недоступен",metadata_mismatch:"Несовместимые метаданные",invalid_values:"Некорректные значения",conflict:"Расхождение с архивом",insufficient_overlap:"Мало совпадений",already_registered:"Уже в архиве",experimental_extension:"Допущено в эксперимент"};
+    for(const r of a.rows)node("p",r.code+" — "+states[r.state]+"; совпадающих лет: "+r.overlap+"; добавлены: "+(r.added.join(", ")||"—")+"; конфликт: "+(r.conflicts.join(", ")||"—"),admissionHost);
+    if(a.experiment)node("p","Экспериментальная база "+a.experiment.baseYear+" г.; конечный ВВП "+fmt(a.experiment.summary.gdp/1e9)+" млрд долл. 2015 г. против "+fmt(a.experiment.originalSummary.gdp/1e9)+" в исходном сценарии.",admissionHost);
+   }catch{if(token!==serial)return;report.admission={state:"unavailable",adopted:false};node("p","Не удалось подтвердить допуск.",admissionHost);}
    download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
    const routerHost=node("section","");routerHost.id="dev-plan-tool-router";result.prepend(routerHost);node("h3","Подбор расчётных инструментов по вопросу",routerHost);
    node("p","Введите вопрос о прогнозе, финансировании, поставках или регионах. Будут подобраны подходящие модели и доступны проверенные результаты текущего сценария.",routerHost);
