@@ -1754,8 +1754,9 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      for(const p of a.periods){const d=node("details","",allocationHost);node("summary","Период "+p.period+" — распределение по группам",d);node("p","Без защиты ниже пропорционального уровня: "+(p.groupsBelowProportional.join(", ")||"нет")+".",d);const w=node("div","",d);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();for(const label of ["Группа","Цель","Пропорционально","Без защиты","С защитой"]){const th=node("th",label,h);th.scope="col";}const body=t.createTBody();for(const x of p.sectors){const row=body.insertRow();for(const value of [x.name,...[x.target,x.proportional,x.unrestricted,x.protected].map(fmt)])row.insertCell().textContent=value;}}
     }else node("p",annualAllocation.reason,allocationHost);
    }catch{node("p","Проверка годового распределения не пройдена.",allocationHost);}
+   const investmentHost=node("section","",result);investmentHost.id="dev-plan-investment-workbench";node("h3","Инвестиционное планирование",investmentHost);
    let jointInvestment={state:"unavailable",jointFeasibility:"not_established"};
-   const jointHost=node("details","",chainHost);jointHost.id="dev-plan-joint-investment";node("summary","Совместная оптимизация инвестиций и производства",jointHost);
+   const jointHost=node("details","",investmentHost);jointHost.id="dev-plan-joint-investment";node("summary","Совместная оптимизация инвестиций и производства",jointHost);
    try{
     jointInvestment=C.developmentJointInvestment(ioMatrix,sectorMix,ResourcePlan.solve);
     if(jointInvestment.state==="calculated"){
@@ -1766,7 +1767,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      }
     }else node("p",jointInvestment.reason,jointHost);
    }catch{node("p","Проверка совместного оптимума не пройдена.",jointHost);}
-   const efficiencyHost=node("details","",chainHost);efficiencyHost.id="dev-plan-investment-efficiency";node("summary","Минимальные вложения при сохранении цели",efficiencyHost);
+   const efficiencyHost=node("details","",investmentHost);efficiencyHost.id="dev-plan-investment-efficiency";node("summary","Минимальные вложения при сохранении цели",efficiencyHost);
    if(jointInvestment.state==="calculated"){
     node("p","Второй этап сохраняет максимум совокупного дополнительного спроса в пределах численного допуска и минимизирует сумму инвестиций. Для крупных задач ограничен размер расчёта.",efficiencyHost);
     const run=node("button","Минимизировать инвестиции",efficiencyHost);run.type="button";const output=node("div","",efficiencyHost);output.setAttribute("aria-live","polite");
@@ -1782,7 +1783,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      }catch{node("p","Не удалось подтвердить минимальные вложения.",output);}
     };
    }else node("p","Необходим подтверждённый совместный расчёт.",efficiencyHost);
-   const frontierHost=node("details","",chainHost);frontierHost.id="dev-plan-investment-frontier";node("summary","Сравнение планов при разных инвестиционных лимитах",frontierHost);
+   const frontierHost=node("details","",investmentHost);frontierHost.id="dev-plan-investment-frontier";node("summary","Сравнение планов при разных инвестиционных лимитах",frontierHost);
    if(jointInvestment.state==="calculated"){
     node("p","Задайте два порога: долю общего дополнительного спроса и минимальную долю спроса каждой группы за горизонт. Сравниваются варианты с одинаковой исходной целью.",frontierHost);
     const inputs=[["Суммарный спрос, %",80],["Минимальная обеспеченность группы, %",50]].map(([label,value])=>{const l=node("label",label+" ",frontierHost),a=node("input","",l);a.type="number";a.min=0;a.max=100;a.step="any";a.value=value;a.setAttribute("aria-label",label);return a;});
@@ -1801,7 +1802,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      }catch{node("p","Не удалось подтвердить сопоставимость вариантов.",output);}
     };
    }else node("p","Необходим исходный совместный расчёт.",frontierHost);
-   const priorityHost=node("details","",chainHost);priorityHost.id="dev-plan-investment-priorities";node("summary","Отраслевые приоритеты и целевые минимумы",priorityHost);
+   const priorityHost=node("details","",investmentHost);priorityHost.id="dev-plan-investment-priorities";node("summary","Отраслевые приоритеты и целевые минимумы",priorityHost);
    node("p","Настройте условные веса групп (0–10) и минимумы в процентах от их суммарного дополнительного спроса. Начальные веса равны 1, минимумы 50% — демонстрационные, а не социальные нормативы.",priorityHost);
    if(jointInvestment.state==="calculated"){
     const select=node("select","",priorityHost);select.setAttribute("aria-label","Критерий оптимизации");
