@@ -570,3 +570,20 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentResearchTasks({...diagnostic,checks:diagnostic.checks.slice(1)}));
  console.log("Research queue maps validated diagnostics to bounded public archive queries");
 }
+
+{
+ const history=Array.from({length:31},(_,i)=>({year:1995+i,gdp:1000*1.03**i,employment:100*1.005**i}));
+ const plan=core.developmentPlan(history,{endYear:null,years:5,target:6},2025,model.calculate);
+ const result=core.developmentHorizonValidation(history,plan,model.calculate);
+ assert.equal(result.state,"calculated");assert.equal(result.adopted,false);
+ assert.deepEqual(result.metrics.map(r=>r.years),[1,3,5]);
+ for(const m of result.metrics){assert.equal(m.count,result.origins.length);assert.ok(m.centralMAPE<1e-8);assert.ok(m.flatMAPE>0);}
+ assert.ok(result.origins.every(o=>o.origin+5<=2025&&o.results.length===3));
+ assert.deepEqual(core.developmentHorizonValidation([...history,{year:2026,gdp:1e15,employment:100}],plan,model.calculate),result);
+ assert.equal(core.developmentHorizonValidation(history.slice(-12),plan,model.calculate).state,"unavailable");
+ assert.equal(core.developmentHorizonValidation([...history,history[0]],plan,model.calculate).state,"unavailable");
+ assert.equal(plan.variants.find(v=>v.id==="target").params.growth,6);
+ const missing=core.developmentHorizonValidation(history.filter(x=>x.year!==2018),plan,model.calculate);
+ if(missing.state==="calculated")assert.ok(missing.origins.every(o=>2018<o.origin-10||2018>o.origin+5));
+ console.log("Multi-horizon evaluation: same origins, no future leakage, baseline comparison and unchanged user target");
+}
