@@ -3458,3 +3458,15 @@ console.log("16 agent coordination checks passed");}
  A.deepEqual(S.developmentRequest(run("А с ростом ВВП 5%",nextTurn).question),{endYear:null,years:10,target:5});
  console.log("Scenario follow-ups: preserve goals, reject invalid or unrelated receipts");
 }
+
+;(async()=>{
+ const C=require("./global-economic-assistant.js"),assert=require("node:assert/strict"),hash="a".repeat(64);
+ const tasks=[{id:"labor",title:"Труд",query:"занятость"},{id:"sector",title:"Отрасли",query:"баланс"},{id:"fiscal",title:"Бюджет",query:"бюджет"}];
+ const card={title:"Архив",description:"Метаданные",limit:"Не доказательство",href:"historical.html"};
+ const r=await C.runDevelopmentResearch(tasks,hash,async(q)=>q==="баланс"?{fingerprint:"b".repeat(64),cards:[card]}:q==="бюджет"?{fingerprint:hash,cards:[]}:{fingerprint:hash,cards:[card,card,{...card,href:"javascript:alert(1)"}]});
+ assert.deepEqual(r.rows.map(x=>x.state),["found","unavailable","empty"]);assert.equal(r.rows[0].cards.length,1);
+ let calls=0;const cancelled=await C.runDevelopmentResearch(tasks,hash,async()=>{calls++;return {fingerprint:hash,cards:[card]};},()=>calls<2);
+ assert.equal(cancelled.state,"cancelled");assert.equal(cancelled.rows.length,1);
+ await assert.rejects(()=>C.runDevelopmentResearch([...tasks,tasks[0]],hash,async()=>null));
+ console.log("Bounded scenario batch research: archive identity, partial failures, deduplication and cancellation checked");
+})().catch(e=>{console.error(e);process.exitCode=1;});

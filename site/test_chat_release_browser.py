@@ -492,6 +492,11 @@ def main():
         assert not planner.locator("#gea-model-evidence").is_visible()
         log.get_by_text("Исследовательские задачи",exact=False).click()
         assert log.get_by_role("button",name="Найти материалы: Предприятия и поставки",exact=True).is_visible()
+        log.get_by_role("button",name="Исследовать все задачи",exact=True).click()
+        planner.wait_for_function("document.querySelector('#gea-status').textContent==='Исследовательский поиск завершён.'",timeout=60000)
+        assert "Проверено задач:" in log.inner_text()
+        assert "Устранение ограничений не подтверждено." in log.inner_text()
+        assert not planning_external,planning_external
         link=log.get_by_role("link",name="Открыть полный расчёт",exact=True)
         assert link.is_visible()
         planner.locator("#gea-question").fill("А с ростом ВВП 5%?")
