@@ -77,7 +77,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==6
+    assert scenario["schema"]==8
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -127,6 +127,30 @@ with sync_playwright() as p:
         assert observed["value"]==row["base"] and observed["unit"]==row["unit"]
         target=next(v for v in row["scenarios"] if v["id"]=="target")
         assert math.isclose(target["terminal"],row["base"]*1.04**5,rel_tol=1e-8,abs_tol=1e-8)
+    review=scenario["review"]
+    assert len(review["variants"])==len(scenario["variants"])
+    assert "Сводка ограничений и дальнейших действий" in page.locator("#dev-plan-result").inner_text()
+    for r in review["variants"]:
+        assert r["jointFeasibility"]=="not_established"
+        assert sum(r["counts"].values())==len(r["checks"])==8
+        assert r["counts"]["unknown"]>=2
+        assert r["actions"]
+        assert set(c["state"] for c in r["checks"])<={"constraint","within","unknown"}
+        assert next(c for c in r["checks"] if c["domain"]=="enterprises")["state"]=="unknown"
+    alternatives=scenario["alternatives"]
+    assert alternatives["state"]=="calculated" and alternatives["reference"]["id"]=="target"
+    assert "Автоматический подбор альтернатив" in page.locator("#dev-plan-result").inner_text()
+    assert alternatives["original"]["params"]["growth"]==4
+    for kind in ("fixedResources","fixedTarget"):
+        option=alternatives[kind]
+        if option["state"]=="calculated":
+            alt=option["alternative"]
+            assert alt["within"] and alt["investmentOK"] and alt["laborOK"]
+            assert len(alt["rows"])==5
+            assert all(row["gap"]<=1e-9*max(1,row["required"],row["budget"]) for row in alt["rows"])
+            assert all(row["laborGap"]<=1e-9*max(1,row["employmentNeed"],row["employmentAvailable"]) for row in alt["rows"])
+    assert alternatives["fixedTarget"]["state"]=="calculated"
+    assert alternatives["fixedTarget"]["alternative"]["params"]["growth"]==4
     finite_result(scenario)
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
     assert page.locator("#dev-plan-download").is_disabled()
