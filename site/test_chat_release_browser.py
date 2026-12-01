@@ -490,6 +490,8 @@ def main():
         assert not planning_external,planning_external
         planner.locator("#gea-model-discard").click()
         assert not planner.locator("#gea-model-evidence").is_visible()
+        log.get_by_text("Исследовательские задачи",exact=False).click()
+        assert log.get_by_role("button",name="Найти материалы: Предприятия и поставки",exact=True).is_visible()
         link=log.get_by_role("link",name="Открыть полный расчёт",exact=True)
         assert link.is_visible()
         planner.locator("#gea-question").fill("А с ростом ВВП 5%?")

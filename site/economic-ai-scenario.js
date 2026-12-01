@@ -867,6 +867,28 @@ const EconomicAIScenario=(function scenarioCore(){
   return {kind:"development-decisions",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length,actions:actions.map(a=>a.id)};
  }
  // Fresh calculation packet for the existing audited cloud-analysis flow.
+ // Research assignments are derived from diagnostic states, not invented by an LLM.
+ function developmentResearchTasks(diagnostic){
+  if(!diagnostic||!Array.isArray(diagnostic.checks)||diagnostic.checks.length!==8||diagnostic.jointFeasibility!=="not_established")throw Error("Нет проверенной диагностики");
+  const catalog=[
+   ["investment","macro","Инвестиции","Инвестиционные источники","инвестиции основной капитал источники финансирования"],
+   ["labor","macro","Трудовые ресурсы","Кадровая обеспеченность","занятость рабочая сила производительность труда"],
+   ["sector","sector",null,"Межотраслевые связи","межотраслевой баланс конечный спрос импорт"],
+   ["capacity","capacity",null,"Производственные мощности","загрузка производственных мощностей промышленность"],
+   ["regional","regional",null,"Региональная обеспеченность","региональные отгрузки промышленное производство"],
+   ["fiscal","fiscal",null,"Бюджетные ресурсы","федеральный бюджет доходы расходы дефицит"],
+   ["programmes","programmes",null,"Эффекты государственных программ","государственные программы показатели результаты"],
+   ["enterprises","enterprises",null,"Предприятия и поставки","предприятия мощности цепочки поставок материальные потоки"]
+  ];
+  const result=[];
+  for(const [id,domain,label,title,query] of catalog){
+   const matches=diagnostic.checks.filter(x=>x.domain===domain&&(!label||x.label===label));
+   if(matches.length!==1||!["within","constraint","unknown"].includes(matches[0].state))throw Error("Несогласованные проверки");
+   const state=matches[0].state;
+   if(state!=="within")result.push({id,title,query,state,priority:state==="constraint"?1:2});
+  }
+  return result.sort((a,b)=>a.priority-b.priority);
+ }
  function developmentChatEvidence(plan,checks,diagnostic,fingerprint,macroHash,href){
   const hash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
   if(!hash(fingerprint)||!hash(macroHash)||typeof href!=="string"||!/^scenario\.html\?dev-plan=[^\s\\#]+#development-planner$/.test(href))throw Error("Нет проверенного расчёта.");
@@ -914,7 +936,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
