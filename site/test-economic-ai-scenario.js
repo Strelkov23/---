@@ -846,3 +846,17 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(r.technologyVerified,false);assert.throws(()=>run({supplier:2}));assert.throws(()=>run({factor:0}));
  console.log("Supply substitution: import shock, domestic capacity, partial substitution and analytical gain");
 }
+
+{
+ const R=require("./resource-plan.js"),matrix={names:["A","B"],demand:[1000,1000],imports:[0,0],effects:[[1000,1000],[0,1000]],flows:[[10,20],[0,10]]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:{importLimit:10},rows:[{year:1,groups:[{name:"A",demand:10,available:20},{name:"B",demand:10,available:10}]}]}]};
+ const r=core.developmentSupplyCriticality(matrix,mix,R.solve,{cut:50,importCut:0});
+ assert.equal(r.state,"calculated");assert.equal(r.base.total,20);assert.equal(r.combined.total,10);
+ assert.equal(r.rows[0].name,"A");assert.equal(r.rows[0].isolatedLoss,10);
+ assert.equal(r.rows[0].restorationGain,5);assert.equal(r.rows[1].isolatedLoss,5);assert.equal(r.rows[1].restorationGain,0);
+ assert.deepEqual(r.restorationOrder,[0,1]);assert.deepEqual(r.rows[0].directCustomers,[{name:"B",share:1}]);
+ assert.equal(r.enterpriseLinksEstablished,false);
+ assert.throws(()=>core.developmentSupplyCriticality(matrix,mix,R.solve,{cut:0,importCut:0}));
+ const full=core.developmentSupplyCriticality(matrix,mix,R.solve,{cut:100,importCut:0});assert.equal(full.combined.total,0);
+ console.log("Supply criticality: exhaustive disruption and restoration, direct flow exposure and zero capacity");
+}
