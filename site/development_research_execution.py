@@ -96,7 +96,7 @@ def discovered_observations(data,codes,closed):
 
 # Compare the two verified WDI snapshots by exact identity and closed year.
 # This is an admission screen, not automatic calibration or a write to the archive.
-ADMISSION_STATES=("already_registered","candidate_extension","candidate_new_series","conflict","insufficient_metadata","no_candidate")
+ADMISSION_STATES=("already_registered","candidate_extension","candidate_new_series","conflict","insufficient_metadata","no_candidate","inputs_unavailable")
 def observation_admission(normalized,discovered,codes,closed):
     out=[]
     def numeric(v):
@@ -108,6 +108,9 @@ def observation_admission(normalized,discovered,codes,closed):
         existing=[r for r in (normalized or {}).get("rows",[]) if isinstance(r,dict) and r.get("dataset")=="wdi" and r.get("series")==code and r.get("territory")=="Россия" and r.get("frequency")=="annual" and r.get("kind")=="fact" and isinstance(r.get("period"),str) and len(r["period"])==4 and r["period"].isascii() and r["period"].isdecimal() and 1991<=int(r["period"])<=closed]
         candidate=(discovered or {}).get("rows",{}).get(code)
         row=dict(code=code,state="no_candidate",registeredYears=0,candidateYears=0,matchingYears=0,newYears=0,conflictingYears=0,planningEligible=False)
+        if normalized is None or discovered is None:
+            row["state"]="inputs_unavailable"
+            out.append(row);continue
         try:
             known={}
             identities=set()
@@ -137,6 +140,20 @@ def observation_admission(normalized,discovered,codes,closed):
             row["state"]="conflict"
         out.append(row)
     return {"scope":"reference_admission_screen_only","rows":out,"counts":{k:sum(r["state"]==k for r in out) for k in ADMISSION_STATES},"planningEligibleCount":0}
+
+def reference_supplement(normalized,discovered,admission,source_info,closed):
+    """Publish a separate reference-only overlay; original values are never overwritten."""
+    eligible={r["code"]:r for r in admission["rows"] if r["state"] in ("candidate_extension","candidate_new_series")}
+    hashes={x["name"]:x["sha256"] for x in source_info if x["state"]=="verified" and x["name"] in (OBS,WDI)}
+    series=[]
+    if normalized is not None and discovered is not None and set(hashes)=={OBS,WDI}:
+        for code,screen in sorted(eligible.items()):
+            known={r["period"] for r in normalized["rows"] if isinstance(r,dict) and r.get("dataset")=="wdi" and r.get("series")==code and r.get("territory")=="Россия" and r.get("frequency")=="annual" and r.get("kind")=="fact"}
+            candidate=discovered["rows"][code]
+            values={y:str(Decimal(str(v))) for y,v in sorted(candidate["values"].items()) if 1991<=int(y)<=closed and y not in known}
+            if len(values)!=screen["newYears"] or any(len(v)>80 for v in values.values()):continue
+            series.append(dict(code=code,title=candidate["title"],unit=candidate["unit"],definition=candidate["definition"],source=candidate["url"],success=candidate["success"],territory="Россия",frequency="annual",kind="fact",values=values,state=screen["state"],planningEligible=False))
+    return dict(scope="reference_supplement_only",sourceHashes=hashes,series=series,seriesCount=len(series),observationCount=sum(len(r["values"]) for r in series),planningEligibleCount=0)
 
 def corporate_candidates(data,closed):
     if not data:return []
@@ -171,7 +188,8 @@ def execute(public,manifest,queue):
     acquisition=wd.get("planning_priority") if wd else None
     codes={code for t in tasks for code in CODES.get(t["id"],())}
     admission=observation_admission(datasets.get(OBS,(None,None))[1],wd,codes,closed)
-    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,admission=admission,
+    supplement=reference_supplement(datasets.get(OBS,(None,None))[1],wd,admission,[x[0] for x in datasets.values()],closed)
+    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,admission=admission,referenceSupplement=supplement,
                 sources=[x[0] for x in datasets.values()],rows=rows,
                 counts={k:sum(r["state"]==k for r in rows) for k in ("evidence_found","not_configured","inputs_unavailable","no_match")},note=NOTE)
 
@@ -200,6 +218,21 @@ def validate(result,queue,manifest):
             raise ValueError("Invalid candidate state")
     if admission.get("counts")!={k:sum(r["state"]==k for r in admission["rows"]) for k in ADMISSION_STATES}:
         raise ValueError("Invalid admission summary")
+    supplement=result.get("referenceSupplement")
+    hashes={name:x["sha256"] for name,x in sources.items() if name in (OBS,WDI) and x["state"]=="verified"}
+    if not isinstance(supplement,dict) or supplement.get("scope")!="reference_supplement_only" or supplement.get("sourceHashes")!=hashes or supplement.get("planningEligibleCount")!=0 or not isinstance(supplement.get("series"),list) or supplement.get("seriesCount")!=len(supplement["series"]):
+        raise ValueError("Invalid reference supplement")
+    eligible={r["code"]:r for r in admission["rows"] if r["state"] in ("candidate_extension","candidate_new_series")}
+    seen=set();n=0
+    for r in supplement["series"]:
+        code=r.get("code");screen=eligible.get(code)
+        if set(hashes)!={OBS,WDI} or code in seen or not screen or r.get("state")!=screen["state"] or r.get("planningEligible") is not False or (r.get("territory"),r.get("frequency"),r.get("kind"))!=("Россия","annual","fact") or not all(isinstance(r.get(k),str) and r[k].strip() for k in ("title","unit","definition","success")) or r.get("source")!="https://api.worldbank.org/v2/country/RUS/indicator/"+code+"?format=json&per_page=200":
+            raise ValueError("Invalid supplemental series")
+        values=r.get("values")
+        if not isinstance(values,dict) or not values or len(values)!=screen["newYears"] or any(not isinstance(y,str) or len(y)!=4 or not y.isascii() or not y.isdecimal() or not 1991<=int(y)<=result["closedYear"] or not isinstance(v,str) or len(v)>80 or finite_number(v) is None for y,v in values.items()):
+            raise ValueError("Invalid supplemental observations")
+        seen.add(code);n+=len(values)
+    if supplement.get("observationCount")!=n:raise ValueError("Invalid supplement count")
     acquisition=result.get("acquisition")
     if acquisition is not None:
         allowed={code for codes in CODES.values() for code in codes}
