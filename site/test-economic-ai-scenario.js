@@ -812,7 +812,7 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.ok(Math.abs(run({...a,rate:25}).total-12)<1e-5);
  assert.ok(Math.abs(run({...a,own:2,public:1,service:2}).total-15)<1e-5);
  const zero=run({...a,service:0});assert.equal(zero.total,0);assert.equal(zero.investment,0);
- const tail=run({...a,term:2});assert.ok(tail.financial.within);assert.equal(tail.financial.rows.at(-1).closing,0);
+ const tail=run({...a,term:3});assert.ok(tail.financial.within);assert.equal(tail.financial.rows.at(-1).closing,0);
  assert.ok(tail.financial.rows.some(x=>x.afterHorizon&&x.service>0));
  assert.equal(r.financingEstablished,false);
  assert.throws(()=>run({...a,term:0}));
