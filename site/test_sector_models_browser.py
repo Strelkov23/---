@@ -248,7 +248,28 @@ with sync_playwright() as p:
     assert page.locator("#dev-plan-joint-investment").evaluate("(el)=>el.open")
     # Close details again: later tests intentionally open these sections.
     page.locator("#dev-plan-joint-investment").evaluate("(el)=>el.open=false")
+    question.fill("Кредит и регионы")
+    router.get_by_role("button",name="Подобрать инструменты").click()
+    router.get_by_role("button",name="Выполнить выбранные задачи").click()
+    with page.expect_download() as batch_unapproved:
+        page.locator("#dev-plan-download").click()
+    initial=json.loads(Path(batch_unapproved.value.path()).read_text())["taskBatch"]
+    assert initial["completed"]==0
+    approved=router.get_by_label("Подтвердить параметры: Территориальное размещение")
+    if approved.count():
+        approved.check()
+        router.get_by_role("button",name="Выполнить выбранные задачи").click()
+        with page.expect_download() as batch_download:
+            page.locator("#dev-plan-download").click()
+        data=json.loads(Path(batch_download.value.path()).read_text())
+        assert data["taskBatch"]["completed"]==1, router.inner_text()
+        assert data["taskBatch"]["jointFeasibility"]=="not_established"
+        assert data["regionalResilience"]["state"]=="calculated"
+        assert next(x for x in data["taskBatch"]["steps"] if x["id"]=="regional")["assumptions"]
     question.fill("Привет")
+    with page.expect_download() as batch_reset:
+        page.locator("#dev-plan-download").click()
+    assert "taskBatch" not in json.loads(Path(batch_reset.value.path()).read_text())
     router.get_by_role("button",name="Подобрать инструменты").click()
     assert "Не найдена поддерживаемая тема" in router.inner_text()
     assert router.get_by_role("button",name="Передать результаты ИИ").count()==0
