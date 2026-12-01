@@ -45,7 +45,9 @@ def summarize(report, manifest, end, target):
     verified = sorted({x["name"] for x in sources if x and x.get("sha256") and x.get("name") in FILES
                        and x["sha256"]==inputs(manifest)[x["name"]]})
     checks=queue.scenario_checks(report,ref["id"])
-    return {"checks":checks,"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
+    calibration=report.get("calibration",{})
+    audit={"state":calibration.get("state","unavailable"),"accepted":[r["key"] for r in calibration.get("results",[]) if r.get("accepted") is True],"adopted":False}
+    return {"calibration":audit,"checks":checks,"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
             "inputs":inputs(manifest),"verified":verified,**data}
 
 def prior_versions(previous, case_id, end, target):
@@ -61,7 +63,7 @@ def prior_versions(previous, case_id, end, target):
     return versions
 
 def append(versions,new):
-    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap","checks")
+    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap","checks","calibration")
     if versions and all(versions[-1].get(k)==new[k] for k in comparable):
         return versions
     return (versions+[new])[-8:]

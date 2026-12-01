@@ -346,3 +346,29 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  let many=w;for(let i=0;i<10;i++)many=core.developmentRevisionAppend(many,{...a,gdp:1201+i});assert.equal(many.versions.length,8);
  console.log("Development revision history: exact source changes, fixed endpoint and bounded version retention checked");
 }
+
+{
+ const history=[];let gdp=1000,employment=100;
+ for(let year=2000;year<=2025;year++){
+  if(year>2000){gdp*=year<2015?1.01:1.04;employment*=1.005;}
+  history.push({year,gdp,employment});
+ }
+ const plan=core.developmentPlan(history,{endYear:null,years:5,target:6},2025,model.calculate);
+ const cal=core.developmentCalibration(history,plan,model.calculate);
+ assert.equal(cal.state,"calculated");assert.equal(cal.adopted,false);assert.equal(cal.holdoutYears.length,4);
+ assert.ok(Math.max(...cal.trainingYears)<Math.min(...cal.holdoutYears));
+ for(const x of cal.results){
+  assert.equal(x.metrics.length,3);
+  const a=x.metrics.find(z=>z.window===10),b=x.metrics.find(z=>z.window===x.selectedWindow);
+  assert.ok(b.trainMAE<=Math.min(...x.metrics.map(z=>z.trainMAE))+1e-8);
+  if(x.accepted){assert.ok(b.holdoutMAE<=a.holdoutMAE*.9);assert.ok(b.trainMAE<a.trainMAE);}
+  else assert.equal(x.proposed,x.baseline);
+ }
+ assert.equal(plan.variants.find(x=>x.id==="target").params.growth,6);
+ assert.equal(cal.experimental.summary.year,2030);
+ assert.equal(core.developmentCalibration(history.slice(-12),plan,model.calculate).state,"unavailable");
+ assert.equal(core.developmentCalibration([...history,history[0]],plan,model.calculate).state,"unavailable");
+ const future={year:2026,gdp:1e12,employment:100};
+ assert.deepEqual(core.developmentCalibration([...history,future],plan,model.calculate),cal);
+ console.log("Rolling calibration: common sample, held-out years, preserved target and fail-closed data checks passed");
+}

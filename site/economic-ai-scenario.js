@@ -486,7 +486,47 @@ const EconomicAIScenario=(function scenarioCore(){
   const best=Math.max(...variants.map(x=>x.summary.terminalRealized)),tied=variants.filter(x=>close(x.summary.terminalRealized,best)),minImport=Math.min(...tied.map(x=>x.summary.terminalImport)),preferred=tied.filter(x=>close(x.summary.terminalImport,minImport)).map(x=>x.id);
   return {state:"calculated",reference:v.id,rate,target,variants,preferred,objective:"terminal_realized_demand_then_import",note:"Четыре условных структуры конечного спроса сохраняют одинаковый агрегат в последнем году. Темпы групп ограничены 0–20% в год. Эвристические веса зависят от промежуточного импорта и нагрузки на поставщиков по балансу 2021 г. Выбор: максимум реализованного конечного спроса последнего года, затем меньший промежуточный импорт. Промежуточные годовые цели различаются. Это не глобальный оптимум, не ВВП, не прогноз и не согласованный материально-финансовый план."};
  }
- const developmentSchema=15;
+ // Retrospective calibration on one current data vintage: never label it a
+ // real-time backtest. Select on earlier rolling errors, assess on last 4.
+ function developmentCalibration(bases,plan,calculate){
+  const unavailable=reason=>({state:"unavailable",reason});
+  if(!Array.isArray(bases)||!Number.isInteger(plan?.base?.year)||!Number.isInteger(plan.years)||typeof calculate!=="function")return unavailable("Нет сопоставимой исторической базы.");
+  const end=plan.base.year,history=bases.filter(x=>Number.isInteger(x.year)&&x.year>=end-25&&x.year<=end).sort((a,b)=>a.year-b.year);
+  if(new Set(history.map(x=>x.year)).size!==history.length)return unavailable("Повторяющиеся базовые годы.");
+  const finite=Number.isFinite,round=x=>Math.round(x*10)/10,keys=["growth","productivity","laborGrowth"],changes=new Map();
+  for(let i=1;i<history.length;i++){
+   const a=history[i-1],b=history[i];
+   if(b.year!==a.year+1||![a.gdp,b.gdp,a.employment,b.employment].every(x=>finite(x)&&x>0))continue;
+   const v={growth:100*(b.gdp/a.gdp-1),productivity:100*((b.gdp/b.employment)/(a.gdp/a.employment)-1),laborGrowth:100*(b.employment/a.employment-1)};
+   if(Object.values(v).every(finite))changes.set(b.year,v);
+  }
+  const windows=[3,5,10],samples=[];
+  for(const [year,fact] of changes){
+   const past=Array.from({length:10},(_,i)=>changes.get(year-10+i));
+   if(past.some(x=>!x))continue;
+   const estimates=Object.fromEntries(windows.map(w=>[w,Object.fromEntries(keys.map(k=>[k,round(quantile(past.slice(-w).map(x=>x[k]),.5))]))]));
+   samples.push({year,fact,estimates});
+  }
+  if(samples.length<9||samples.at(-1).year!==end||samples.slice(-4).some((x,i)=>x.year!==end-3+i))return unavailable("Недостаточно единой выборки: нужно не менее пяти ранних проверок и четыре последних последовательных года.");
+  const training=samples.slice(0,-4),holdout=samples.slice(-4),recent=Array.from({length:10},(_,i)=>changes.get(end-9+i));
+  if(recent.some(x=>!x))return unavailable("Последние десять годовых изменений неполны.");
+  const baseline=plan.variants.find(x=>x.id==="central");
+  if(!baseline)return unavailable("Нет базового сценария.");
+  const mae=(rows,w,k)=>rows.reduce((a,x)=>a+Math.abs(x.estimates[w][k]-x.fact[k]),0)/rows.length;
+  const results=keys.map(k=>{
+   const range=fields.find(x=>x[0]===k),metrics=windows.map(window=>({window,trainMAE:mae(training,window,k),holdoutMAE:mae(holdout,window,k),estimate:round(quantile(recent.slice(-window).map(x=>x[k]),.5))}));
+   const base=metrics.find(x=>x.window===10);
+   // Prefer existing window on ties. Candidate selection never sees holdout.
+   const selected=[...metrics].sort((a,b)=>a.trainMAE-b.trainMAE||b.window-a.window)[0];
+   const accepted=selected.window!==10&&selected.trainMAE<base.trainMAE-1e-8&&selected.holdoutMAE<=base.holdoutMAE*.9&&selected.holdoutMAE<base.holdoutMAE-1e-8&&selected.estimate>=range[2]&&selected.estimate<=range[3];
+   return {key:k,metrics,selectedWindow:selected.window,accepted,baseline:baseline.params[k],proposed:accepted?selected.estimate:baseline.params[k]};
+  });
+  const params={...baseline.params,...Object.fromEntries(results.map(x=>[x.key,x.proposed]))};
+  const proposed=summary(calculate(plan.base,params));
+  if(proposed.year!==end+plan.years)throw Error("Несогласованный горизонт калибровки.");
+  return {state:"calculated",method:"rolling_current_vintage_train_holdout",trainingYears:training.map(x=>x.year),holdoutYears:holdout.map(x=>x.year),results,baseline:{params:baseline.params,summary:baseline.summary},experimental:{params,summary:proposed},adopted:false,note:"Медианы за 3, 5 и 10 лет оцениваются на одинаковых годах. Выбор окна — только на ранней выборке; допуск в экспериментальный вариант — снижение MAE последних четырёх лет не менее чем на 10% и допустимые границы. Использована текущая редакция статистики, не исторические версии данных. Малая выборка не доказывает превосходство; базовые сценарии и явная цель пользователя не изменяются."};
+ }
+ const developmentSchema=16;
  const revisionFiles=Object.freeze(["compare.json","sectors.json","capital-data.json","regional-manufacturing.json","regional-mining-energy.json","federal-budget.json","programme-budget.json","economic-ai-physical.json"]);
  const revisionHash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
  const validTarget=x=>x===null||Number.isFinite(x)&&x>=-10&&x<=20&&Math.abs(x*10-Math.round(x*10))<1e-8;
@@ -568,7 +608,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -711,7 +751,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const request=EconomicAIScenario.developmentRequest(q.value);
    const m=await Provenance.validateManifest(await load("data-manifest.json"));
    const entry=await Provenance.get(m,"compare.json",root);
-   const plan=EconomicAIScenario.developmentPlan(ReproductionPlan.baselines(entry.data),request,Number(m.built.slice(0,4))-1,ReproductionPlan.calculate);
+   const bases=ReproductionPlan.baselines(entry.data),plan=EconomicAIScenario.developmentPlan(bases,request,Number(m.built.slice(0,4))-1,ReproductionPlan.calculate);
    if(token!==serial)return;
    const fmt=v=>v.toLocaleString("ru-RU",{maximumFractionDigits:2});
    node("h3","Сравнение сценариев до "+(plan.base.year+plan.years)+" года");
@@ -957,7 +997,21 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      const db=dt.createTBody();for(const [i,name] of ioMatrix.names.entries()){const row=db.insertRow();for(const val of [name,...p.variants.map(x=>fmt(x.params.growth[i]))])row.insertCell().textContent=val;}
     }
    }catch{sectorMix={state:"unavailable",reason:"Проверка дифференцированных отраслевых сценариев не пройдена."};node("p",sectorMix.reason,mixHost);}
-   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
+   let calibration={state:"unavailable",reason:"Проверка калибровки не выполнена."};
+   const calibrationHost=node("details","",result);calibrationHost.id="dev-plan-calibration";node("summary","Проверка исторической калибровки",calibrationHost);
+   try{
+    calibration=C.developmentCalibration(bases,plan,ReproductionPlan.calculate);
+    if(calibration.state==="calculated"){
+     node("p",calibration.note,calibrationHost);
+     node("p","Ранние проверки: "+calibration.trainingYears.join(", ")+"; контрольные годы: "+calibration.holdoutYears.join(", ")+".",calibrationHost);
+     const w=node("div","",calibrationHost);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();
+     for(const label of ["Показатель","Базовая MAE, п.п.","Контрольная MAE выбранного окна, п.п.","Окно, лет","Базовый параметр, %","Экспериментальный параметр, %"]){const th=node("th",label,h);th.scope="col";}
+     const body=t.createTBody(),labels={growth:"Рост ВВП",productivity:"Производительность",laborGrowth:"Занятость"};
+     for(const x of calibration.results){const row=body.insertRow(),base=x.metrics.find(y=>y.window===10),selected=x.metrics.find(y=>y.window===x.selectedWindow);for(const v of [labels[x.key],fmt(base.holdoutMAE),fmt(selected.holdoutMAE),x.selectedWindow,fmt(x.baseline),fmt(x.proposed)])row.insertCell().textContent=v;}
+     node("p","Экспериментальный ВВП в конце горизонта: "+fmt(calibration.experimental.summary.gdp/1e9)+" млрд долл. 2015 г. Исходный сценарий не заменён.",calibrationHost);
+    }else node("p",calibration.reason,calibrationHost);
+   }catch{calibration={state:"unavailable",reason:"Проверка исторической калибровки не пройдена."};node("p",calibration.reason,calibrationHost);}
+   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,calibration};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
    if(watch&&!isPinned&&watch.endYear===plan.base.year+plan.years&&watch.target===request.target){try{const next=C.developmentRevisionAppend(watch,C.developmentRevisionSnapshot(report,m));if(next!==watch&&persist(next))watchStatus.textContent="Сценарий пересчитан; новая версия сохранена.";else if(next===watch)watchStatus.textContent="Расчёт повторён; существенных изменений нет.";}catch{watchStatus.textContent="Расчёт выполнен, но новая версия истории не сохранена.";}}
    status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
