@@ -818,3 +818,17 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>run({...a,term:0}));
  console.log("Integrated financing: optimal demand with credit limits, interest, zero service and repayment tail");
 }
+
+{
+ const hash="a".repeat(64),record=(reg,profit,priorProfit)=>({registration_number:reg,source:"https://www.cbr.ru/banking_sector/credit/coinfo/f807/1904/?dt=202604&regnum="+reg,sha256:hash,current:{profit,interest_income:"100",interest_expense:"60",net_interest:"40"},prior:{profit:priorProfit,interest_income:"90",interest_expense:"50",net_interest:"40"}});
+ const entry={sha256:hash,data:{schema:1,period:"2026-Q1",prior_period:"2025-Q1",cohort:["1","2","3"],rows:[record("1","20","10"),record("2","-5",null),record("4","999","100")]}};
+ const r=core.developmentBankEvidence(entry);
+ assert.equal(r.state,"calculated");assert.equal(r.matched,2);assert.equal(r.cohort,3);assert.equal(r.totalReported,3);assert.equal(r.lossMaking,1);
+ assert.deepEqual(r.totals[0],{key:"profit",paired:1,current:"20",previous:"10",delta:"10"});
+ assert.equal(r.totals[1].current,"200");assert.equal(r.totals[1].paired,2);assert.equal(r.financingEstablished,false);
+ assert.equal(core.developmentBankEvidence({}).state,"unavailable");
+ assert.throws(()=>core.developmentBankEvidence({...entry,data:{...entry.data,prior_period:"2025-Q2"}}));
+ assert.throws(()=>core.developmentBankEvidence({...entry,data:{...entry.data,rows:[...entry.data.rows,entry.data.rows[0]]}}));
+ const bad=structuredClone(entry);bad.data.rows[0].current.net_interest="41";assert.throws(()=>core.developmentBankEvidence(bad));
+ console.log("Bank evidence: same-bank pairs, missingness, source scope and reconciliation");
+}
