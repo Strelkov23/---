@@ -325,6 +325,22 @@ with sync_playwright() as p:
         with page.expect_download() as frontier_reset:
             page.locator("#dev-plan-download").click()
         assert "investmentFrontier" not in json.loads(Path(frontier_reset.value.path()).read_text())
+    finance=page.locator("#dev-plan-investment-finance")
+    assert finance.count()==1
+    if joint["state"]=="calculated":
+        finance.locator("summary").click()
+        finance.get_by_role("button",name="Проверить финансирование").click()
+        with page.expect_download() as finance_download:
+            page.locator("#dev-plan-download").click()
+        cash=json.loads(Path(finance_download.value.path()).read_text())["investmentFinance"]
+        assert cash["state"]=="calculated" and cash["financingEstablished"] is False
+        assert cash["priceBasis"]=="2021" and cash["calendar"]=="jointInvestment"
+        assert abs(cash["totals"]["unfunded"]-joint["investment"])<=1e-5*max(1,joint["investment"])
+        assert cash["totals"]["credit"]==0 and cash["rows"][-1]["closing"]==0
+        finance.get_by_label("Собственные средства в год").fill("100")
+        with page.expect_download() as finance_reset:
+            page.locator("#dev-plan-download").click()
+        assert "investmentFinance" not in json.loads(Path(finance_reset.value.path()).read_text())
     priority=page.locator("#dev-plan-investment-priorities")
     assert priority.count()==1
     if joint["state"]=="calculated":
