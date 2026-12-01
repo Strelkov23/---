@@ -726,3 +726,27 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(zero.investment,0);assert.equal(zero.efficiency.minimumInvestment,0);
  console.log("Investment efficiency: analytical least cost, preserved objective, maximin and zero budget");
 }
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A"],output:[100000],demand:[100000],imports:[0],effects:[[100000]]};
+ const p={years:3,spare:0,investment:10,capitalRatio:1,depreciation:0,importLimit:0,allocation:"maximin",growth:[10]};
+ const make=p=>({state:"calculated",variants:[{id:"uniform",params:p,rows:D.calculate(matrix,p)}]});
+ const run=(p,criteria)=>core.developmentInvestmentFrontier(matrix,make(p),R.solve,D.calculate,criteria);
+ const r=run(p,{volume:20,minimum:20});
+ assert.equal(r.state,"calculated");assert.equal(r.rows.length,5);
+ assert.ok(Math.abs(r.totalTarget-64.1)<1e-6);
+ assert.deepEqual(r.rows.map(x=>x.budget),[0,2.5,5,7.5,10]);
+ for(const a of r.rows){
+  assert.ok(Math.abs(a.volume.total-3*a.budget)<1e-6);
+  assert.ok(Math.abs(a.minimum.total-a.volume.total)<1e-6);
+  assert.ok(a.volume.investment<=2*a.budget+1e-6);
+ }
+ assert.equal(r.selected.budget,5);assert.deepEqual(r.selected.modes,["volume","minimum"]);
+ assert.equal(run(p,{volume:100,minimum:100}).selected,null);
+ const zero=run({...p,investment:0},{volume:0,minimum:0});assert.equal(zero.rows.length,1);assert.equal(zero.selected.budget,0);
+ assert.throws(()=>run(p,{volume:101,minimum:20}));
+ assert.equal(core.developmentInvestmentFrontier(matrix,{},R.solve,D.calculate).state,"unavailable");
+ const changed=(m,p)=>{const a=D.calculate(m,p);a[0].groups[0].demand+=1;return a;};
+ assert.throws(()=>core.developmentInvestmentFrontier(matrix,make(p),R.solve,changed));
+ console.log("Investment frontier: analytical budget grid, two objectives, threshold selection and invariant targets");
+}
