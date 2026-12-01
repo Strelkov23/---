@@ -150,3 +150,26 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.ok(r.actions.length>0);
  console.log("Cross-model constraints: all-period IO limits, missing coverage, differing bases and non-certification checked");
 }
+
+{
+ const base={year:2024,gdp:1000,employment:100},params={years:5,growth:4,productivity:2,laborGrowth:0,capitalRatio:3,depreciation:5,budget:20};
+ const plan={base,years:5,variants:[{id:"target",title:"Целевой",params}]};
+ const r=core.developmentAlternatives(plan,model.calculate);
+ assert.equal(r.original.within,false);
+ assert.equal(r.fixedResources.state,"calculated");
+ assert.equal(r.fixedResources.alternative.params.growth,1.6);
+ assert.equal(r.fixedResources.alternative.within,true);
+ assert.equal(r.fixedTarget.state,"calculated");
+ assert.equal(r.fixedTarget.alternative.params.growth,4);
+ assert.equal(r.fixedTarget.alternative.params.budget,27);
+ assert.equal(r.fixedTarget.alternative.params.productivity,4);
+ assert.ok(r.fixedTarget.alternative.rows.every(x=>x.gap<1e-8&&x.laborGap<1e-8));
+ const withParams=p=>({...plan,variants:[{...plan.variants[0],params:{...params,...p}}]});
+ assert.equal(core.developmentAlternatives(withParams({budget:10}),model.calculate).fixedResources.state,"no_candidate");
+ assert.equal(core.developmentAlternatives(withParams({growth:-1}),model.calculate).fixedResources.state,"unsupported");
+ assert.equal(core.developmentAlternatives(withParams({capitalRatio:10,depreciation:30,growth:20}),model.calculate).fixedTarget.state,"outside_model");
+ const already=core.developmentAlternatives(withParams({growth:1.55,productivity:4,budget:40}),model.calculate);
+ assert.equal(already.fixedResources.alternative.params.growth,1.55);
+ assert.equal(already.fixedResources.tested,1);
+ console.log("Automatic macro correction: exact target, bounded search, all-year gaps, and infeasible resource limits checked");
+}
