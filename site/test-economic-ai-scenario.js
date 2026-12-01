@@ -885,3 +885,24 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(r.capacityVerified,false);assert.throws(()=>run({cut:101}));
  console.log("Regional resilience: certified peak allocation, concentration, worst-case loss and capacity limits");
 }
+
+{
+ const bases=Array.from({length:36},(_,i)=>({year:1990+i,gdp:100*1.04**i})),plan={base:{year:2025}};
+ const r=core.developmentAdaptiveForecast(bases,plan);
+ assert.equal(r.state,"calculated");assert.equal(r.adopted,false);
+ for(const x of r.results){
+  assert.equal(x.state,"calculated");assert.ok(x.count>=5);
+  assert.ok(x.metrics.median10<1e-8);assert.ok(x.metrics.adaptive<x.metrics.equal);assert.ok(x.metrics.adaptive>x.metrics.median10);
+  assert.ok(Math.abs(x.current.weights.reduce((s,v)=>s+v,0)-1)<1e-10);
+  assert.equal(x.current.outcomeYear,2025+x.years);
+  for(const e of [...x.evaluated,x.current])assert.ok(e.training.every(t=>t.outcomeYear<=e.origin&&t.origin<t.outcomeYear));
+ }
+ const changed=bases.map(r=>r.year===2025?{...r,gdp:r.gdp*1.5}:r),b=core.developmentAdaptiveForecast(changed,plan);
+ for(let i=0;i<r.results.length;i++)for(const e of r.results[i].evaluated.filter(x=>x.origin<2025)){
+  const q=b.results[i].evaluated.find(x=>x.origin===e.origin);assert.deepEqual(q.weights,e.weights);assert.equal(q.adaptive,e.adaptive);
+ }
+ assert.deepEqual(core.developmentAdaptiveForecast([...bases,{year:2026,gdp:1}],plan),r);
+ assert.equal(core.developmentAdaptiveForecast(bases.slice(-6),plan).state,"unavailable");
+ assert.equal(core.developmentAdaptiveForecast([...bases,bases[0]],plan).state,"unavailable");
+ console.log("Adaptive forecasts: matured outcomes, future perturbation isolation, baseline metrics and normalized weights");
+}
