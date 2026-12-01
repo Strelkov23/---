@@ -4437,7 +4437,37 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     blocks.push("Стресс-тест федерального бюджета (база "+fy.year+" г.): "+fy.variants.map(v=>v.title+": сальдо последнего периода "+fmt(v.last.balance)+" млрд руб.").join("; ")+".","Доходы фиксированы, расходы меняются с условным темпом, цены неизменны. Это не план финансирования.");
     sources.push({id:"development-fiscal",title:"Стресс-тест федерального бюджета",description:"Документальная бюджетная база "+fy.year+" г.; SHA-256 "+fy.source.sha256+".",limit:fy.note,href:p.href});
    }else blocks.push("Бюджетный стресс-тест: нет проверенного результата.");
-   blocks.push("Не прогноз. Модели имеют разные базы и единицы; результаты не суммируются. Территории, предприятия и общая выполнимость требуют полного расчёта.");
+   status.textContent="Сверка региональных и корпоративных данных…";
+   const names=["capital-data.json","economic-ai-physical.json","regional-manufacturing.json","regional-mining-energy.json"];
+   const regionalModules=Promise.all([loadScript("regional-disparities.js",()=>typeof RegionalStats!=="undefined"),loadScript("regional-manufacturing.js",()=>typeof ManufacturingAtlas!=="undefined"),loadScript("territorial-plan.js",()=>typeof TerritorialPlan!=="undefined")]).catch(()=>null);
+   const inputs=await Promise.allSettled(names.map(name=>Provenance.get(manifest,name,base)));
+   await regionalModules;
+   if(!active())throw Error("cancelled");
+   const entries=Object.fromEntries(names.map((name,i)=>[name,inputs[i].status==="fulfilled"?inputs[i].value:null]));
+   const coverage=EconomicAIScenario.developmentCoverageChecks(plan,Number(manifest.built.slice(0,4))-1,entries,{atlas:typeof ManufacturingAtlas==="undefined"?null:ManufacturingAtlas,sample:typeof RegionalStats==="undefined"?null:RegionalStats.sample,territorial:typeof TerritorialPlan==="undefined"?null:TerritorialPlan});
+   const chosen=plan.variants.find(v=>v.id==="target")||plan.variants.find(v=>v.id==="central");
+   const cap=coverage.capacity;
+   if(cap.state==="calculated"){
+    const exceeded=cap.products.filter(x=>x.scenarios.some(v=>v.id===chosen.id&&v.capacityBinding));
+    blocks.push("Продуктовые мощности (база "+cap.year+" г., "+chosen.title.toLowerCase()+" вариант): "+exceeded.length+" из "+cap.products.length+" проверенных видов продукции превышают условный резерв мощности. Исключено записей: "+cap.excluded.length+".");
+    sources.push({id:"development-capacity",title:"Продуктовые мощности",description:"SHA-256 "+cap.source.sha256+".",limit:cap.note,href:p.href});
+   }else blocks.push("Продуктовые мощности: нет проверенного результата.");
+   for(const d of coverage.regional.datasets){
+    const title=d.source.name==="regional-manufacturing.json"?"Обрабатывающие производства":"Добыча и энергетика";
+    if(d.state!=="calculated"){blocks.push("Территориальный расчёт — "+title+": нет проверенного результата.");continue;}
+    for(const g of d.groups){
+     const v=g.variants?.find(x=>x.id===chosen.id);
+     blocks.push("Территориальный расчёт — "+g.title+": "+(v?.state==="calculated"?g.year+" г., охват "+fmt(g.coverage)+"%, "+g.regions+" регионов; нераспределённый прирост "+fmt(v.shortfall)+" млн руб.":"нет сопоставимого расчёта")+".");
+    }
+    sources.push({id:d.source.name==="regional-manufacturing.json"?"development-regional-manufacturing":"development-regional-mining",title:title,description:"SHA-256 "+d.source.sha256+".",limit:d.note,href:p.href});
+   }
+   blocks.push("Территориальные пределы условны; неполный охват не означает отсутствие ограничений.");
+   const ent=coverage.enterprises;
+   if(ent.state==="calculated"){
+    blocks.push("Предприятия: "+ent.rows.length+" документально сверенных физических наблюдений; "+ent.excluded.length+" записей исключено. Не установлены мощность и связи поставщиков.");
+    sources.push({id:"development-enterprises",title:"Корпоративные наблюдения",description:"SHA-256 "+ent.source.sha256+".",limit:ent.note,href:p.href});
+   }else blocks.push("Предприятия: нет проверенных корпоративных наблюдений.");
+   blocks.push("Не прогноз. Модели имеют разные базы и единицы; результаты не суммируются. Проверка цепочек поставок, финансирования и общей выполнимости требует дополнительных данных и полного расчёта.");
    finishChat(turn,{state:"complete",answer:blocks.join("\n"),note:plan.note,sources});
    status.textContent="Сценарии рассчитаны.";clearChatComposer();
   }catch(e){
