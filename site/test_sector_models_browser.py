@@ -78,7 +78,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==12
+    assert scenario["schema"]==13
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -214,6 +214,15 @@ with sync_playwright() as p:
         for g in alt["regional"]:
             if g.get("state")=="outside_model":continue
             assert g["within"] and math.isclose(g["target"],g["achieved"]+g["shortfall"],rel_tol=1e-8,abs_tol=1e-5)
+    ip=scenario["investmentPolicy"]
+    assert ip["state"]=="calculated" and len(ip["variants"])==3 and ip["preferred"]
+    assert "Отраслевой выбор инвестиционной стратегии" in page.locator("#dev-plan-result").inner_text()
+    for x in ip["variants"]:
+        assert len(x["rows"])==scenario["years"]
+        assert math.isclose(sum(g["investment"] for g in x["sectors"]),x["summary"]["investment"],rel_tol=1e-8,abs_tol=1e-5)
+        assert all(r["investment"]<=x["params"]["investment"]+1e-5 for r in x["rows"])
+        if x["id"] in ip["preferred"]:
+            assert x["summary"]["cumulativeRealized"]>=max(y["summary"]["cumulativeRealized"] for y in ip["variants"])-1e-8*max(1,x["summary"]["cumulativeRealized"])
     finite_result(scenario)
     page.locator("#dev-plan-download-ai").click()
     assert manifest["data_fingerprint"] in page.locator("#gea-model-preview").inner_text()
@@ -225,6 +234,7 @@ with sync_playwright() as p:
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
     assert page.locator("#dev-plan-download-ai").is_disabled()
     assert not page.locator("#gea-model-send").is_visible()
+    assert not page.locator("#gea-panel").is_visible()
     assert page.locator("#dev-plan-download").is_disabled()
     page.locator("#dev-plan-run").click()
     page.wait_for_function("!document.querySelector('#dev-plan-run').disabled")

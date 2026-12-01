@@ -283,3 +283,23 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentEvidence({...r,sector:{...r.sector,variants:[{...r.sector.variants[0],summary:{fraction:NaN,totalInvestment:42}}]}}));
  console.log("Development AI evidence: bounds, provenance, missing inputs, and conditional constraints checked");
 }
+
+{
+ const D=require("./dynamic-plan.js");
+ const plan={years:4,variants:[{id:"target",params:{growth:5}}]};
+ const matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[0,0],effects:[[300000,100000],[10000,5000]]};
+ const resources={state:"calculated",initial:{params:{years:4,spare:5,investment:20,capitalRatio:3,depreciation:5,importLimit:500,allocation:"maximin",growth:[5,5]}}};
+ const p=core.developmentInvestmentPolicy(plan,matrix,resources,D.calculate);
+ assert.equal(p.state,"calculated");assert.equal(p.variants.length,3);assert.ok(p.preferred.length);
+ for(const x of p.variants){
+  assert.equal(x.rows.length,4);assert.deepEqual(x.params.growth,[5,5]);
+  assert.ok(Math.abs(x.sectors.reduce((a,y)=>a+y.investment,0)-x.summary.investment)<1e-7);
+  assert.ok(x.rows.every(y=>y.investment<=20+1e-7&&y.actualImport<=500+1e-7));
+ }
+ const chosen=p.variants.filter(x=>p.preferred.includes(x.id));
+ assert.ok(chosen.every(x=>p.variants.every(y=>x.summary.cumulativeRealized>=y.summary.cumulativeRealized-1e-6)));
+ assert.ok(p.variants.find(x=>x.id==="maximin").sectors[0].investment>p.variants.find(x=>x.id==="maximin").sectors[1].investment);
+ assert.equal(core.developmentInvestmentPolicy(plan,matrix,{},D.calculate).state,"unavailable");
+ assert.throws(()=>core.developmentInvestmentPolicy(plan,matrix,resources,()=>[]));
+ console.log("Development investment strategies, common resource limits, sector calendar and selection checks passed");
+}

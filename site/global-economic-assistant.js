@@ -4198,6 +4198,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
   function invalidateEvidence(kind){
    if(!evidence||kind&&kind!==evidence.kind)return;
    evidence=null;activeEvidenceAbort?.abort();evidencePreview.replaceChildren();evidenceOutput.replaceChildren();evidenceBox.open=false;evidenceBox.hidden=true;
+   if(kind==="development-scenarios"&&!panel.hidden&&!panel.contains(document.activeElement)){panel.hidden=true;toggle.setAttribute("aria-expanded","false");}
   }
   discard.onclick=()=>invalidateEvidence();
   document.addEventListener("economic-model-invalidate",e=>invalidateEvidence(e.detail?.kind));
