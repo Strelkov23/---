@@ -51,7 +51,7 @@ const EconomicAIScenario=(function scenarioCore(){
  function developmentRequest(input){
   if(typeof input!=="string"||input.length>240)throw Error("Введите короткий запрос о развитии России.");
   const q=input.trim().toLowerCase().replace(/ё/g,"е").replace(/\s+/gu," ").replace(/[.!?]$/u,"");
-  const m=q.match(/^(?:(?:разработай|составь|построй|рассчитай|создай|покажи) )?(?:(?:сценарии?|план|варианты) )?(?:экономического )?развития россии (?:до (20\d{2})(?: года| г)?|на (\d{1,2}) (?:лет|год|года))(?: с ростом ввп ([+-]?\d{1,2}(?:[.,]\d)?)\s*%(?: в год)?)?$/u);
+  const m=q.match(/^(?:(?:разработай|составь|построй|рассчитай|создай|покажи) )?(?:(?:сценари[ий]|план|варианты) )?(?:экономического )?развития россии (?:до (20\d{2})(?: года| г)?|на (\d{1,2}) (?:лет|год|года))(?: с ростом ввп ([+-]?\d{1,2}(?:[.,]\d)?)\s*%(?: в год)?)?$/u);
   if(!m)throw Error("Поддерживается запрос о горизонте развития России и, необязательно, целевом росте ВВП. Например: Сценарии развития России до 2035 года с ростом ВВП 4%. Другие цели пока не рассчитываются.");
   const years=m[2]?Number(m[2]):null,target=m[3]?Number(m[3].replace(",",".")):null;
   if(years!==null&&(years<1||years>15)||target!==null&&(target< -10||target>20))throw Error("Горизонт 1–15 лет, целевой рост от −10 до 20%.");
@@ -451,6 +451,13 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const plan=EconomicAIScenario.developmentPlan(ReproductionPlan.baselines(entry.data),request,Number(m.built.slice(0,4))-1,ReproductionPlan.calculate);
    if(token!==serial)return;
    const fmt=v=>v.toLocaleString("ru-RU",{maximumFractionDigits:2});
+   const headline=plan.variants.find(v=>v.id==="target")||plan.variants.find(v=>v.id==="central")||plan.variants[0];
+   const overview=node("section","");overview.className="dev-plan-overview";node("h3",headline.title+" сценарий до "+headline.summary.year+" года",overview);
+   const cards=node("div","",overview);cards.className="dev-plan-cards";
+   for(const [label,value,unit] of [["Темп роста ВВП",fmt(headline.params.growth),"% в год"],["ВВП в конце горизонта",fmt(headline.summary.gdp/1e9),"млрд долл. 2015 г."],["Инвестиционный разрыв",fmt(headline.summary.gap/1e9),"млрд долл. 2015 г."],["Разрыв занятости",fmt(headline.summary.laborGap/1e6),"млн чел."]]){
+    const card=node("div","",cards);card.className="dev-plan-card";node("span",label,card);node("strong",value,card);node("small",unit,card);
+   }
+   node("p","Условная траектория, не подтверждённый прогноз. Ниже — проверка ограничений и альтернатив.",overview);
    node("h3","Сравнение сценариев до "+(plan.base.year+plan.years)+" года");
    node("p","База: "+plan.base.year+" г. · "+plan.changes.length+" годовых изменений · "+plan.changes[0].from+"–"+plan.changes.at(-1).to+" гг.");
    const wrap=node("div","");wrap.className="table-scroll";const table=node("table","",wrap),head=table.createTHead().insertRow();
@@ -643,9 +650,33 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      }
     }
    }catch{node("p","Не удалось проверить территориальные и бюджетные альтернативы.",tfHost);}
+   // Keep the summary and comparison visible. Each detailed model remains
+   // available in an independently expandable, keyboard-accessible section.
+   const panels=[...result.children].filter(e=>e.tagName==="SECTION"&&e!==overview);
+   for(const panel of panels){
+    const heading=panel.querySelector(":scope > h3");if(!heading)continue;
+    const accordion=document.createElement("details");accordion.className="dev-plan-detail";
+    const title=document.createElement("summary");title.textContent=heading.textContent;
+    accordion.append(title);panel.replaceWith(accordion);heading.remove();accordion.append(panel);
+   }
+   const first=result.querySelector(".dev-plan-detail");if(first)first.open=true;
+   const controls=document.createElement("div");controls.className="dev-plan-detail-actions";
+   for(const [label,open] of [["Развернуть подробности",true],["Свернуть подробности",false]]){
+    const control=node("button",label,controls);control.type="button";control.className="secondary";
+    control.onclick=()=>result.querySelectorAll(".dev-plan-detail").forEach(d=>{d.open=open;});
+   }
+   const firstDetail=result.querySelector(".dev-plan-detail");if(firstDetail)result.insertBefore(controls,firstDetail);
+   result.prepend(overview);
    report={schema:10,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review,alternatives,resources,regionalFiscal};download.disabled=false;status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
   finally{button.disabled=false;}
  };
  download.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="russia-development-scenarios.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+ // A chat result links to this same validated form, preserving the original request.
+ const transferred=new URLSearchParams(location.search).get("development");
+ if(transferred!==null){
+  try{EconomicAIScenario.developmentRequest(transferred);q.value=transferred;form.requestSubmit();}
+  catch(e){status.textContent=e.message||"Запрос не поддерживается."; }
+ }
+
 });

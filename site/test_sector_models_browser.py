@@ -73,6 +73,18 @@ with sync_playwright() as p:
     page.locator("#dev-plan-run").click()
     ready(page,"dev-plan-download")
     assert page.locator("#dev-plan-result table").count()>=5
+    assert page.locator(".dev-plan-card").count()==4
+    details=page.locator("#dev-plan-result .dev-plan-detail")
+    assert details.count()>=8
+    assert details.first.evaluate("(e)=>e.open")
+    assert not details.last.evaluate("(e)=>e.open")
+    page.get_by_role("button",name="Развернуть подробности",exact=True).click()
+    assert details.evaluate_all("(els)=>els.every(e=>e.open)")
+    page.get_by_role("button",name="Свернуть подробности",exact=True).click()
+    assert details.evaluate_all("(els)=>els.every(e=>!e.open)")
+    page.set_viewport_size({"width":390,"height":844})
+    assert page.locator("#development-planner").evaluate("(e)=>e.scrollWidth<=e.clientWidth+3")
+    page.set_viewport_size({"width":1440,"height":900})
     assert "Отраслевой стресс-тест рассчитан" in page.locator("#dev-plan-status").inner_text()
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
