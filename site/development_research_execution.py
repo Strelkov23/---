@@ -162,6 +162,16 @@ def corporate_candidates(data,closed):
     return [dict(title=r["title"],source=r["url"],company=r["company"],years=r["years"],dataset=CORP,kind="document_candidate")
             for r in rows[:3]]
 
+def planning_observation_subset(data,codes):
+    """Filter the verified archive once for all scenario research tasks.
+    Preserve every matching row (including duplicates, malformed periods and
+    values) so downstream identity, conflict and admission checks are unchanged.
+    A missing archive remains None, distinct from an empty verified selection.
+    """
+    if data is None:return None
+    codes=tuple(codes)
+    return {"schema":data.get("schema"),"rows":[r for r in data["rows"] if isinstance(r,dict) and r.get("dataset")=="wdi" and r.get("kind")=="fact" and r.get("frequency")=="annual" and r.get("territory")=="Россия" and r.get("series") in codes]}
+
 def execute(public,manifest,queue):
     if queue["fingerprint"]!=manifest["data_fingerprint"]:raise ValueError("Mixed archives")
     closed=int(manifest["built"][:4])-1
@@ -171,13 +181,15 @@ def execute(public,manifest,queue):
     if any(t["id"] in CODES for t in tasks):required.update((OBS,WDI))
     if any(t["id"] in CORPORATE_TASKS for t in tasks):required.add(CORP)
     datasets={name:read_verified(public,manifest,name) for name in sorted(required)}
+    all_codes={code for t in tasks for code in CODES.get(t["id"],())}
+    normalized=planning_observation_subset(datasets.get(OBS,(None,None))[1],all_codes)
     rows=[]
     for t in tasks:
         key=t["id"];codes=CODES.get(key,())
         sources=([OBS,WDI] if codes else [])+([CORP] if key in CORPORATE_TASKS else [])
         findings=[]
         if codes:
-            current=exact_observations(datasets[OBS][1],codes,closed)
+            current=exact_observations(normalized,codes,closed)
             present={r["code"] for r in current}
             findings.extend(current)
             findings.extend(discovered_observations(datasets[WDI][1],[k for k in codes if k not in present],closed))
@@ -186,9 +198,8 @@ def execute(public,manifest,queue):
         rows.append(dict(id=key,state=state,sources=sources,findings=findings,taskResolved=False))
     wd=datasets.get(WDI,(None,None))[1]
     acquisition=wd.get("planning_priority") if wd else None
-    codes={code for t in tasks for code in CODES.get(t["id"],())}
-    admission=observation_admission(datasets.get(OBS,(None,None))[1],wd,codes,closed)
-    supplement=reference_supplement(datasets.get(OBS,(None,None))[1],wd,admission,[x[0] for x in datasets.values()],closed)
+    admission=observation_admission(normalized,wd,all_codes,closed)
+    supplement=reference_supplement(normalized,wd,admission,[x[0] for x in datasets.values()],closed)
     return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,admission=admission,referenceSupplement=supplement,
                 sources=[x[0] for x in datasets.values()],rows=rows,
                 counts={k:sum(r["state"]==k for r in rows) for k in ("evidence_found","not_configured","inputs_unavailable","no_match")},note=NOTE)
