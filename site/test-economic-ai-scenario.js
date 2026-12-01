@@ -786,3 +786,17 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(R.solve([[1]],[1],[1]).optimalBasis,undefined);
  console.log("Stable investment reoptimization: alternate optima and optimal basis dimensions");
 }
+
+{
+ const hash="b".repeat(64),cell=(region,cls,total,matched,paired,income,expense)=>({region,class:cls,sme_total:total,matched,paired_money:paired,income_observations:paired,expense_observations:paired,paired_income_sum:income,paired_expense_sum:expense});
+ const entry={sha256:hash,data:{schema:1,status:"diagnostic",paired_sums_version:1,financial_year:2024,sme_edition:"2026-01-10",eligible_regions:2,counts:{included:5},reported:[cell("77","10",3,2,1,"10000","7000"),cell("50","10",4,2,2,"30000","20000"),cell("50","missing_or_other_version",2,1,0,null,null)]}};
+ const r=core.developmentEnterpriseFinance(entry);
+ assert.equal(r.state,"calculated");assert.equal(r.total.total,9);assert.equal(r.total.matched,5);assert.equal(r.total.paired,3);
+ assert.equal(r.total.incomeCents,"40000");assert.equal(r.total.expenseCents,"27000");assert.equal(r.total.balanceCents,"13000");assert.equal(r.total.expenseShare,67.5);
+ assert.equal(r.rows.find(x=>x.code==="missing_or_other_version").balanceCents,null);
+ assert.equal(r.financingEstablished,false);assert.equal(r.productMappingEstablished,false);
+ assert.equal(core.developmentEnterpriseFinance({}).state,"unavailable");
+ const bad=structuredClone(entry);bad.data.reported[0].paired_money=3;assert.throws(()=>core.developmentEnterpriseFinance(bad));
+ const duplicate=structuredClone(entry);duplicate.data.reported.push(duplicate.data.reported[0]);assert.throws(()=>core.developmentEnterpriseFinance(duplicate));
+ console.log("Enterprise finance evidence: exact paired sums, coverage, missing cells and classification limits");
+}
