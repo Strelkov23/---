@@ -503,7 +503,6 @@ def main():
         assert "Допущено в расчёты: 0" in batch.inner_text()
         with planner.expect_download() as register_download:
             batch.get_by_role("button",name="Скачать реестр материалов",exact=True).click()
-        import json
         register=json.loads(Path(register_download.value.path()).read_text())
         assert register["kind"]=="scenario_research_register" and register["planningEligibleCount"]==0
         assert register["uniqueSources"]==len({r["href"] for r in register["sources"]})
