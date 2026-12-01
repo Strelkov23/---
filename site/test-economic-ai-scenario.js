@@ -388,3 +388,22 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentInvestmentSensitivity(history,plan,()=>[]));
  console.log("Investment sensitivity: 36 combinations, funding identity and nominal/real separation checked");
 }
+
+{
+ const D=require("./dynamic-plan.js"),matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[50000,1000],effects:[[300000,10000],[10000,5000]]};
+ const plan={years:4,variants:[{id:"target",params:{growth:5}}]};
+ const resources={state:"calculated",initial:{params:{years:4,spare:5,investment:20,capitalRatio:3,depreciation:5,importLimit:5,allocation:"maximin",growth:[5,5]}}};
+ const mix=core.developmentSectorMix(plan,matrix,resources,D.calculate),r=core.developmentSectorRobustness(matrix,mix,D.calculate);
+ assert.equal(r.state,"calculated");assert.equal(r.cases.length,5);assert.equal(r.variants.length,4);assert.ok(r.preferred.length);
+ for(const x of r.variants){
+  assert.equal(x.results.length,5);assert.equal(x.worstTerminal,Math.min(...x.results.map(y=>y.terminalRealized)));
+  assert.equal(x.results.find(y=>y.id==="combined").params.importLimit,2.5);
+  assert.equal(x.results.find(y=>y.id==="combined").params.spare,3);
+  assert.equal(x.results.find(y=>y.id==="combined").params.investment,10);
+  if(r.preferred.includes(x.id))assert.ok(x.worstTerminal>=Math.max(...r.variants.map(v=>v.worstTerminal))-1e-6);
+ }
+ assert.ok(r.gainVsUniform>=0);
+ assert.equal(core.developmentSectorRobustness(matrix,{},D.calculate).state,"unavailable");
+ assert.throws(()=>core.developmentSectorRobustness(matrix,mix,()=>[]));
+ console.log("Sector robustness: common target, 20 stress runs, verified resource ceilings and maximin selection checked");
+}

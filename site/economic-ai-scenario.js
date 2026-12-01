@@ -560,7 +560,40 @@ const EconomicAIScenario=(function scenarioCore(){
   const baseThreshold=Math.max(0,v.params.capitalRatio*(v.params.growth+v.params.depreciation));
   return {state:"calculated",reference:v.id,rate:v.params.growth,baseThreshold,nominalReference,thresholds,results,assumptions:{ratios,depreciations,budgets},note:"36 условных комбинаций капиталоёмкости, выбытия и реального инвестиционного бюджета. Порог равен max(0, K/ВВП × (рост + выбытие)) в процентах ВВП предыдущего года. Номинальная доля валового накопления показана только справочно и не используется как реальный бюджет. Выбытие, капиталоёмкость и бюджеты — допущения; это не оценка фактического капитала, не доказанное финансирование и не оптимальный рост."};
  }
- const developmentSchema=17;
+ // Compare fixed demand compositions under identical exogenous stress cases.
+ function developmentSectorRobustness(matrix,mix,calculate){
+  if(mix?.state!=="calculated"||!Array.isArray(mix.variants)||mix.variants.length!==4||!Array.isArray(matrix?.names)||!matrix.names.length||typeof calculate!=="function")return {state:"unavailable",reason:"Нет сопоставимых структур спроса."};
+  const finite=Number.isFinite,close=(a,b)=>Math.abs(a-b)<=1e-8*Math.max(1,Math.abs(a),Math.abs(b)),sum=a=>a.reduce((x,y)=>x+y,0);
+  const base=mix.variants.find(x=>x.id==="uniform")?.params;
+  if(!base||!Number.isInteger(base.years)||base.years<1||base.years>15||!["spare","investment","importLimit","capitalRatio","depreciation"].every(k=>finite(base[k])&&base[k]>=0)||!finite(mix.target)||mix.target<0)throw Error("Некорректная база стресс-теста.");
+  const cases=[
+   {id:"base",title:"Исходные условия",spare:1,investment:1,importLimit:1},
+   {id:"capacity",title:"Снижение резерва мощностей на 40%",spare:.6,investment:1,importLimit:1},
+   {id:"import",title:"Снижение импортного лимита на 50%",spare:1,investment:1,importLimit:.5},
+   {id:"investment",title:"Снижение инвестиций на 50%",spare:1,investment:.5,importLimit:1},
+   {id:"combined",title:"Совместный стресс",spare:.6,investment:.5,importLimit:.5}
+  ];
+  if(new Set(mix.variants.map(x=>x.id)).size!==4||!["uniform","import","capacity","combined"].every(id=>mix.variants.some(x=>x.id===id)))throw Error("Неоднозначные варианты спроса.");
+  const variants=mix.variants.map(v=>{
+   if(!v.params||!["years","spare","investment","importLimit","capitalRatio","depreciation","allocation"].every(k=>v.params[k]===base[k])||!Array.isArray(v.params.growth)||v.params.growth.length!==matrix.names.length)throw Error("Несопоставимые исходные ограничения.");
+   const results=cases.map(c=>{
+    const params={...v.params,spare:base.spare*c.spare,investment:base.investment*c.investment,importLimit:base.importLimit*c.importLimit};
+    const rows=calculate(matrix,params);
+    if(!Array.isArray(rows)||rows.length!==base.years||rows.some((r,i)=>r.year!==i+1||![r.alpha,r.demand,r.actualDemand,r.actualImport,r.investment].every(finite)||r.alpha<0||r.alpha>1||r.demand<0||r.actualDemand<0||r.actualImport<0||r.investment<0||!close(r.actualDemand,r.alpha*r.demand)||r.actualImport>params.importLimit+1e-8*Math.max(1,params.importLimit)||r.investment>params.investment+1e-8*Math.max(1,params.investment)||!Array.isArray(r.groups)||r.groups.length!==matrix.names.length||r.groups.some((g,j)=>g.name!==matrix.names[j]||![g.realized,g.available,g.invest].every(finite)||g.realized<0||g.available<0||g.invest<0||g.realized>g.available+1e-8*Math.max(1,g.available))||!close(sum(r.groups.map(g=>g.invest)),r.investment)))throw Error("Невязка стресс-теста.");
+    const last=rows.at(-1);
+    if(!close(last.demand,mix.target))throw Error("Изменена общая конечная цель.");
+    const bottlenecks=[...new Set(rows.flatMap(r=>r.groups.filter(g=>g.binding).map(g=>g.name)))];
+    return {id:c.id,params:{spare:params.spare,investment:params.investment,importLimit:params.importLimit},terminalRealized:last.actualDemand,terminalFraction:last.alpha,minimumFraction:Math.min(...rows.map(r=>r.alpha)),cumulativeRealized:sum(rows.map(r=>r.actualDemand)),terminalImport:last.actualImport,investment:sum(rows.slice(0,-1).map(r=>r.investment)),bottlenecks,importLimited:rows.some(r=>r.importBinding===true)};
+   });
+   const baseline=results[0];
+   if(!close(baseline.terminalRealized,v.summary.terminalRealized))throw Error("Не воспроизведён исходный сценарий.");
+   return {id:v.id,title:v.title,results,worstTerminal:Math.min(...results.map(x=>x.terminalRealized)),worstFraction:Math.min(...results.map(x=>x.minimumFraction)),worstCases:results.filter(x=>close(x.terminalRealized,Math.min(...results.map(y=>y.terminalRealized)))).map(x=>x.id)};
+  });
+  const best=Math.max(...variants.map(x=>x.worstTerminal)),preferred=variants.filter(x=>close(x.worstTerminal,best)).map(x=>x.id);
+  const uniform=variants.find(x=>x.id==="uniform");
+  return {state:"calculated",target:mix.target,cases,variants,preferred,gainVsUniform:best-uniform.worstTerminal,objective:"maximin_terminal_realized_demand",note:"20 расчётов: четыре фиксированные структуры спроса при пяти условных наборах ограничений. Выбор по максимальному реализованному спросу в худшем из проверенных случаев. Стрессы заданы заранее, не вероятности и не прогноз; резерв, импорт и инвестиции условны. Нет доказательства устойчивости вне этих случаев, общего оптимума или выполнимости государственного плана."};
+ }
+ const developmentSchema=18;
  const revisionFiles=Object.freeze(["compare.json","sectors.json","capital-data.json","regional-manufacturing.json","regional-mining-energy.json","federal-budget.json","programme-budget.json","economic-ai-physical.json"]);
  const revisionHash=x=>typeof x==="string"&&/^[a-f0-9]{64}$/.test(x);
  const validTarget=x=>x===null||Number.isFinite(x)&&x>=-10&&x<=20&&Math.abs(x*10-Math.round(x*10))<1e-8;
@@ -642,7 +675,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSectorRobustness,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -1061,7 +1094,20 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      const db=dt.createTBody();for(const x of a.results){const row=db.insertRow();for(const value of [fmt(x.capitalRatio),fmt(x.depreciation),fmt(x.budget),fmt(x.gap/1e9)])row.insertCell().textContent=value;}
     }else node("p",investmentSensitivity.reason,sensitivityHost);
    }catch{investmentSensitivity={state:"unavailable",reason:"Проверка инвестиционных порогов не пройдена."};node("p",investmentSensitivity.reason,sensitivityHost);}
-   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,calibration,investmentSensitivity};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
+   let robustness={state:"unavailable",reason:"Нет сопоставимых отраслевых сценариев."};
+   const robustHost=node("details","",result);robustHost.id="dev-plan-sector-robustness";node("summary","Устойчивость отраслевых сценариев",robustHost);
+   try{
+    robustness=C.developmentSectorRobustness(ioMatrix,sectorMix,DynamicPlan.calculate);
+    if(robustness.state==="calculated"){
+     const a=robustness;node("p",a.note,robustHost);node("p","Наиболее устойчивые варианты среди проверенных: "+a.variants.filter(x=>a.preferred.includes(x.id)).map(x=>x.title).join(", ")+". Преимущество над равномерной структурой в худшем случае: "+fmt(a.gainVsUniform)+" млрд руб. дополнительного конечного спроса.",robustHost);
+     const w=node("div","",robustHost);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();
+     for(const label of ["Структура спроса",...a.cases.map(x=>x.title+", %"),"Худший итог, млрд руб."]){const th=node("th",label,h);th.scope="col";}
+     const body=t.createTBody();for(const x of a.variants){const r=body.insertRow();for(const val of [x.title+(a.preferred.includes(x.id)?" (выбрано по критерию)":""),...x.results.map(y=>fmt(y.terminalFraction*100)),fmt(x.worstTerminal)])r.insertCell().textContent=val;}
+     const d=node("details","",robustHost);node("summary","Ограничивающие группы по стрессам",d);
+     for(const x of a.variants)for(const y of x.results){node("p",x.title+" · "+a.cases.find(c=>c.id===y.id).title+": "+(y.bottlenecks.join(", ")||"Не выявлены среди мощностей")+(y.importLimited?"; импортный лимит":""),d);}
+    }else node("p",robustness.reason,robustHost);
+   }catch{robustness={state:"unavailable",reason:"Проверка устойчивости отраслевых сценариев не пройдена."};node("p",robustness.reason,robustHost);}
+   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,calibration,investmentSensitivity,robustness};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
    if(watch&&!isPinned&&watch.endYear===plan.base.year+plan.years&&watch.target===request.target){try{const next=C.developmentRevisionAppend(watch,C.developmentRevisionSnapshot(report,m));if(next!==watch&&persist(next))watchStatus.textContent="Сценарий пересчитан; новая версия сохранена.";else if(next===watch)watchStatus.textContent="Расчёт повторён; существенных изменений нет.";}catch{watchStatus.textContent="Расчёт выполнен, но новая версия истории не сохранена.";}}
    status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}

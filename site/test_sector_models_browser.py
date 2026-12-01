@@ -78,7 +78,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==17
+    assert scenario["schema"]==18
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -250,6 +250,14 @@ with sync_playwright() as p:
         assert math.isclose(x["requiredBudget"],max(0,x["capitalRatio"]*(sensitivity["rate"]+x["depreciation"])),rel_tol=1e-8,abs_tol=1e-8)
         assert x["gap"]>=0
     if sensitivity["nominalReference"]:assert sensitivity["nominalReference"]["usedAsRealBudget"] is False
+    robust=scenario["robustness"]
+    assert robust["state"]=="calculated" and len(robust["cases"])==5 and len(robust["variants"])==4
+    assert page.locator("#dev-plan-sector-robustness").count()==1
+    assert robust["gainVsUniform"]>=0 and robust["preferred"]
+    for x in robust["variants"]:
+        assert len(x["results"])==5
+        assert math.isclose(x["worstTerminal"],min(y["terminalRealized"] for y in x["results"]))
+        assert all(0<=y["terminalFraction"]<=1 and y["terminalImport"]<=y["params"]["importLimit"]+1e-5 for y in x["results"])
     finite_result(scenario)
     page.locator("#dev-plan-watch-save").click()
     saved=page.evaluate("JSON.parse(localStorage.getItem('economic-development-watch-v1'))")
