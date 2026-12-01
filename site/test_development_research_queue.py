@@ -44,5 +44,39 @@ class ResearchQueueTests(unittest.TestCase):
         d={"review":{"variants":[{"id":"target","checks":[{"domain":"macro","label":"Инвестиции","state":"constraint"}]}]}}
         self.assertEqual(q.scenario_checks(d,"target")["investment"],"constraint")
 
+
+class AutonomousReplayTests(unittest.TestCase):
+    def setUp(self):
+        self.manifest={"data_fingerprint":"a"*64,"files":{"compare.json":{"sha256":"b"*64}}}
+        self.report={"fingerprint":"a"*64,"base":{"year":2025},"years":5}
+    def audit(self):
+        from development_public_replay import autonomous_audit
+        return autonomous_audit(self.report,self.manifest)
+    def test_missing_not_adopted(self):
+        result=self.audit()
+        self.assertFalse(result["adopted"])
+        self.assertEqual(result["forecast"]["state"],"unavailable")
+        self.assertEqual(result["research"]["tasks"],[])
+    def test_verified_forecast(self):
+        def point(origin):
+            return {"origin":origin,"outcomeYear":origin+1,"adaptive":100.0,
+                    "weights":[.25]*4,"training":[{"origin":y,"outcomeYear":y+1} for y in range(origin-5,origin)]}
+        self.report["adaptiveForecast"]={"state":"calculated","adopted":False,"results":[
+            {"years":1,"state":"calculated","current":point(2025),"count":5,
+             "evaluated":[point(y) for y in range(2020,2025)],
+             "metrics":{"adaptive":2.0,"equal":3.0,"flat":4.0,"median10":5.0}},
+            {"years":3,"state":"unavailable"},{"years":5,"state":"unavailable"}]}
+        result=self.audit()
+        self.assertEqual(result["forecast"]["rows"][0]["mape"]["adaptive"],2.0)
+        self.report["adaptiveForecast"]["results"][0]["current"]["training"][0]["outcomeYear"]=2026
+        with self.assertRaises(AssertionError):self.audit()
+    def test_reject_unverified_admission(self):
+        self.report["admission"]={"state":"calculated","fingerprint":"a"*64,"adopted":False,
+                                  "source":{"name":"compare.json","sha256":"c"*64}}
+        with self.assertRaises(AssertionError):self.audit()
+    def test_reject_adoption(self):
+        self.report["adaptiveForecast"]={"state":"calculated","adopted":True}
+        with self.assertRaises(AssertionError):self.audit()
+
 if __name__=="__main__":
     unittest.main()
