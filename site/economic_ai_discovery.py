@@ -67,6 +67,29 @@ def planning_codes(codes):
     allowed={code for group in CODES.values() for code in group}
     return tuple(dict.fromkeys(code for code in codes if isinstance(code,str) and code in allowed))[:PLANNING_SLOTS]
 
+def research_feedback_priorities(queue,execution_result,excluded):
+    """Prioritize unresolved evidence gaps in validated scenario receipts.
+    Finding an observation is not equivalent to finding a usable time series.
+    This is only a scheduling hint; admission, source identity and cooldown
+    remain unchanged. Never request codes outside the planning allowlist.
+    """
+    from development_research_execution import CODES
+    by={r["id"]:r for r in execution_result["rows"]}
+    screens={r["code"]:r["state"] for r in execution_result["admission"]["rows"]}
+    closed=execution_result["closedYear"]
+    urgent=[];recheck=[]
+    for task in queue["tasks"]:
+        if task["state"] not in ("needs_data","review_constraint"):continue
+        found={f["code"]:f for f in by[task["id"]]["findings"] if f["kind"]=="reference_observation"}
+        for code in CODES.get(task["id"],()):
+            if code in excluded:continue
+            row=found.get(code)
+            if row is None:
+                urgent.append(code)
+            elif screens.get(code) in ("conflict","insufficient_metadata","inputs_unavailable") or row["year"]<closed-2 or row["observations"]<5:
+                recheck.append(code)
+    return planning_codes(urgent+recheck)
+
 def planning_priorities(previous,excluded,stamp):
     """Previous derived receipt is a bounded scheduling hint, not a new source.
     Reconcile it with the previous manifest and validate its task/result contract.
@@ -85,13 +108,7 @@ def planning_priorities(previous,excluded,stamp):
         if age<timedelta(0) or age>timedelta(days=14):return ()
         q=receipt["researchQueue"];x=receipt["researchExecution"]
         tasks.validate(q,receipt,manifest);execution.validate(x,q,manifest)
-        by={r["id"]:r for r in x["rows"]}
-        wanted=[]
-        for task in q["tasks"]:
-            if task["state"] not in ("needs_data","review_constraint"):continue
-            found={f["code"] for f in by[task["id"]]["findings"] if f["kind"]=="reference_observation"}
-            wanted.extend(code for code in execution.CODES.get(task["id"],()) if code not in found and code not in excluded)
-        return planning_codes(wanted)
+        return research_feedback_priorities(q,x,excluded)
     except (OSError,ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError):
         return ()
 
