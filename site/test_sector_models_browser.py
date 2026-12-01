@@ -309,6 +309,22 @@ with sync_playwright() as p:
         assert cert["state"]=="calculated" and cert["minimumInvestment"]<=cert["initialInvestment"]+1e-5*max(1,cert["initialInvestment"])
         assert abs(efficient["total"]-joint["total"])<=1e-5*max(1,joint["total"])
         assert cert["objectiveLoss"]<=1.1e-7
+    frontier=page.locator("#dev-plan-investment-frontier")
+    assert frontier.count()==1
+    if joint["state"]=="calculated" and len(joint["periods"][0]["sectors"])*(2*scenario["years"]-1)<=190:
+        frontier.locator("summary").click()
+        frontier.get_by_role("button",name="Сравнить инвестиционные лимиты").click()
+        with page.expect_download() as frontier_download:
+            page.locator("#dev-plan-download").click()
+        envelope=json.loads(Path(frontier_download.value.path()).read_text())["investmentFrontier"]
+        assert envelope["state"]=="calculated"
+        assert len(envelope["rows"]) in (1,5)
+        assert envelope["rows"][0]["budget"]==0
+        assert all(r["volume"]["total"]>=r["minimum"]["total"]-1e-5*max(1,envelope["totalTarget"]) for r in envelope["rows"])
+        frontier.get_by_label("Суммарный спрос, %").fill("90")
+        with page.expect_download() as frontier_reset:
+            page.locator("#dev-plan-download").click()
+        assert "investmentFrontier" not in json.loads(Path(frontier_reset.value.path()).read_text())
     priority=page.locator("#dev-plan-investment-priorities")
     assert priority.count()==1
     if joint["state"]=="calculated":
