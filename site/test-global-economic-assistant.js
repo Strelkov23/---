@@ -3431,3 +3431,9 @@ console.log("16 agent coordination checks passed");}
  for(const a of [null,{},["recheck","recheck"],["constructor"],["__proto__"],["https://example.org"],[7],Array(9).fill("recheck")]) A.equal(C.validDecisionActions(a),false);
  A.deepEqual(C.decisionActionSelection("Действие: [action-recheck]",["constructor"]),[]);
 }
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js"),S=require("./economic-ai-scenario.js");
+ for(const q of ["Составь сценарий развития России на 5 лет с ростом ВВП 4%","Сценарии развития России на 5 лет с ростом ВВП 4%"]){const p=C.chatActionPlan(q);A.equal(p.kind,"development");A.deepEqual(S.developmentRequest(q),S.developmentRequest(p.question));}
+ A.equal(C.chatActionPlan("Составь сценарий развития России на 5 лет с приоритетом промышленности").kind,"clarify");
+}
