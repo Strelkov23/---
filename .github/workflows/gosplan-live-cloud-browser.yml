@@ -1,0 +1,34 @@
+name: Gosplan live cloud browser smoke
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: [main]
+    paths: ['.github/workflows/gosplan-live-cloud-browser.yml', 'site/probe_gosplan_live_cloud.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: gosplan-live-cloud-browser
+  cancel-in-progress: false
+jobs:
+  observe:
+    if: github.event_name == 'workflow_dispatch' || github.head_ref == 'gosplan-live-cloud-browser-322'
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependency
+        run: python3 -m pip install playwright==1.51.0
+      - name: Test published scenario and one approved public inference
+        run: CHROME_BIN=$(command -v google-chrome) python3 site/probe_gosplan_live_cloud.py
+      - name: Save live result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gosplan-live-cloud-report
+          path: gosplan-live-cloud-report.json
+          if-no-files-found: warn
+          retention-days: 14
