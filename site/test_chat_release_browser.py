@@ -483,6 +483,13 @@ def main():
         assert "Сводка ограничений" in log.inner_text()
         assert "При прежних макроресурсах" in log.inner_text()
         assert "не снимают отраслевые" in log.inner_text()
+        log.get_by_role("button",name="Объяснить сценарий с ИИ",exact=True).click()
+        assert "Подготовлено к передаче: 5 из 5" in planner.locator("#gea-model-preview").inner_text()
+        assert "Исходная цель и макроэкономика" in planner.locator("#gea-model-preview").inner_text()
+        assert "Условные макроальтернативы" in planner.locator("#gea-model-preview").inner_text()
+        assert not planning_external,planning_external
+        planner.locator("#gea-model-discard").click()
+        assert not planner.locator("#gea-model-evidence").is_visible()
         link=log.get_by_role("link",name="Открыть полный расчёт",exact=True)
         assert link.is_visible()
         planner.locator("#gea-question").fill("А с ростом ВВП 5%?")

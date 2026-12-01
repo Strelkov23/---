@@ -540,3 +540,18 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(core.developmentChatDiagnostics(plan,{},()=>{throw Error("bad")}).alternatives,null);
  console.log("Chat diagnostics preserve goal, distinguish unknown evidence and isolate alternatives failure");
 }
+
+{
+ const R=require("./reproduction-plan.js"),base={year:2024,gdp:1000,employment:100},params={years:2,growth:10,productivity:1,laborGrowth:0,capitalRatio:3,depreciation:5,budget:20};
+ const plan={base,years:2,variants:[{id:"target",title:"Целевой",params,summary:core.summary(R.calculate(base,params))}]};
+ const checks={},d=core.developmentChatDiagnostics(plan,checks,R.calculate),hash="a".repeat(64),href="scenario.html?dev-plan=example#development-planner";
+ const p=core.developmentChatEvidence(plan,checks,d,hash,hash,href);
+ assert.equal(p.cards.length,5);assert.equal(p.kind,"development-chat");
+ assert.ok(p.cards.every((x,i)=>x.id==="knowledge-"+(i+1)&&x.href===href&&x.description.length<=800&&x.limit.length<=300));
+ assert.ok(p.cards[2].description.includes("не установлено"));assert.ok(p.cards[3].limit.includes("Исходная цель не изменена"));
+ const C=require("./global-economic-assistant.js"),ready=C.serverKnowledgePlan("Объясни расчёт по карточкам, не выдумывай данные, ссылайся на ID.",p.cards,[],false,true);
+ assert.equal(ready.sources.length,5);
+ assert.throws(()=>core.developmentChatEvidence(plan,checks,d,"bad",hash,href));
+ assert.throws(()=>core.developmentChatEvidence(plan,checks,d,hash,hash,"https://example.org/"));
+ assert.throws(()=>core.developmentChatEvidence(plan,checks,{...d,reference:"other"},hash,hash,href));
+}
