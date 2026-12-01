@@ -78,7 +78,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==20
+    assert scenario["schema"]==21
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -274,6 +274,13 @@ with sync_playwright() as p:
         assert x["allocated"]>=x["proportional"]-1e-6*max(1,ca["target"])
         assert x["imports"]<=x["importLimit"]+1e-6*max(1,x["importLimit"])
         assert all(z["allocated"]<=z["target"]+1e-6*max(1,z["target"]) and z["output"]<=z["capacity"]+1e-6*max(1,z["capacity"]) for z in x["sectors"])
+    decisions=scenario["decisions"]
+    assert decisions["state"]=="calculated" and decisions["rows"][0]["id"]=="requested"
+    assert page.locator("#dev-plan-decisions").count()==1
+    assert all(len(x["checks"])==7 and x["financingEstablished"] is False and x["integratedFeasibilityEstablished"] is False for x in decisions["rows"])
+    for x in decisions["rows"]:
+        if x["id"] in decisions["preferred"]:
+            assert x["id"].startswith("product-") and all(c["state"]=="within" for c in x["checks"][:5])
     finite_result(scenario)
     page.locator("#dev-plan-watch-save").click()
     saved=page.evaluate("JSON.parse(localStorage.getItem('economic-development-watch-v1'))")
