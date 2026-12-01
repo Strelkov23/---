@@ -328,3 +328,21 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentSectorMix(plan,matrix,resources,()=>[]));
  console.log("Differentiated demand mixes: common target, bounded rates, resources and objective checked");
 }
+
+{
+ const files=["compare.json","sectors.json","capital-data.json","regional-manufacturing.json","regional-mining-energy.json","federal-budget.json","programme-budget.json","economic-ai-physical.json"];
+ const m={data_fingerprint:"a".repeat(64),built:"2026-12-01T00:00:00Z",files:Object.fromEntries(files.map(x=>[x,{sha256:"b".repeat(64)}]))};
+ const plan={schema:core.developmentSchema,fingerprint:m.data_fingerprint,request:{target:4},source:{name:"compare.json",sha256:"b".repeat(64)},base:{year:2024,gdp:1000},years:5,variants:[{id:"target",params:{growth:4},summary:{year:2029,gdp:1200,gap:100,laborGap:10}}]};
+ const a=core.developmentRevisionSnapshot(plan,m),w=core.developmentRevisionAppend(null,a);
+ assert.equal(core.developmentRevisionCommand(w),"Сценарии развития России до 2029 года с ростом ВВП 4% в год");
+ assert.equal(core.developmentRevisionAppend(w,a),w);
+ const m2={...m,data_fingerprint:"c".repeat(64),files:{...m.files,"capital-data.json":{sha256:"d".repeat(64)}}};
+ assert.deepEqual(core.developmentRevisionChanges(a,core.developmentRevisionInputs(m2)).files,["capital-data.json"]);
+ const b=core.developmentRevisionSnapshot({...plan,fingerprint:m2.data_fingerprint,base:{year:2025,gdp:1050},years:4,variants:[{...plan.variants[0],summary:{year:2029,gdp:1250,gap:80,laborGap:9}}]},m2);
+ const w2=core.developmentRevisionAppend(w,b),d=core.developmentRevisionCompare(a,b);
+ assert.equal(w2.versions.length,2);assert.equal(d.sameBase,false);assert.equal(d.investmentGapDelta,null);assert.equal(d.terminalGdpDelta,50);
+ assert.throws(()=>core.developmentRevisionAppend(w,{...b,endYear:2030}));
+ assert.throws(()=>core.developmentRevisionSnapshot({...plan,fingerprint:"e".repeat(64)},m));
+ let many=w;for(let i=0;i<10;i++)many=core.developmentRevisionAppend(many,{...a,gdp:1201+i});assert.equal(many.versions.length,8);
+ console.log("Development revision history: exact source changes, fixed endpoint and bounded version retention checked");
+}
