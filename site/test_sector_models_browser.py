@@ -583,6 +583,12 @@ with sync_playwright() as p:
     saved=page.evaluate("JSON.parse(localStorage.getItem('economic-development-watch-v1'))")
     assert saved["endYear"]==scenario["base"]["year"]+scenario["years"] and len(saved["versions"])==1
     assert "Цель сохранена" in page.locator("#dev-plan-watch-status").inner_text()
+    journal=saved["versions"][0]["research"]
+    assert journal["tasksState"]=="calculated" and journal["admissionState"]=="calculated"
+    assert len(journal["tasks"])==scenario["agentBridge"]["counts"]["tasks"]
+    assert journal["hashes"]["economic-ai-agents.json"]==manifest["files"]["economic-ai-agents.json"]["sha256"]
+    assert page.locator("#dev-plan-research-history").count()==1
+
     if page.locator("#dev-plan-decision-recheck-run").is_enabled():
         page.locator("#dev-plan-decision-recheck").locator("summary").click()
         page.locator("#dev-plan-decision-recheck-run").click()
@@ -617,6 +623,14 @@ with sync_playwright() as p:
     assert len(saved2["versions"])==2 and saved2["endYear"]==saved["endYear"]
     assert saved2["versions"][-1]["inputs"]["hashes"]["capital-data.json"]==manifest["files"]["capital-data.json"]["sha256"]
     assert "Последний пересмотр" in page.locator("#dev-plan-watch-history").inner_text()
+    # A research-only revision must also trigger an update.
+    page.evaluate("""()=>{const key='economic-development-watch-v1',w=JSON.parse(localStorage.getItem(key));w.versions.at(-1).research.hashes['economic-ai-agents.json']='0'.repeat(64);w.versions.at(-1).research.verified=w.versions.at(-1).research.verified.filter(x=>x!=='economic-ai-agents.json');localStorage.setItem(key,JSON.stringify(w));}""")
+    page.goto("http://localhost:8765/scenario.html#development-planner",wait_until="load")
+    page.wait_for_function("document.querySelector('#dev-plan-watch-status').textContent.includes('новая версия сохранена')",timeout=60000)
+    saved3=page.evaluate("JSON.parse(localStorage.getItem('economic-development-watch-v1'))")
+    assert len(saved3["versions"])==3 and saved3["endYear"]==saved["endYear"]
+    assert saved3["versions"][-1]["research"]["hashes"]["economic-ai-agents.json"]==manifest["files"]["economic-ai-agents.json"]["sha256"]
+    assert "Исследовательские источники изменились: 1" in page.locator("#dev-plan-watch-history").inner_text()
     page.locator("#dev-plan-watch-stop").click()
     assert page.evaluate("localStorage.getItem('economic-development-watch-v1')") is None
     from urllib.parse import urlencode
