@@ -634,6 +634,19 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const r=body.insertRow(),v=x.current;
    for(const val of [x.title,x.state==="calculated"&&v?.fingerprint===d.fingerprint?v.baseYear:"—",x.state==="calculated"&&v?.fingerprint===d.fingerprint&&Number.isFinite(v.gdp)?(v.gdp/1e9).toLocaleString("ru-RU",{maximumFractionDigits:2}):"Нет актуального расчёта",x.versions.length])r.insertCell().textContent=val;
   }
+  const rq=d.researchQueue;
+  if(rq?.schema===1&&rq.fingerprint===d.fingerprint&&Array.isArray(rq.tasks)&&rq.tasks.length<=10){
+   const queueHost=node("details","",publicHost);queueHost.id="dev-plan-research-queue";node("summary","Задачи исследовательских агентов ("+rq.tasks.length+")",queueHost);
+   node("p","Система выявила ограничения и нехватку данных. Это задачи для исследования, а не отчёт о выполненной работе. "+(rq.agentBaseline==="verified"?"Состояние исследовательских модулей сверено с архивом.":"Состояние исследовательских модулей не подтверждено."),queueHost);
+   const names={planning:"Планирование",coverage:"Статистическое покрытие",discovery:"Поиск данных",quality:"Качество данных"};
+   const states={ok:"Доступен",attention:"Требует проверки",waiting:"Ожидает данных",unknown:"Не подтверждён"};
+   const wrap=node("div","",queueHost);wrap.className="table-scroll";const t=node("table","",wrap),h=t.createTHead().insertRow();
+   for(const name of ["Направление","Задача","Модуль","Состояние"]){const th=node("th",name,h);th.scope="col";}
+   const body=t.createTBody();for(const x of rq.tasks){if(!Object.hasOwn(names,x.owner)||!Object.hasOwn(states,x.agentState)||!["needs_data","review_constraint"].includes(x.state)||typeof x.title!=="string"||typeof x.action!=="string")continue;
+    const r=body.insertRow();for(const value of [x.title,x.action,names[x.owner]+" · "+states[x.agentState],x.state==="needs_data"?"Нужны данные":"Проверить ограничение"])r.insertCell().textContent=value;
+   }
+   node("a","Открыть исследовательский центр",queueHost).href="research-centre.html";
+  }
   node("a","Скачать публичную историю (JSON)",publicHost).href="development-public-scenarios.json";
  }catch{publicStatus.textContent="Проверенные публичные расчёты пока недоступны.";}})();
  const watchHost=node("section","",host);watchHost.id="dev-plan-watch";node("h3","История и пересмотр сценария",watchHost);
