@@ -236,6 +236,11 @@ with sync_playwright() as p:
     calibration=scenario["calibration"]
     assert page.locator("#dev-plan-calibration").count()==1
     assert page.locator("#dev-plan-horizon-tournament").count()==1
+    assert page.locator("#dev-plan-demand-link").count()==1
+    demand_link=scenario["demandLink"]
+    assert demand_link["empiricallyCalibrated"] is False and demand_link["jointFeasibility"]=="not_established"
+    if demand_link["state"]=="calculated":
+        assert len(demand_link["cases"])==3
     tournament=scenario["horizonTournament"]
     assert tournament["adopted"] is False
     if tournament["state"]=="calculated":
