@@ -306,6 +306,19 @@ with sync_playwright() as p:
         assert x["allocated"]>=x["proportional"]-1e-6*max(1,ca["target"])
         assert x["imports"]<=x["importLimit"]+1e-6*max(1,x["importLimit"])
         assert all(z["allocated"]<=z["target"]+1e-6*max(1,z["target"]) and z["output"]<=z["capacity"]+1e-6*max(1,z["capacity"]) for z in x["sectors"])
+    bank=page.locator("#dev-plan-bank-evidence")
+    assert bank.count()==1
+    evidence=scenario["bankEvidence"]
+    assert evidence["financingEstablished"] is False
+    if evidence["state"]=="calculated":
+        assert evidence["source"]["sha256"]==manifest["files"]["bank-profit.json"]["sha256"]
+        assert 0<evidence["matched"]<=evidence["cohort"]
+        for metric in evidence["totals"]:
+            assert 0<=metric["paired"]<=evidence["matched"]
+            if metric["paired"]:
+                assert int(metric["current"])-int(metric["previous"])==int(metric["delta"])
+        bank.locator("summary").click()
+        assert "Охват когорты" in bank.inner_text()
     decisions=scenario["decisions"]
     assert decisions["state"]=="calculated" and decisions["rows"][0]["id"]=="requested"
     assert page.locator("#dev-plan-decisions").count()==1
