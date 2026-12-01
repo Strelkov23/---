@@ -434,6 +434,9 @@ def main():
                 route.fulfill(status=204,headers=headers)
                 return
             research_requests.append(route.request.post_data_json)
+            if len(research_requests)==2:
+                route.fulfill(status=429,content_type="application/json",headers=headers,body='{"error":"daily_limit"}')
+                return
             body={"choices":[{"message":{"content":"Выпуск 100 млн руб. [knowledge-1]"},"finish_reason":"length"}]}
             route.fulfill(status=200,content_type="application/json",headers=headers,body=json.dumps(body))
         research.route("https://ai.example.org/v1/chat",serve_evidence)
@@ -451,11 +454,19 @@ def main():
         exported=Path(downloaded.value.path()).read_text()
         assert "Ответ неполный" in exported and "Требуется проверка" in exported and packet["fingerprint"] in exported and "[knowledge-1]" in exported
         assert len(research_requests)==1
+        research.locator("#gea-model-send").click()
+        research.wait_for_function("document.querySelector('#gea-model-output').textContent.includes('Дневной лимит облачного ИИ исчерпан') && !document.querySelector('#gea-question').disabled")
+        assert len(research_requests)==2
+        assert "Материалы сохранены" in research.locator("#gea-model-output").inner_text()
+        assert research.locator("#gea-model-preview").is_visible()
+        research.locator("#gea-model-local-summary").click()
+        assert "100 млн руб." in research.locator("#gea-model-output").inner_text()
+        assert len(research_requests)==2
         research.evaluate("document.dispatchEvent(new CustomEvent('economic-model-invalidate',{detail:{kind:'research-draft'}}))")
         assert not research.locator("#gea-model-evidence").is_visible()
         assert research.locator("#gea-model-download").count()==0
         research.locator("#gea-model-send").evaluate("(el)=>el.click()")
-        assert len(research_requests)==1
+        assert len(research_requests)==2
         assert not research_errors,research_errors
         research.close()
         print("Scientific draft audit, export and invalidation browser regression passed",flush=True)
