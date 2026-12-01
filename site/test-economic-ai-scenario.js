@@ -750,3 +750,22 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentInvestmentFrontier(matrix,make(p),R.solve,changed));
  console.log("Investment frontier: analytical budget grid, two objectives, threshold selection and invariant targets");
 }
+
+{
+ const plan={state:"calculated",investment:160,periods:[{period:1,investment:100},{period:2,investment:60},{period:3,investment:0}]};
+ const a={own:20,public:10,credit:70,service:60,rate:10,term:2};
+ const r=core.developmentInvestmentFinance(plan,a);
+ assert.equal(r.state,"calculated");assert.equal(r.within,true);assert.equal(r.financingEstablished,false);
+ assert.equal(r.totals.own,40);assert.equal(r.totals.publicFunding,20);assert.equal(r.totals.credit,100);
+ assert.equal(r.totals.principal,100);assert.equal(r.totals.interest,15);
+ assert.equal(r.rows[0].closing,70);assert.equal(r.rows[1].service,42);assert.equal(r.rows[2].service,56.5);
+ assert.equal(r.debtAtHorizon,15);assert.equal(r.rows.at(-1).closing,0);
+ const limited=core.developmentInvestmentFinance(plan,{...a,credit:10,service:0});
+ assert.equal(limited.within,false);assert.equal(limited.totals.unfunded,80);assert.ok(limited.totals.serviceGap>0);
+ const zero=core.developmentInvestmentFinance(plan,{...a,own:100,public:0,credit:0,service:0,rate:0});
+ assert.equal(zero.within,true);assert.equal(zero.totals.service,0);
+ assert.equal(core.developmentInvestmentFinance({},a).state,"unavailable");
+ assert.throws(()=>core.developmentInvestmentFinance(plan,{...a,term:0}));
+ assert.throws(()=>core.developmentInvestmentFinance({...plan,investment:159},a));
+ console.log("Investment finance: sources, overlapping amortization, interest, gaps and tail repayment");
+}
