@@ -221,6 +221,23 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.ok(r.fixedTarget.fiscal.revenueGrowth>4);
  assert.equal(r.fixedTarget.fiscal.fixedRevenueWithin,false);
  assert.equal(r.fixedTarget.fiscal.financingEstablished,false);
+ assert.deepEqual(r.budgetScenarios.map(x=>x.revenueGrowth),[0,3,5,10]);
+ assert.equal(r.budgetScenarios[0].state,"conditional");
+ assert.equal(r.budgetScenarios[0].alternative.growth,0);
+ assert.equal(r.budgetScenarios[1].alternative.growth,r.fixedResources.alternative.growth);
+ for(const x of r.budgetScenarios){
+  assert.equal(x.state,"conditional");
+  assert.ok(x.alternative.growth<=r.fixedResources.alternative.growth);
+  assert.equal(x.alternative.financingEstablished,false);
+  assert.ok(x.alternative.rows.every(y=>y.deficit<=x.alternative.deficitLimit+1e-6));
+  assert.ok(x.alternative.regional.every(g=>g.within));
+  assert.ok(x.alternative.minimumDemandFraction>=1-1e-8);
+  assert.ok(x.alternative.rows.every((y,i)=>Math.abs(y.revenue-100*(1+x.revenueGrowth/100)**(i+1))<1e-6));
+ }
+ const unknownBudget=core.developmentRegionalFiscalAlternatives(plan,resources,regional,null,matrix,model.calculate,D.calculate,T.allocate);
+ assert.ok(unknownBudget.budgetScenarios.every(x=>x.state==="unavailable"&&x.alternative===null));
+ const unknownRegion=core.developmentRegionalFiscalAlternatives(plan,resources,{},fiscal,matrix,model.calculate,D.calculate,T.allocate);
+ assert.ok(unknownRegion.budgetScenarios.every(x=>x.state==="unknown"&&x.alternative===null));
  assert.ok(r.fixedTarget.fiscal.rows.every(x=>x.deficit<=20+1e-6));
  const absent=core.developmentRegionalFiscalAlternatives(plan,resources,{},null,matrix,model.calculate,D.calculate,T.allocate);
  assert.equal(absent.fixedResources.state,"unknown");assert.equal(absent.fixedTarget.fiscal.state,"unavailable");
