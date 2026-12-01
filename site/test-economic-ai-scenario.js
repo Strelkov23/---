@@ -832,3 +832,17 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  const bad=structuredClone(entry);bad.data.rows[0].current.net_interest="41";assert.throws(()=>core.developmentBankEvidence(bad));
  console.log("Bank evidence: same-bank pairs, missingness, source scope and reconciliation");
 }
+
+{
+ const R=require("./resource-plan.js"),matrix={names:["A","B"],demand:[1000,1000],imports:[1000,0],effects:[[1000,0],[0,1000]]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:{importLimit:10},rows:[{year:1,groups:[{name:"A",demand:10,available:10},{name:"B",demand:10,available:40}]}]}]};
+ const p={consumer:0,supplier:1,disrupted:1,importCut:100,capacityCut:50,share:100,factor:1};
+ const run=x=>core.developmentSupplySubstitution(matrix,mix,R.solve,{...p,...x});
+ const r=run({});assert.equal(r.state,"calculated");assert.equal(r.base.realized,20);assert.equal(r.shock.realized,10);assert.equal(r.recovery.realized,20);
+ assert.equal(r.recovery.substituted,10);assert.equal(r.recovery.netImports,0);assert.equal(r.recovery.sectors[1].output,20);assert.equal(r.gain,10);
+ assert.equal(run({share:50}).recovery.realized,10);
+ const limited=run({factor:2});assert.ok(Math.abs(limited.recovery.realized-15)<1e-6);
+ const noShock=run({importCut:0,capacityCut:0,share:0});assert.equal(noShock.lost,0);assert.equal(noShock.gain,0);
+ assert.equal(r.technologyVerified,false);assert.throws(()=>run({supplier:2}));assert.throws(()=>run({factor:0}));
+ console.log("Supply substitution: import shock, domestic capacity, partial substitution and analytical gain");
+}
