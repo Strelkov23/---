@@ -605,6 +605,14 @@ with sync_playwright() as p:
     assert "Территориальные и финансовые условия" in page.locator("#gea-model-preview").inner_text()
     assert "Подготовлено к передаче: 5 из 5" in page.locator("#gea-model-preview").inner_text()
     assert "Условные бюджетные варианты" in page.locator("#gea-model-preview").inner_text()
+    assert page.locator("#gea-model-local-summary").is_visible()
+    page.locator("#gea-model-local-summary").click()
+    output=page.locator("#gea-model-output")
+    assert "Локальная выборка из расчёта" in output.inner_text()
+    assert "Сценарии развития России" in output.inner_text()
+    assert "Условные бюджетные варианты" in output.inner_text()
+    assert output.locator("article").count()==5
+    assert output.locator("article a").count()==5
     assert page.locator("#gea-model-send").is_visible()
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
     assert page.locator("#dev-plan-download-ai").is_disabled()
