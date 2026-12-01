@@ -237,6 +237,12 @@ with sync_playwright() as p:
     assert page.locator("#dev-plan-calibration").count()==1
     assert page.locator("#dev-plan-horizon-tournament").count()==1
     assert page.locator("#dev-plan-demand-link").count()==1
+    assert page.locator("#dev-plan-resource-calendar").count()==1
+    resource_calendar=scenario["resourceCalendar"]
+    assert resource_calendar["jointFeasibility"]=="not_established"
+    if resource_calendar["state"]=="calculated":
+        assert len(resource_calendar["periods"])==scenario["years"]
+        assert all(len(p["checks"])==4 for p in resource_calendar["periods"])
     demand_link=scenario["demandLink"]
     assert demand_link["empiricallyCalibrated"] is False and demand_link["jointFeasibility"]=="not_established"
     if demand_link["state"]=="calculated":
