@@ -708,3 +708,21 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>run("balanced",[11,1],[100,100]));
  console.log("Investment priorities: analytical maximin, weighted demand, mixed objective and impossible thresholds");
 }
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A"],output:[100000],demand:[100000],imports:[0],effects:[[100000]]};
+ const p={years:3,spare:20,investment:100,capitalRatio:1,depreciation:50,importLimit:0,allocation:"maximin",growth:[10]};
+ const make=p=>({state:"calculated",variants:[{id:"uniform",params:p,rows:D.calculate(matrix,p)}]});
+ const first=core.developmentJointInvestment(matrix,make(p),R.solve),r=core.developmentJointInvestment(matrix,make(p),R.solve,null,true),e=r.efficiency;
+ assert.equal(r.state,"calculated");assert.equal(e.state,"calculated");
+ assert.ok(Math.abs(r.total-64.1)<1e-4&&Math.abs(first.total-r.total)<1e-4);
+ assert.ok(Math.abs(e.minimumInvestment-13.6)<1e-4);
+ assert.ok(e.minimumInvestment<=e.initialInvestment+1e-6&&e.certificateGap<1e-4&&e.objectiveLoss<1.1e-7);
+ assert.ok(Math.abs(r.investment-e.minimumInvestment)<1e-6);
+ assert.ok(r.periods.every(a=>a.investment<=100+1e-6));
+ const m=core.developmentJointInvestment(matrix,make(p),R.solve,{mode:"minimum",weights:[1],minima:[100]},true);
+ assert.ok(m.minimaMet&&Math.abs(m.investment-13.6)<1e-4);
+ const zero=core.developmentJointInvestment(matrix,make({...p,investment:0}),R.solve,null,true);
+ assert.equal(zero.investment,0);assert.equal(zero.efficiency.minimumInvestment,0);
+ console.log("Investment efficiency: analytical least cost, preserved objective, maximin and zero budget");
+}
