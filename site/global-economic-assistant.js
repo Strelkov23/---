@@ -363,7 +363,7 @@ function chatModeRoute(question,history,follow){
  // An action proposal never executes a tool; the UI still requires explicit public-query approval.
  function developmentChatRoute(question){
   const q=typeof question==="string"?question.trim():"";
-  if(!/^(?:(?:разработай|составь|построй|рассчитай|создай|покажи)\s+)?(?:(?:сценарии?|план|варианты)\s+)?(?:экономического\s+)?развития\s+россии(?:\s|$)/iu.test(q))return null;
+  if(!/^(?:(?:разработай|составь|построй|рассчитай|создай|покажи)\s+)?(?:(?:сценари[ий]|план|варианты)\s+)?(?:экономического\s+)?развития\s+россии(?:\s|$)/iu.test(q))return null;
   try{
    const core=typeof module!=="undefined"?require("./economic-ai-scenario.js"):EconomicAIScenario;
    const request=core.developmentRequest(q);
