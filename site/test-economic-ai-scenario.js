@@ -420,3 +420,19 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(core.developmentEnterpriseHistory(short,ent,plan,2025).rows[0].historic,null);
  console.log("Enterprise history: verified anchors, common calendar endpoint, minimum sample and secondary exclusion checked");
 }
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[50000,1000],effects:[[300000,10000],[10000,5000]]};
+ const plan={years:4,variants:[{id:"target",params:{growth:5}}]};
+ const resources={state:"calculated",initial:{params:{years:4,spare:5,investment:20,capitalRatio:3,depreciation:5,importLimit:5,allocation:"maximin",growth:[5,5]}}};
+ const mix=core.developmentSectorMix(plan,matrix,resources,D.calculate),a=core.developmentChainAllocation(matrix,mix,R.solve);
+ assert.equal(a.state,"calculated");assert.equal(a.results.length,5);
+ for(const x of a.results){
+  assert.ok(x.allocated>=x.proportional-1e-6);assert.ok(x.allocated<=a.target+1e-6);
+  assert.ok(x.imports<=x.importLimit+1e-6);assert.ok(x.sectors.every(z=>z.allocated<=z.target+1e-6&&z.output<=z.capacity+1e-6));
+  if(x.relief)assert.ok(x.relief.allocated>=x.allocated-1e-6);
+ }
+ assert.ok(a.results.some(x=>x.gain>1e-6));
+ assert.throws(()=>core.developmentChainAllocation(matrix,mix,()=>({x:[1e9,1e9]})));
+ console.log("Chain allocation: proportional baseline, resource constraints, primal/dual and import availability checks passed");
+}
