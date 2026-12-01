@@ -1689,7 +1689,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  };
  watchStop.onclick=()=>{try{localStorage.removeItem(key);watch=null;renderWatch();watchStatus.textContent="Отслеживание остановлено.";}catch{watchStatus.textContent="Не удалось удалить локальную историю.";}};
  watchExport.onclick=()=>{if(!watch)return;const url=URL.createObjectURL(new Blob([JSON.stringify(watch,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="development-scenario-history.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);};
- const clear=()=>{serial++;report=null;currentManifest=null;result.replaceChildren();download.disabled=true;ai.disabled=true;watchSave.disabled=true;document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-scenarios"}}));document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-decisions"}}));};
+ const clear=()=>{document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-tool-route"}}));serial++;report=null;currentManifest=null;result.replaceChildren();download.disabled=true;ai.disabled=true;watchSave.disabled=true;document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-scenarios"}}));document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-decisions"}}));};
  q.oninput=()=>{clear();status.textContent="Запрос изменён. Выполните расчёт.";};
  form.onsubmit=async e=>{
   e.preventDefault();clear();const token=serial;button.disabled=true;status.textContent="Проверка статистики и построение вариантов…";
@@ -2371,7 +2371,11 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      };
     }catch(e){node("p",e.message,routed);}
    };
-   rq.oninput=()=>routed.replaceChildren();routeBtn.onclick=renderRoute;rq.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();renderRoute();}});
+   const invalidateRoute=()=>{routed.replaceChildren();document.dispatchEvent(new CustomEvent("economic-model-invalidate",{detail:{kind:"development-tool-route"}}));};
+   rq.oninput=invalidateRoute;routeBtn.onclick=()=>{invalidateRoute();renderRoute();};
+   // The result element persists; replace the previous listener rather than accumulating handlers.
+   result.oninput=e=>{if(!routerHost.contains(e.target))invalidateRoute();};
+   result.onclick=e=>{if(!routerHost.contains(e.target)&&e.target.closest?.("button"))invalidateRoute();};rq.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();invalidateRoute();renderRoute();}});
    if(watch&&!isPinned&&watch.endYear===plan.base.year+plan.years&&watch.target===request.target){try{const next=C.developmentRevisionAppend(watch,C.developmentRevisionSnapshot(report,m));if(next!==watch&&persist(next))watchStatus.textContent="Сценарий пересчитан; новая версия сохранена.";else if(next===watch)watchStatus.textContent="Расчёт повторён; существенных изменений нет.";}catch{watchStatus.textContent="Расчёт выполнен, но новая версия истории не сохранена.";}}
    status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
