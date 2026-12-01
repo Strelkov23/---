@@ -166,6 +166,43 @@ with sync_playwright() as p:
         assert fixed["io"]["within"]
     if resources["fixedTarget"]["state"]=="calculated":
         assert resources["fixedTarget"]["io"]["within"] and resources["fixedTarget"]["macro"]["alternative"]["within"]
+    logistics=page.locator("#dev-plan-regional-logistics")
+    assert logistics.count()==1
+    if scenario["regional"]["state"]=="calculated":
+        logistics.locator("summary").click()
+        logistics.get_by_role("button",name="Рассчитать межрегиональное снабжение").click()
+        with page.expect_download() as logistics_download:
+            page.locator("#dev-plan-download").click()
+        data=json.loads(Path(logistics_download.value.path()).read_text())
+        assert "regionalLogistics" in data, logistics.inner_text()
+        log=data["regionalLogistics"]
+        assert log["state"]=="calculated" and log["transportNetworkEstablished"] is False
+        assert 0<len(log["network"]["rows"])<=6
+        assert log["network"]["delivered"]>=log["local"]["delivered"]-1e-5*max(1,log["totalTarget"])
+        assert abs(sum(x["production"] for x in log["network"]["rows"])-log["network"]["delivered"])<=1e-5*max(1,log["totalTarget"])
+        assert log["source"]["sha256"]==manifest["files"][log["source"]["name"]]["sha256"]
+        logistics.get_by_label("Сокращение мощности региона, %").fill("50")
+        with page.expect_download() as logistics_reset:
+            page.locator("#dev-plan-download").click()
+        assert "regionalLogistics" not in json.loads(Path(logistics_reset.value.path()).read_text())
+    resilience=page.locator("#dev-plan-regional-resilience")
+    assert resilience.count()==1
+    if scenario["regional"]["state"]=="calculated":
+        resilience.locator("summary").click()
+        resilience.get_by_role("button",name="Сравнить размещение прироста").click()
+        with page.expect_download() as placement_download:
+            page.locator("#dev-plan-download").click()
+        data=json.loads(Path(placement_download.value.path()).read_text())
+        assert "regionalResilience" in data, resilience.inner_text()
+        r=data["regionalResilience"]
+        assert r["state"]=="calculated" and r["capacityVerified"] is False
+        assert r["source"]["sha256"]==manifest["files"][r["source"]["name"]]["sha256"]
+        assert r["resilient"]["peak"]<=min(r["balanced"]["peak"],r["concentrated"]["peak"])+1e-5*max(1,r["achieved"])
+        assert abs(sum(x["increment"] for x in r["resilient"]["rows"])-r["achieved"])<=1e-5*max(1,r["achieved"])
+        resilience.get_by_label("Целевой прирост отгрузок, %").fill("8")
+        with page.expect_download() as placement_reset:
+            page.locator("#dev-plan-download").click()
+        assert "regionalResilience" not in json.loads(Path(placement_reset.value.path()).read_text())
     rf=scenario["regionalFiscal"]
     assert rf["state"]=="calculated"
     assert "Территориальные и финансовые условия альтернатив" in page.locator("#dev-plan-result").inner_text()
