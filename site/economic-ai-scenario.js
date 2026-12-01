@@ -619,6 +619,23 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
  const ai=EconomicModelEvidence.attach(download,()=>report?EconomicAIScenario.developmentEvidence(report):null,status);
  ai.disabled=true;
  const key="economic-development-watch-v1",isPinned=typeof pinned!=="undefined"&&!!pinned,C=EconomicAIScenario;
+ const publicHost=node("details","",host);publicHost.id="dev-plan-public";node("summary","Автоматически обновляемые публичные сценарии",publicHost);
+ const publicStatus=node("p","Проверка опубликованных расчётов…",publicHost);
+ if(isPinned)publicStatus.textContent="Публичные автоматические сценарии доступны в текущем архиве.";
+ else (async()=>{try{
+  const [m,d]=await Promise.all([Provenance.validateManifest(await load("data-manifest.json")),load("development-public-scenarios.json")]);
+  if(d?.schema!==1||d.fingerprint!==m.data_fingerprint||!Array.isArray(d.cases)||d.cases.length!==2)throw Error("Не совпадает версия базы.");
+  publicStatus.textContent="Расчёты выполнены при последнем обновлении архива. Условные сценарии, не прогноз. История не содержит личных запросов.";
+  const table=node("table","",publicHost),h=table.createTHead().insertRow();
+  for(const name of ["Сценарий","База","ВВП в конце, млрд долл. 2015 г.","Версий"]){const th=node("th",name,h);th.scope="col";}
+  const body=table.createTBody();
+  for(const x of d.cases){
+   if(typeof x.title!=="string"||!Array.isArray(x.versions)||x.versions.length>8)throw Error("Некорректный архив.");
+   const r=body.insertRow(),v=x.current;
+   for(const val of [x.title,x.state==="calculated"&&v?.fingerprint===d.fingerprint?v.baseYear:"—",x.state==="calculated"&&v?.fingerprint===d.fingerprint&&Number.isFinite(v.gdp)?(v.gdp/1e9).toLocaleString("ru-RU",{maximumFractionDigits:2}):"Нет актуального расчёта",x.versions.length])r.insertCell().textContent=val;
+  }
+  node("a","Скачать публичную историю (JSON)",publicHost).href="development-public-scenarios.json";
+ }catch{publicStatus.textContent="Проверенные публичные расчёты пока недоступны.";}})();
  const watchHost=node("section","",host);watchHost.id="dev-plan-watch";node("h3","История и пересмотр сценария",watchHost);
  node("p","Сохраните одну цель в этом браузере. При следующем открытии страницы система проверит обновление исходных наборов и при изменениях повторит расчёт до того же конечного года. Хранится до восьми версий. Закрытая вкладка не выполняет расчёты.",watchHost);
  const watchSave=node("button","Отслеживать этот сценарий",watchHost);watchSave.type="button";watchSave.id="dev-plan-watch-save";watchSave.disabled=true;
