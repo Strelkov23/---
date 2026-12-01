@@ -25,6 +25,20 @@ class ResearchQueueTests(unittest.TestCase):
         self.report["cases"][0]["current"]["verified"].remove("regional-mining-energy.json")
         r=q.build(self.report,self.agent,self.m)
         self.assertEqual(r["tasks"][0]["state"],"needs_data")
+    def test_agent_timestamp_and_exact_hash(self):
+        import hashlib,json,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import economic_ai_agents
+        d={"built":"2026-12-01T11:09:00+00:00","agents":[{"id":a,"state":"ok"} for a in q.AGENTS]}
+        raw=json.dumps(d).encode()
+        m={**self.m,"built":"2026-12-01T11:09:01+00:00","files":{**self.m["files"],"economic-ai-agents.json":{"bytes":len(raw),"sha256":hashlib.sha256(raw).hexdigest()}}}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(economic_ai_agents,"validate",return_value=True):
+            path=Path(tmp)/"economic-ai-agents.json";path.write_bytes(raw)
+            self.assertEqual(q.agent_context(Path(tmp),m)["baseline"],"verified")
+            self.assertEqual(q.agent_context(Path(tmp),{**m,"built":"2026-12-02T11:09:01+00:00"})["baseline"],"unverified")
+            path.write_bytes(raw+b" ")
+            self.assertEqual(q.agent_context(Path(tmp),m)["baseline"],"unverified")
     def test_missing_check(self):
         self.assertEqual(set(q.scenario_checks({},"target").values()),{"unknown"})
         d={"review":{"variants":[{"id":"target","checks":[{"domain":"macro","label":"Инвестиции","state":"constraint"}]}]}}

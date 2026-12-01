@@ -4,6 +4,7 @@ This queue records research needs and existing agent readiness, not completed ta
 import hashlib
 import json
 from pathlib import Path
+from datetime import datetime, timedelta
 
 RULES = {
     "investment": ("macro","Инвестиции","planning",2,"compare.json","reproduction-plan","Проверить норму накопления, капиталоёмкость и источники финансирования."),
@@ -40,7 +41,10 @@ def agent_context(public, manifest):
         report=json.loads(raw)
         import economic_ai_agents
         economic_ai_agents.validate(report)
-        if report["built"]!=manifest["built"]:
+        # Agent report is generated earlier in the same build. Exact byte
+        # binding to the manifest is mandatory; timestamps need not be identical.
+        age=datetime.fromisoformat(manifest["built"])-datetime.fromisoformat(report["built"])
+        if age<timedelta(0) or age>timedelta(hours=2):
             raise ValueError("Agent report timestamp")
         agents={x["id"]:x["state"] for x in report["agents"]}
         if not all(agents.get(x) in ("ok","attention","waiting") for x in AGENTS):

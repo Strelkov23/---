@@ -87,7 +87,7 @@ def planning_priorities(previous,excluded,stamp):
         by={r["id"]:r for r in x["rows"]}
         wanted=[]
         for task in q["tasks"]:
-            if task["state"]!="needs_data":continue
+            if task["state"] not in ("needs_data","review_constraint"):continue
             found={f["code"] for f in by[task["id"]]["findings"] if f["kind"]=="reference_observation"}
             wanted.extend(code for code in execution.CODES.get(task["id"],()) if code not in found and code not in excluded)
         return planning_codes(wanted)
