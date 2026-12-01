@@ -176,6 +176,23 @@ const EconomicAIScenario=(function scenarioCore(){
   });
   return {year,base:{revenue,expenditure,balance,source:base.source,lawNumber:base.law_number},assumptions,variants,note:"Отдельный стресс-тест федерального бюджета: доходы фиксированы, расходы изменяются с численно равным сценарию темпом, цены условно неизменны. Это не прогноз доходов, не план финансирования инвестиций и не бюджетный закон. База — документальный итог в текущих рублях исходного года; результаты нельзя складывать с ВВП в долларах или региональными отгрузками. Накопленный дефицит не равен изменению госдолга."};
  }
+ // Actual bank disclosure statistics. Never infer lending capacity from profits.
+ function developmentBankEvidence(entry){
+  const d=entry?.data,unavailable=reason=>({state:"unavailable",reason,financingEstablished:false});
+  if(!d||!/^[a-f0-9]{64}$/.test(entry.sha256||"")||d.schema!==1||!Array.isArray(d.rows)||!Array.isArray(d.cohort))return unavailable("Нет проверенного набора банковской отчётности.");
+  const period=/^(\d{4})-Q([1-4])$/.exec(d.period),prior=/^(\d{4})-Q([1-4])$/.exec(d.prior_period),reg=x=>typeof x==="string"&&/^\d{1,6}$/.test(x),money=x=>x===null||typeof x==="string"&&/^-?\d{1,18}$/.test(x);
+  if(!period||!prior||Number(period[1])!==Number(prior[1])+1||period[2]!==prior[2]||d.rows.length>5000||d.cohort.length>5000||!d.cohort.every(reg)||new Set(d.cohort).size!==d.cohort.length||new Set(d.rows.map(r=>r.registration_number)).size!==d.rows.length)throw Error("Несопоставимые периоды или охват банков.");
+  const metrics=["profit","interest_income","interest_expense","net_interest"],cohort=new Set(d.cohort),rows=d.rows.filter(r=>cohort.has(r.registration_number));
+  for(const r of d.rows){
+   if(!reg(r.registration_number)||!/^[a-f0-9]{64}$/.test(r.sha256||"")||typeof r.source!=="string"||!r.source.startsWith("https://www.cbr.ru/banking_sector/credit/coinfo/f807/")||!r.source.endsWith("&regnum="+r.registration_number)||!metrics.every(k=>money(r.current?.[k])&&money(r.prior?.[k]))||r.current.profit===null)throw Error("Непроверяемая банковская строка.");
+   for(const values of [r.current,r.prior])if(["interest_income","interest_expense","net_interest"].every(k=>values[k]!==null)&&BigInt(values.interest_income)-BigInt(values.interest_expense)!==BigInt(values.net_interest))throw Error("Невязка процентных доходов.");
+  }
+  const totals=metrics.map(key=>{
+   const paired=rows.filter(r=>r.current[key]!==null&&r.prior[key]!==null),current=paired.reduce((s,r)=>s+BigInt(r.current[key]),0n),previous=paired.reduce((s,r)=>s+BigInt(r.prior[key]),0n);
+   return {key,paired:paired.length,current:paired.length?current.toString():null,previous:paired.length?previous.toString():null,delta:paired.length?(current-previous).toString():null};
+  });
+  return {state:rows.length?"calculated":"unavailable",source:{name:"bank-profit.json",sha256:entry.sha256},period:d.period,priorPeriod:d.prior_period,cohort:d.cohort.length,matched:rows.length,totalReported:d.rows.length,lossMaking:rows.filter(r=>BigInt(r.current.profit)<0n).length,totals,unit:"тыс. руб. в текущих ценах",financingEstablished:false,note:"Форма ЦБ 0409807: отдельные кредитные организации, только совпавшие наблюдения заданной когорты. Для каждого показателя обе суммы рассчитаны по одной парной выборке; разные показатели могут иметь разный охват. Не вся банковская система, не объём свободной ликвидности или доступного кредита. Текущие рубли отчётных кварталов не складываются с инвестиционным балансом 2021 года."};
+ }
  // Fast independent model checks for the chat; never equate demand with GDP.
  function developmentQuickChecks(plan,closedYear,sectorEntry,budgetEntry,calculate){
   const valid=entry=>entry&&/^[a-f0-9]{64}$/.test(entry.sha256||"")&&entry.data&&typeof entry.data==="object";
@@ -1132,7 +1149,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentAnnualAllocation,developmentJointInvestment,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentAnnualAllocation,developmentJointInvestment,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -1391,6 +1408,19 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     }catch{if(token!==serial)return;node("p","Проверенный набор государственных программ недоступен.",fiscalHost);}
    }catch{if(token!==serial)return;node("p",fiscal.reason,fiscalHost);}
    if(token!==serial)return;
+   let bankEvidence={state:"unavailable",reason:"Банковские данные не прошли проверку.",financingEstablished:false};
+   const bankHost=node("details","",result);bankHost.id="dev-plan-bank-evidence";node("summary","Фактические финансовые результаты банков",bankHost);
+   try{
+    const bank=await Provenance.get(m,"bank-profit.json",root);
+    if(token!==serial)return;
+    bankEvidence=C.developmentBankEvidence(bank);
+    if(bankEvidence.state==="calculated"){
+     const b=bankEvidence;node("p",b.note,bankHost);node("p","Охват когорты: "+b.matched+" из "+b.cohort+"; убыточных организаций: "+b.lossMaking+".",bankHost);
+     const w=node("div","",bankHost);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();for(const label of ["Показатель","Парных банков",b.priorPeriod+", млрд руб.",b.period+", млрд руб.","Изменение, млрд руб."]){const th=node("th",label,h);th.scope="col";}
+     const labels={profit:"Прибыль",interest_income:"Процентные доходы",interest_expense:"Процентные расходы",net_interest:"Чистые процентные доходы"},body=t.createTBody(),money=x=>x===null?"—":fmt(Number(x)/1e6);
+     for(const a of b.totals){const r=body.insertRow();for(const v of [labels[a.key],a.paired,money(a.previous),money(a.current),money(a.delta)])r.insertCell().textContent=v;}
+    }else node("p",bankEvidence.reason||"В когорте нет подтверждённых наблюдений.",bankHost);
+   }catch{if(token!==serial)return;node("p",bankEvidence.reason,bankHost);}
    node("p","Условные расчёты пока не образуют согласованный общий план финансирования. Требуются межмодельные связи и дополнительные данные.",result);
    const enterpriseHost=node("section","");node("h3","Предприятия: физические показатели",enterpriseHost);
    status.textContent="Проверка корпоративных наблюдений…";
@@ -1706,7 +1736,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     const d=node("details","",decisionHost);node("summary","Предпосылки каждого варианта",d);
     for(const x of decisions.rows){node("h4",x.title,d);for(const q of x.conditions)node("p",q,d);}
    }catch{decisions={state:"unavailable",reason:"Проверка реестра не пройдена."};node("p",decisions.reason,decisionHost);}
-   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,demandLink,resourceCalendar,calibration,horizonValidation,horizonTournament,investmentSensitivity,robustness,enterpriseHistory,chainAllocation,annualAllocation,jointInvestment,decisions};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
+   report={schema:C.developmentSchema,kind:"historical_calibrated_development_scenarios",fingerprint:m.data_fingerprint,source:{name:"compare.json",sha256:entry.sha256},request,...plan,sector,capacity,regional,fiscal,bankEvidence,enterprises,review,alternatives,resources,regionalFiscal,investmentPolicy,sectorMix,demandLink,resourceCalendar,calibration,horizonValidation,horizonTournament,investmentSensitivity,robustness,enterpriseHistory,chainAllocation,annualAllocation,jointInvestment,decisions};currentManifest=m;download.disabled=false;ai.disabled=false;watchSave.disabled=isPinned;
    if(watch&&!isPinned&&watch.endYear===plan.base.year+plan.years&&watch.target===request.target){try{const next=C.developmentRevisionAppend(watch,C.developmentRevisionSnapshot(report,m));if(next!==watch&&persist(next))watchStatus.textContent="Сценарий пересчитан; новая версия сохранена.";else if(next===watch)watchStatus.textContent="Расчёт повторён; существенных изменений нет.";}catch{watchStatus.textContent="Расчёт выполнен, но новая версия истории не сохранена.";}}
    status.textContent="Готово: "+plan.variants.length+" макросценария. "+(sector.state==="calculated"?"Отраслевой стресс-тест рассчитан.":"Отраслевой стресс-тест недоступен.")+" Облачный ИИ не требуется.";
   }catch(err){if(token===serial)status.textContent=err?.message||"Расчёт недоступен.";}
