@@ -847,7 +847,7 @@ const EconomicAIScenario=(function scenarioCore(){
   return {state:"calculated",periods,totals:Object.fromEntries(["target","proportional","unrestricted","protected","protectedGain"].map(k=>[k,sum(periods.map(p=>p[k]))])),jointFeasibility:"not_established",note:"Два оптимума для каждого периода неизменного условного календаря мощностей: максимум суммарного дополнительного конечного спроса без нижней границы по группам и с гарантией не ниже исходного пропорционального распределения каждой группы. Проверка прямой и двойственной задач. Суммы относятся к одному балансу 2021 г.; это не ВВП, не новый инвестиционный календарь и не многопериодная оптимизация с обратной связью. Приоритеты по социальным потребностям и физические поставки не установлены."};
  }
  // Joint demand and investment LP, with one-period commissioning lag.
- function developmentJointInvestment(matrix,mix,solve){
+ function developmentJointInvestment(matrix,mix,solve,policy=null){
   const v=mix?.variants?.find(x=>x.id==="uniform"),p=v?.params,n=matrix?.names?.length,T=p?.years;
   const unavailable=reason=>({state:"unavailable",reason,jointFeasibility:"not_established"});
   if(mix?.state!=="calculated"||typeof solve!=="function"||!Number.isInteger(n)||n<1||n>25||!Number.isInteger(T)||T<1||T>10||v.rows?.length!==T)return unavailable("Нужен полный календарь до 10 периодов.");
@@ -858,7 +858,13 @@ const EconomicAIScenario=(function scenarioCore(){
    if(r.year!==t+1||r.groups?.length!==n||r.groups.some((g,j)=>g.name!==matrix.names[j]||!valid(g.demand)))throw Error("Неверный календарь спроса.");
    return r.groups.map(g=>g.demand);
   });
-  const scale=Math.max(1,sum(target.flat())),count=n*(2*T-1),di=(t,j)=>t*n+j,ii=(t,j)=>(T+t)*n+j,A=[],b=[],row=()=>Array(count).fill(0),add=(a,z)=>{const s=Math.max(1,z,...a.map(Math.abs));A.push(a.map(x=>x/s));b.push(z/s)};
+  const targetBySector=matrix.names.map((_,j)=>sum(target.map(a=>a[j])));
+  if(policy&&(!["priority","minimum","balanced"].includes(policy.mode)||![policy.weights,policy.minima].every(a=>Array.isArray(a)&&a.length===n&&a.every(valid))||policy.weights.some(x=>x>10)||policy.minima.some(x=>x>100)))throw Error("Некорректные веса или минимумы.");
+  const mode=policy?.mode||"volume",weights=policy?.weights||Array(n).fill(1),minima=policy?.minima||Array(n).fill(0),minimumTargets=targetBySector.map((x,j)=>x*minima[j]/100);
+  const protectedGroups=minimumTargets.map((x,j)=>x>0?j:-1).filter(j=>j>=0),useFloor=mode==="minimum"||mode==="balanced";
+  if(useFloor&&!protectedGroups.length)throw Error("Задайте хотя бы один ненулевой минимум для группы с ненулевым спросом.");
+  if((mode==="priority"||mode==="balanced")&&!weights.some((x,j)=>x>0&&targetBySector[j]>0))throw Error("Задайте положительный вес группы с ненулевым спросом.");
+  const scale=Math.max(1,sum(target.flat())),weightedScale=Math.max(1,dot(targetBySector,weights)),q=n*(2*T-1),count=q+(useFloor?1:0),di=(t,j)=>t*n+j,ii=(t,j)=>(T+t)*n+j,A=[],b=[],row=()=>Array(count).fill(0),add=(a,z)=>{const s=Math.max(1,z,...a.map(Math.abs));A.push(a.map(x=>x/s));b.push(z/s)};
   const labor=p.labor;
   if(labor&&(!valid(labor.cap)||!Number.isFinite(labor.productivity)||labor.productivity<=-100||labor.intensity?.length!==n||!labor.intensity.every(valid)))throw Error("Некорректное трудовое ограничение.");
   for(let t=0;t<T;t++){
@@ -872,7 +878,13 @@ const EconomicAIScenario=(function scenarioCore(){
    if(labor){const a=row();for(let j=0;j<n;j++)a[di(t,j)]=sum(coeff.map((r,i)=>r[j]*labor.intensity[i]))*target[t][j]/(1+labor.productivity/100)**(t+1);add(a,labor.cap);}
    if(t<T-1){const a=row();for(let j=0;j<n;j++)a[ii(t,j)]=1;add(a,B>0?1:0);}
   }
-  const c=[...target.flat().map(x=>x/scale),...Array(n*(T-1)).fill(0)],r=solve(A,b,c,{signed:true,fast:true});
+  if(useFloor){
+   const bound=row();bound[q]=1;add(bound,1);
+   for(const j of protectedGroups){const a=row();a[q]=minimumTargets[j];for(let t=0;t<T;t++)a[di(t,j)]=-target[t][j];add(a,0);}
+  }
+  const c=row();for(let t=0;t<T;t++)for(let j=0;j<n;j++)c[di(t,j)]=mode==="volume"?target[t][j]/scale:mode==="minimum"?0:target[t][j]*weights[j]/weightedScale*(mode==="balanced"?0.5:1);
+  if(useFloor)c[q]=mode==="minimum"?1:0.5;
+  const r=solve(A,b,c,{signed:true,fast:true});
   if(r?.x?.length!==count||!r.x.every(valid)||r.dual?.length!==b.length||r.dual.some(x=>!Number.isFinite(x)||x< -1e-7)||![r.objective,r.dualObjective,r.gap].every(Number.isFinite)||!close(r.objective,dot(c,r.x))||!close(r.dualObjective,dot(r.dual,b))||!close(r.objective,r.dualObjective)||A.some((a,i)=>dot(a,r.x)>b[i]+1e-6)||c.some((x,j)=>sum(A.map((a,i)=>a[j]*r.dual[i]))<x-1e-7))throw Error("Оптимальность не подтверждена.");
   let extra=Array(n).fill(0);
   const periods=target.map((d,t)=>{
@@ -883,7 +895,14 @@ const EconomicAIScenario=(function scenarioCore(){
    return {period:t+1,target:sum(d),realized:sum(x),investment:used,imports,laborUsed,sectors};
   });
   const total=sum(periods.map(x=>x.realized)),baseline=sum(v.rows.map(x=>x.actualDemand));
-  if(!close(total,r.objective*scale)||total+1e-6*Math.max(1,baseline)<baseline)throw Error("Не подтверждено превосходство над исходным календарём.");
+  const sectors=matrix.names.map((name,j)=>{
+   const realized=sum(periods.map(x=>x.sectors[j].realized)),requestedMinimum=minimumTargets[j];
+   return {name,target:targetBySector[j],realized,coverage:targetBySector[j]>0?realized/targetBySector[j]:null,requestedMinimum,minimumShortfall:Math.max(0,requestedMinimum-realized),weight:weights[j]};
+  });
+  const minimumAttainment=protectedGroups.length?Math.min(1,...protectedGroups.map(j=>sectors[j].realized/minimumTargets[j])):null,weightedDemand=dot(sectors.map(x=>x.realized),weights);
+  const value=mode==="volume"?total/scale:mode==="minimum"?minimumAttainment:mode==="balanced"?0.5*(weightedDemand/weightedScale+minimumAttainment):weightedDemand/weightedScale;
+  if(!close(value,r.objective)||useFloor&&!close(r.x[q],minimumAttainment)||mode==="volume"&&total+1e-6*Math.max(1,baseline)<baseline)throw Error("Не подтверждено значение целевой функции.");
+  if(policy)return {state:"calculated",mode,policy:{weights:[...weights],minima:[...minima]},periods,sectors,total,baseline,weightedDemand,minimumAttainment,minimaMet:minimumAttainment===null?null:minimumAttainment>=1-1e-6,investment:sum(periods.map(x=>x.investment)),objectiveValue:value,dualGap:r.gap,jointFeasibility:"not_established",note:"Минимумы относятся к суммарному дополнительному спросу за горизонт, а не к потребительской корзине или ежегодным гарантиям. Максимум минимумов — наибольшая общая доля выполнения заданных порогов; при равной цели расход и выпуск не оптимизируются. Смешанный критерий — равные веса нормированного приоритетного спроса и доли выполнения минимумов; приоритетный режим не гарантирует минимумы. Все веса и пороги — пользовательские сценарные предпосылки, не официальные нормативы."};
   return {state:"calculated",periods,total,baseline,gain:Math.max(0,total-baseline),investment:sum(periods.map(x=>x.investment)),dualGap:r.gap*scale,objective:"maximum_cumulative_additional_final_demand",jointFeasibility:"not_established",note:"Совместный линейный оптимум дополнительного спроса и инвестиций за горизонт; вложения вводятся в следующем периоде, в последний период вложения не начисляются. Учтены заданные мощности, выбытие, бюджет и импорт; трудовой лимит только при наличии коэффициентов. Без социальных минимумов, без минимизации расходов при равной цели, без доказательства финансирования. Базовые мощности поддерживаются вне модели. Не прогноз ВВП."};
  }
  // Cross-model register. Never combine unrelated units into a synthetic score.
@@ -1679,6 +1698,27 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      }
     }else node("p",jointInvestment.reason,jointHost);
    }catch{node("p","Проверка совместного оптимума не пройдена.",jointHost);}
+   const priorityHost=node("details","",chainHost);priorityHost.id="dev-plan-investment-priorities";node("summary","Отраслевые приоритеты и целевые минимумы",priorityHost);
+   node("p","Настройте условные веса групп (0–10) и минимумы в процентах от их суммарного дополнительного спроса. Начальные веса равны 1, минимумы 50% — демонстрационные, а не социальные нормативы.",priorityHost);
+   if(jointInvestment.state==="calculated"){
+    const select=node("select","",priorityHost);select.setAttribute("aria-label","Критерий оптимизации");
+    for(const [value,label] of [["minimum","Максимальная общая обеспеченность минимумов"],["priority","Максимум приоритетного спроса"],["balanced","Смешанный критерий"]]){const o=node("option",label,select);o.value=value;}
+    const w=node("div","",priorityHost);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();for(const label of ["Группа продукции","Вес","Целевой минимум, %"]){const th=node("th",label,h);th.scope="col";}
+    const body=t.createTBody(),inputs=ioMatrix.names.map(name=>{const r=body.insertRow();r.insertCell().textContent=name;return [ [1,10,"Вес"],[50,100,"Минимум"] ].map(([value,max,label])=>{const a=node("input","",r.insertCell());a.type="number";a.min=0;a.max=max;a.step="any";a.value=value;a.setAttribute("aria-label",label+": "+name);return a;});});
+    const run=node("button","Рассчитать приоритетный вариант",priorityHost);run.type="button";const output=node("div","",priorityHost);output.setAttribute("aria-live","polite");
+    const clearPolicy=()=>{output.replaceChildren();if(report)delete report.investmentPriorities;};
+    select.addEventListener("change",clearPolicy);for(const a of inputs.flat())a.addEventListener("input",clearPolicy);
+    run.onclick=()=>{
+     clearPolicy();if(inputs.flat().some(a=>a.value===""||!a.validity.valid)){node("p","Проверьте веса и минимумы.",output);return;}
+     try{
+      const p=C.developmentJointInvestment(ioMatrix,sectorMix,ResourcePlan.solve,{mode:select.value,weights:inputs.map(a=>a[0].valueAsNumber),minima:inputs.map(a=>a[1].valueAsNumber)});
+      if(p.state!=="calculated"){node("p",p.reason,output);return;}
+      if(report)report.investmentPriorities=p;
+      node("p",p.note,output);node("p","Спрос: "+fmt(p.total)+" млрд руб.; максимум объёма без приоритетов: "+fmt(jointInvestment.total)+"; вложения: "+fmt(p.investment)+"; выполнение минимумов: "+(p.minimumAttainment===null?"не задано":fmt(100*p.minimumAttainment)+"%")+".",output);
+      const w=node("div","",output);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();for(const label of ["Группа","Цель","Реализовано","Минимум","Недостаток до минимума"]){const th=node("th",label,h);th.scope="col";}const body=t.createTBody();for(const a of p.sectors){const r=body.insertRow();for(const v of [a.name,...[a.target,a.realized,a.requestedMinimum,a.minimumShortfall].map(fmt)])r.insertCell().textContent=v;}
+     }catch{node("p","Не удалось подтвердить оптимум. Проверьте параметры.",output);}
+    };
+   }else node("p","Сначала необходим подтверждённый расчёт совместного инвестиционного календаря.",priorityHost);
    let decisions={state:"unavailable",reason:"Нет согласованного реестра проверок."};
    const decisionHost=node("section","",result);decisionHost.id="dev-plan-decisions";result.prepend(decisionHost);node("h3","Сопоставление вариантов плановых решений",decisionHost);
    try{
