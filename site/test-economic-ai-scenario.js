@@ -199,3 +199,32 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(core.developmentResourceAlternatives(plan,matrix,model.calculate,D.calculate,{fixedResources:{state:"no_candidate"}}).fixedResources.state,"no_candidate");
  console.log("Macro and IO resource correction: binding first period, exhaustive bounded search, capacity schedule, and limits checked");
 }
+
+{
+ const D=require("./dynamic-plan.js"),T=require("./territorial-plan.js");
+ const base={year:2024,gdp:1000,employment:100},params={years:5,growth:4,productivity:2,laborGrowth:0,capitalRatio:3,depreciation:5,budget:20};
+ const plan={base,years:5,variants:[{id:"target",title:"Целевой",params}]};
+ const matrix={names:["A"],output:[100000],demand:[100000],imports:[10000],effects:[[100000]]};
+ const macro=core.developmentAlternatives(plan,model.calculate),resources=core.developmentResourceAlternatives(plan,matrix,model.calculate,D.calculate,macro);
+ const group={id:"total",title:"Обработка",year:2024,national:1000,total:500,state:"calculated",variants:[{id:"target",state:"calculated",regions:[{key:"a",region:"A",base:200},{key:"b",region:"B",base:300}]}]};
+ const regional={datasets:[{cap:10,groups:[group]}]},fiscal={state:"calculated",year:2024,base:{revenue:100,expenditure:120,balance:-20}};
+ const r=core.developmentRegionalFiscalAlternatives(plan,resources,regional,fiscal,matrix,model.calculate,D.calculate,T.allocate);
+ assert.equal(r.state,"calculated");assert.equal(r.coverageComplete,false);assert.equal(r.missing.length,2);
+ assert.equal(r.fixedResources.state,"conditional");
+ assert.equal(r.fixedResources.alternative.growth,.9);
+ assert.ok(r.fixedResources.alternative.regional.every(g=>g.within&&g.shortfall<1e-8));
+ assert.ok(r.fixedResources.alternative.ioRows.every(x=>x.alpha>=1-1e-8));
+ assert.ok(r.fixedResources.alternative.macroRows.every(x=>x.gap<=1e-8&&x.laborGap<=1e-8));
+ assert.equal(r.fixedTarget.regional[0].state,"conditional");
+ assert.ok(r.fixedTarget.regional[0].requiredCap>43&&r.fixedTarget.regional[0].requiredCap<44);
+ assert.ok(r.fixedTarget.regional[0].within);
+ assert.ok(r.fixedTarget.fiscal.revenueGrowth>4);
+ assert.equal(r.fixedTarget.fiscal.fixedRevenueWithin,false);
+ assert.equal(r.fixedTarget.fiscal.financingEstablished,false);
+ assert.ok(r.fixedTarget.fiscal.rows.every(x=>x.deficit<=20+1e-6));
+ const absent=core.developmentRegionalFiscalAlternatives(plan,resources,{},null,matrix,model.calculate,D.calculate,T.allocate);
+ assert.equal(absent.fixedResources.state,"unknown");assert.equal(absent.fixedTarget.fiscal.state,"unavailable");
+ const little={datasets:[{cap:10,groups:[{...group,total:50,variants:[{id:"target",state:"calculated",regions:[{key:"a",region:"A",base:50}]}]}]}]};
+ assert.equal(core.developmentRegionalFiscalAlternatives(plan,resources,little,fiscal,matrix,model.calculate,D.calculate,T.allocate).fixedTarget.regional[0].state,"outside_model");
+ console.log("Regional and fiscal correction: verified coverage, bounded growth search, deficit ceiling and unavailable funding checked");
+}
