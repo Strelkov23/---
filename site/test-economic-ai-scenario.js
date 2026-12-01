@@ -982,3 +982,24 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentAgentBridge({...report,fingerprint:b},m,entry,publication));
  console.log("Agent bridge: current scenario gaps, verified agent states, candidate-only hints and stale hash rejection");
 }
+
+{
+ const R=require("./reproduction-plan.js"),a="a".repeat(64),b="b".repeat(64),c="c".repeat(64),m={built:"2026-12-01",data_fingerprint:a,files:{"compare.json":{sha256:b},"economic-ai-discovery.json":{sha256:c}}};
+ const series=(unit,values)=>({unit,values}),data={
+  "NY.GDP.MKTP.KD":series("долл. США в ценах 2015 года",{2021:100,2022:104,2023:108,2024:112}),
+  "SL.TLF.TOTL.IN":series("человек",{2021:10,2022:10,2023:10,2024:10,2025:10}),
+  "SL.UEM.TOTL.ZS":series("% рабочей силы",{2021:5,2022:5,2023:5,2024:5,2025:5}),
+  "NE.GDI.FTOT.ZS":series("% ВВП",{2021:20,2022:20,2023:20,2024:20})
+ };
+ const base={sha256:b,data},candidate={sha256:c,data:{schema:1,rows:{"NY.GDP.MKTP.KD":{title:"GDP (constant 2015 US$)",status:"ok",url:"https://api.worldbank.org/v2/country/RUS/indicator/NY.GDP.MKTP.KD?format=json&per_page=200",definition:"Constant 2015 US dollars",values:{2021:100,2022:104,2023:108,2024:112,2025:116,2026:120}}}}};
+ const params={years:6,growth:3,productivity:2,laborGrowth:0,capitalRatio:3,depreciation:5,budget:20},initial=R.baselines(data).at(-1),plan={base:initial,years:6,variants:[{id:"central",params,summary:core.summary(R.calculate(initial,params))}]};
+ const run=e=>core.developmentAdmission(base,e,m,plan,R.baselines,R.calculate),r=run(candidate);
+ assert.equal(r.admittedObservations,1);assert.deepEqual(r.rows[0].added,["2025"]);assert.equal(r.rows[0].planningEligible,true);
+ assert.equal(r.experiment.baseYear,2025);assert.equal(r.experiment.params.years,5);assert.equal(r.experiment.summary.year,2030);assert.equal(r.experiment.adopted,false);
+ assert.equal(r.adopted,false);assert.equal(data["NY.GDP.MKTP.KD"].values[2025],undefined);
+ const changed=structuredClone(candidate);changed.data.rows["NY.GDP.MKTP.KD"].values[2022]=999;assert.equal(run(changed).rows[0].state,"conflict");assert.equal(run(changed).experiment,null);
+ const short=structuredClone(candidate);delete short.data.rows["NY.GDP.MKTP.KD"].values[2021];delete short.data.rows["NY.GDP.MKTP.KD"].values[2022];assert.equal(run(short).rows[0].state,"insufficient_overlap");
+ const wrong=structuredClone(candidate);wrong.data.rows["NY.GDP.MKTP.KD"].title="GDP (current US$)";assert.equal(run(wrong).rows[0].state,"metadata_mismatch");
+ assert.equal(run({...candidate,sha256:b}).rows[0].state,"source_unavailable");assert.equal(run(null).admittedObservations,0);
+ console.log("Experimental admission: exact definitions, overlap, conflicts, closed-year cutoff and isolated scenario");
+}
