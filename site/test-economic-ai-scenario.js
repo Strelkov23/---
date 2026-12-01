@@ -1043,3 +1043,29 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  const old=structuredClone(receipt);old.cases[0].current.modelSchema--;assert.equal(run(request,old),null);
  console.log("Published scenario reuse: exact request, matching inputs and version, unavailable and adopted rejection");
 }
+
+
+{
+ const hash="a".repeat(64);
+ const checks=[
+  {domain:"macro",label:"Инвестиции",state:"within",detail:{gap:0}},
+  {domain:"macro",label:"Трудовые ресурсы",state:"constraint",detail:{gap:2500000}},
+  {domain:"sector",label:"Межотраслевой спрос",state:"constraint",detail:{minimumFraction:0.6}},
+  {domain:"capacity",label:"Продуктовые мощности",state:"constraint",detail:{observed:4,products:[{code:"x"}]}},
+  ...["regional","fiscal","programmes","enterprises"].map(domain=>({domain,state:"unknown"}))
+ ];
+ const review={id:"target",checks,jointFeasibility:"not_established"};
+ const report={kind:"historical_calibrated_development_scenarios",fingerprint:hash,source:{sha256:hash},variants:[{id:"central"},{id:"target"}],review:{variants:[{id:"central",checks:[],jointFeasibility:"not_established"},review]}};
+ const route=q=>core.developmentToolRoute(q,report);
+ assert.equal(route("Кадровый дефицит").tools[0].id,"labor");
+ assert.ok(route("Занятость").tools[0].description.includes("2.5"));
+ assert.ok(route("Межотраслевой баланс").tools[0].description.includes("60%"));
+ assert.ok(route("Загрузка мощностей").tools[0].description.includes("Проверено продуктов: 4"));
+ const bottlenecks=route("Узкие места").tools[0];
+ assert.equal(bottlenecks.id,"bottlenecks");
+ assert.ok(bottlenecks.description.includes("разрывов: 3"));
+ assert.ok(bottlenecks.description.includes("проверок: 4"));
+ checks[1].state="unknown";assert.equal(route("Занятость").tools[0].state,"unavailable");
+ report.review.variants.push(review);assert.equal(route("Межотраслевой баланс").tools[0].state,"unavailable");
+ console.log("Diagnostic routing: target selection, labor, sector, capacity, gaps and missing or ambiguous evidence");
+}
