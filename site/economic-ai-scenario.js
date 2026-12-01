@@ -847,12 +847,13 @@ const EconomicAIScenario=(function scenarioCore(){
   return {state:"calculated",periods,totals:Object.fromEntries(["target","proportional","unrestricted","protected","protectedGain"].map(k=>[k,sum(periods.map(p=>p[k]))])),jointFeasibility:"not_established",note:"Два оптимума для каждого периода неизменного условного календаря мощностей: максимум суммарного дополнительного конечного спроса без нижней границы по группам и с гарантией не ниже исходного пропорционального распределения каждой группы. Проверка прямой и двойственной задач. Суммы относятся к одному балансу 2021 г.; это не ВВП, не новый инвестиционный календарь и не многопериодная оптимизация с обратной связью. Приоритеты по социальным потребностям и физические поставки не установлены."};
  }
  // Joint demand and investment LP, with one-period commissioning lag.
- function developmentJointInvestment(matrix,mix,solve,policy=null,minimizeCost=false){
+ function developmentJointInvestment(matrix,mix,solve,policy=null,minimizeCost=false,finance=null){
   const v=mix?.variants?.find(x=>x.id==="uniform"),p=v?.params,n=matrix?.names?.length,T=p?.years;
   const unavailable=reason=>({state:"unavailable",reason,jointFeasibility:"not_established"});
   if(mix?.state!=="calculated"||typeof solve!=="function"||!Number.isInteger(n)||n<1||n>25||!Number.isInteger(T)||T<1||T>10||v.rows?.length!==T)return unavailable("Нужен полный календарь до 10 периодов.");
   const valid=x=>Number.isFinite(x)&&x>=0,sum=a=>a.reduce((x,y)=>x+y,0),dot=(a,b)=>sum(a.map((x,i)=>x*b[i])),close=(a,b)=>Math.abs(a-b)<=1e-6*Math.max(1,Math.abs(a),Math.abs(b));
   if(new Set(matrix.names).size!==n||![matrix.output,matrix.demand,matrix.imports].every(a=>Array.isArray(a)&&a.length===n&&a.every(valid))||matrix.demand.some(x=>x<=0)||!Array.isArray(matrix.effects)||matrix.effects.length!==n||matrix.effects.some(a=>!Array.isArray(a)||a.length!==n||!a.every(valid))||![p.investment,p.spare,p.depreciation,p.capitalRatio,p.importLimit].every(valid)||p.capitalRatio<=0||p.spare>100||p.depreciation>100)throw Error("Некорректные ограничения.");
+  if(finance&&(![finance.own,finance.public,finance.credit,finance.service].every(x=>valid(x)&&x<=1e7)||!valid(finance.rate)||finance.rate>100||!Number.isInteger(finance.term)||finance.term<1||finance.term>15))throw Error("Некорректные финансовые ограничения.");
   const B=p.investment,retention=1-p.depreciation/100,spare=matrix.output.map(x=>x*p.spare/100000),coeff=matrix.effects.map(a=>a.map((x,j)=>x/matrix.demand[j])),imp=matrix.imports.map((x,j)=>x/matrix.demand[j]);
   const target=v.rows.map((r,t)=>{
    if(r.year!==t+1||r.groups?.length!==n||r.groups.some((g,j)=>g.name!==matrix.names[j]||!valid(g.demand)))throw Error("Неверный календарь спроса.");
@@ -864,7 +865,7 @@ const EconomicAIScenario=(function scenarioCore(){
   const protectedGroups=minimumTargets.map((x,j)=>x>0?j:-1).filter(j=>j>=0),useFloor=mode==="minimum"||mode==="balanced";
   if(useFloor&&!protectedGroups.length)throw Error("Задайте хотя бы один ненулевой минимум для группы с ненулевым спросом.");
   if((mode==="priority"||mode==="balanced")&&!weights.some((x,j)=>x>0&&targetBySector[j]>0))throw Error("Задайте положительный вес группы с ненулевым спросом.");
-  const scale=Math.max(1,sum(target.flat())),weightedScale=Math.max(1,dot(targetBySector,weights)),q=n*(2*T-1),count=q+(useFloor?1:0),di=(t,j)=>t*n+j,ii=(t,j)=>(T+t)*n+j,A=[],b=[],row=()=>Array(count).fill(0),add=(a,z)=>{const s=Math.max(1,z,...a.map(Math.abs));A.push(a.map(x=>x/s));b.push(z/s)};
+  const scale=Math.max(1,sum(target.flat())),weightedScale=Math.max(1,dot(targetBySector,weights)),q=n*(2*T-1),creditStart=q+(useFloor?1:0),count=creditStart+(finance?T-1:0),di=(t,j)=>t*n+j,ii=(t,j)=>(T+t)*n+j,A=[],b=[],row=()=>Array(count).fill(0),add=(a,z)=>{const s=Math.max(1,z,...a.map(Math.abs));A.push(a.map(x=>x/s));b.push(z/s)};
   const labor=p.labor;
   if(labor&&(!valid(labor.cap)||!Number.isFinite(labor.productivity)||labor.productivity<=-100||labor.intensity?.length!==n||!labor.intensity.every(valid)))throw Error("Некорректное трудовое ограничение.");
   for(let t=0;t<T;t++){
@@ -877,6 +878,20 @@ const EconomicAIScenario=(function scenarioCore(){
    const a=row();for(let j=0;j<n;j++)a[di(t,j)]=imp[j]*target[t][j];add(a,p.importLimit);
    if(labor){const a=row();for(let j=0;j<n;j++)a[di(t,j)]=sum(coeff.map((r,i)=>r[j]*labor.intensity[i]))*target[t][j]/(1+labor.productivity/100)**(t+1);add(a,labor.cap);}
    if(t<T-1){const a=row();for(let j=0;j<n;j++)a[ii(t,j)]=1;add(a,B>0?1:0);}
+  }
+  if(finance){
+   // Credit variables are measured in fractions of the existing investment ceiling.
+   const drawScale=Math.max(1,B);
+   for(let t=0;t<T-1;t++){
+    const cap=row();cap[creditStart+t]=drawScale;add(cap,finance.credit);
+    const funding=row();for(let j=0;j<n;j++)funding[ii(t,j)]=B;
+    funding[creditStart+t]=-drawScale;add(funding,finance.own+finance.public);
+   }
+   for(let t=1;t<T+finance.term;t++){
+    const service=row();
+    for(let k=0;k<T-1;k++){const age=t-k;if(age>=1&&age<=finance.term)service[creditStart+k]=drawScale*(1/finance.term+finance.rate/100*(1-(age-1)/finance.term));}
+    add(service,finance.service);
+   }
   }
   if(useFloor){
    const bound=row();bound[q]=1;add(bound,1);
@@ -942,13 +957,16 @@ const EconomicAIScenario=(function scenarioCore(){
   });
   const minimumAttainment=protectedGroups.length?Math.min(1,...protectedGroups.map(j=>sectors[j].realized/minimumTargets[j])):null,weightedDemand=dot(sectors.map(x=>x.realized),weights);
   const value=mode==="volume"?total/scale:mode==="minimum"?minimumAttainment:mode==="balanced"?0.5*(weightedDemand/weightedScale+minimumAttainment):weightedDemand/weightedScale;
-  if(!close(value,r.objective)||useFloor&&!close(r.x[q],minimumAttainment)||mode==="volume"&&total+1e-6*Math.max(1,baseline)<baseline)throw Error("Не подтверждено значение целевой функции.");
+  if(!close(value,r.objective)||useFloor&&!close(r.x[q],minimumAttainment)||mode==="volume"&&!finance&&total+1e-6*Math.max(1,baseline)<baseline)throw Error("Не подтверждено значение целевой функции.");
   if(efficiency){
    if(!close(sum(periods.map(x=>x.investment)),efficiency.minimumInvestment))throw Error("Не согласованы затраты.");
    efficiency.achievedObjective=value;efficiency.objectiveLoss=Math.max(0,primary.objective-value);
    if(efficiency.objectiveLoss>1.1e-7)throw Error("Потеря целевой функции превышает численный допуск.");
    efficiency.note="Второй линейный оптимум: минимальная недисконтированная сумма вложений при сохранении максимума выбранной цели с численным допуском. Экономия относительно первого допустимого оптимума, не относительно фактических государственных расходов. Не доказательство финансирования.";
   }
+  const investment=sum(periods.map(x=>x.investment)),financial=finance?developmentInvestmentFinance({state:"calculated",periods,investment},finance):null;
+  if(financial&&(!financial.within||financial.state!=="calculated"))throw Error("Не подтверждено соблюдение финансового календаря.");
+  if(finance)return {state:"calculated",mode,periods,sectors,total,investment,efficiency,financial,weightedDemand,minimumAttainment,objectiveValue:value,dualGap:r.gap,financingEstablished:false,jointFeasibility:"not_established",note:"Единый условный линейный расчёт дополнительного спроса, инвестиций и кредитных ограничений. Учитывает собственные средства, бюджетную поддержку, выдачу кредитов и обслуживание новых долгов, включая выплаты после горизонта. Финансовый календарь независимо проверен с приоритетом собственных средств и бюджета. Не учитывает существующий долг и не подтверждает реальные источники финансирования."};
   if(policy)return {state:"calculated",mode,efficiency,policy:{weights:[...weights],minima:[...minima]},periods,sectors,total,baseline,weightedDemand,minimumAttainment,minimaMet:minimumAttainment===null?null:minimumAttainment>=1-1e-6,investment:sum(periods.map(x=>x.investment)),objectiveValue:value,dualGap:r.gap,jointFeasibility:"not_established",note:"Минимумы относятся к суммарному дополнительному спросу за горизонт, а не к потребительской корзине или ежегодным гарантиям. Максимум минимумов — наибольшая общая доля выполнения заданных порогов; при равной цели выпуск дополнительно не максимизируется; расход минимизируется только при включённом втором этапе. Смешанный критерий — равные веса нормированного приоритетного спроса и доли выполнения минимумов; приоритетный режим не гарантирует минимумы. Все веса и пороги — пользовательские сценарные предпосылки, не официальные нормативы."};
   return {state:"calculated",efficiency,periods,total,baseline,gain:Math.max(0,total-baseline),investment:sum(periods.map(x=>x.investment)),dualGap:r.gap*scale,objective:"maximum_cumulative_additional_final_demand",jointFeasibility:"not_established",note:"Совместный линейный оптимум дополнительного спроса и инвестиций за горизонт; вложения вводятся в следующем периоде, в последний период вложения не начисляются. Учтены заданные мощности, выбытие, бюджет и импорт; трудовой лимит только при наличии коэффициентов. Без социальных минимумов и доказательства финансирования; минимизация вложений — отдельный второй этап. Базовые мощности поддерживаются вне модели. Не прогноз ВВП."};
  }
@@ -1878,9 +1896,22 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     const defs=[["own","Собственные средства в год",0,1e7],["public","Бюджетная поддержка в год",0,1e7],["credit","Новые кредиты в год",0,1e7],["service","Отдельный денежный поток на обслуживание долга в год",0,1e7],["rate","Реальная ставка, %",0,100],["term","Срок погашения, лет",5,15]];
     const inputs=defs.map(([key,label,value,max])=>{const l=node("label",label+" ",financeHost),a=node("input","",l);a.type="number";a.min=key==="term"?1:0;a.max=max;a.step=key==="term"?"1":"any";a.value=value;a.setAttribute("aria-label",label);return a;});
     const run=node("button","Проверить финансирование",financeHost);run.type="button";const output=node("div","",financeHost);output.setAttribute("aria-live","polite");
-    const clearFinance=()=>{output.replaceChildren();if(report)delete report.investmentFinance;};
+    const clearFinance=()=>{output.replaceChildren();if(report){delete report.investmentFinance;delete report.financeConstrainedPlan;}};
     source.addEventListener("change",clearFinance);for(const a of inputs)a.addEventListener("input",clearFinance);
     investmentHost.addEventListener("investment-calendar-change",clearFinance);
+    const optimize=node("button","Построить план с финансовыми ограничениями",financeHost);optimize.type="button";
+    optimize.onclick=()=>{
+     clearFinance();if(inputs.some(a=>a.value===""||!a.validity.valid)){node("p","Проверьте финансовые предпосылки.",output);return;}
+     try{
+      const p=C.developmentJointInvestment(ioMatrix,sectorMix,ResourcePlan.solve,null,false,Object.fromEntries(defs.map((d,i)=>[d[0],inputs[i].valueAsNumber])));
+      if(p.state!=="calculated"){node("p",p.reason,output);return;}
+      if(p.total>jointInvestment.total+1e-6*Math.max(1,jointInvestment.total))throw Error("Несогласованное сравнение.");
+      if(report)report.financeConstrainedPlan=p;
+      node("p",p.note,output);node("p","Дополнительный спрос: "+fmt(p.total)+" против "+fmt(jointInvestment.total)+" без финансовых ограничений; вложения: "+fmt(p.investment)+" млрд руб.",output);
+      const w=node("div","",output);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();for(const label of ["Период","Вложения","Спрос","Собственные средства","Бюджет","Кредит","Обслуживание долга"]){const th=node("th",label,h);th.scope="col";}
+      const body=t.createTBody();for(const a of p.financial.rows){const r=body.insertRow();for(const v of [a.period+(a.afterHorizon?" (после плана)":""),fmt(a.investment),a.afterHorizon?"—":fmt(p.periods[a.period-1].realized),...[a.own,a.publicFunding,a.credit,a.service].map(fmt)])r.insertCell().textContent=v;}
+     }catch{node("p","Не удалось подтвердить согласованный финансово-производственный оптимум.",output);}
+    };
     run.onclick=()=>{
      clearFinance();if(inputs.some(a=>a.value===""||!a.validity.valid)){node("p","Проверьте финансовые предпосылки.",output);return;}
      const selected=source.value==="jointInvestment"?jointInvestment:report?.[source.value];
