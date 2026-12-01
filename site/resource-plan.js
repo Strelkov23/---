@@ -37,7 +37,9 @@ const ResourcePlan=(()=>{
   const dualSlack=c.map((v,j)=>sum(A.map((row,i)=>dual[i]*row[j]))-v);
   const gap=Math.abs(dualObjective-objective);
   if(dual.some(v=>!Number.isFinite(v)||v< -1e-7)||dualSlack.some((v,j)=>v< -1e-7*Math.max(1,Math.abs(c[j])))||gap>1e-6*Math.max(1,Math.abs(objective)))throw Error('LP optimality check failed');
-  return {x,objective,slack,iterations,dual,dualObjective,gap};
+  const result={x,objective,slack,iterations,dual,dualObjective,gap};
+  if(options.returnBasis)result.optimalBasis={indices:[...basis],rows:t.slice(0,m).map(r=>r.slice())};
+  return result;
  }
  function model(m,p){
   const n=m.names.length;
