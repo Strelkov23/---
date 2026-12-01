@@ -91,6 +91,41 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(data["planning_priority"]["populated"],[code])
         self.assertEqual(data["rows"][code]["values"],{"2025":3.0})
         self.assertNotIn(code,advance(blank(),{code},STAMP,True,catalogue,observation,priority_codes=[code])["rows"])
+    def test_missing_priority_accelerates_catalogue_with_cooldown(self):
+        code="SL.TLF.TOTL.IN"
+        calls=[]
+        def catalogue(page):
+            calls.append(page)
+            data=metadata(page)
+            data[0]["total"]=3
+            data[1].append({"id":code,"source":{"id":"2"},"name":"Labor force","unit":"persons","sourceNote":"Definition"})
+            return data
+        data=advance(blank(),set(),STAMP,True,metadata,observation)
+        data=advance(data,set(),"2026-11-28T03:17:00+00:00",True,catalogue,observation,priority_codes=[code])
+        self.assertEqual(calls,[])
+        self.assertNotIn(code,data["rows"])
+        data=advance(data,set(),"2026-11-29T03:17:00+00:00",True,catalogue,observation,priority_codes=[code])
+        self.assertEqual(calls,[1])
+        self.assertEqual(data["rows"][code]["values"],{"2025":3.0})
+        data=advance(data,set(),"2026-12-01T03:17:00+00:00",True,catalogue,observation,priority_codes=[code])
+        self.assertEqual(calls,[1])
+    def test_priority_tie_respects_research_queue_order(self):
+        codes=["SL.TLF.TOTL.IN","NE.GDI.FTOT.ZS","GC.DOD.TOTL.GD.ZS"]
+        rows={c:dict(status="waiting",checked=None) for c in codes}
+        rows.update({"NY.NEW"+str(i):dict(status="waiting",checked=None) for i in range(40)})
+        selected=[c for c,_ in refresh_queue(rows,STAMP,codes)]
+        self.assertEqual(selected[:PRIORITY_BATCH],codes[:PRIORITY_BATCH])
+    def test_missing_metadata_does_not_trigger_every_build(self):
+        code="SL.TLF.TOTL.IN"
+        calls=[]
+        def catalogue(page):
+            calls.append(page)
+            return metadata(page)
+        data=advance(blank(),set(),STAMP,True,catalogue,observation,priority_codes=[code])
+        data=advance(data,set(),"2026-11-29T03:17:00+00:00",True,catalogue,observation,priority_codes=[code])
+        data=advance(data,set(),"2026-11-29T04:17:00+00:00",True,catalogue,observation,priority_codes=[code])
+        self.assertEqual(calls,[1,1])
+        self.assertNotIn(code,data["rows"])
     def test_no_prior_receipt(self):
         import tempfile
         from pathlib import Path
