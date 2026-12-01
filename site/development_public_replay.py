@@ -28,6 +28,83 @@ def finite(v):
 def inputs(manifest):
     return {name: manifest["files"].get(name,{}).get("sha256") for name in FILES}
 
+def autonomous_audit(report, manifest):
+    """Bounded summaries of the same verified browser calculations; never adopt a model."""
+    assert report["fingerprint"] == manifest["data_fingerprint"]
+    def bound_source(source, name):
+        return bool(isinstance(source, dict) and source.get("name")==name
+                    and isinstance(source.get("sha256"),str) and len(source["sha256"])==64
+                    and source["sha256"]==manifest["files"].get(name,{}).get("sha256"))
+    adaptive=report.get("adaptiveForecast",{})
+    forecasts=[]
+    if adaptive.get("state")=="calculated":
+        assert adaptive.get("adopted") is False
+        assert [r["years"] for r in adaptive["results"]]==[1,3,5]
+        for r in adaptive["results"]:
+            if r["state"]!="calculated":
+                continue
+            current=r["current"]
+            assert current["origin"]==report["base"]["year"] and current["outcomeYear"]==current["origin"]+r["years"]
+            assert type(r["count"]) is int and r["count"]==len(r["evaluated"])>=5
+            assert len(current["weights"])==4 and all(finite(v) and v>=0 for v in current["weights"])
+            assert abs(sum(current["weights"])-1)<1e-8
+            assert finite(current["adaptive"]) and current["adaptive"]>0
+            for e in [*r["evaluated"],current]:
+                assert 5<=len(e["training"])<=10
+                assert all(t["outcomeYear"]<=e["origin"] and t["outcomeYear"]==t["origin"]+r["years"] for t in e["training"])
+            metrics={k:r["metrics"][k] for k in ("adaptive","equal","flat","median10")}
+            assert all(finite(v) and v>=0 for v in metrics.values())
+            forecasts.append({"years":r["years"],"count":r["count"],"estimate":current["adaptive"],"mape":metrics,"weights":current["weights"]})
+    health=report.get("forecastHealth",{})
+    signals=[]
+    if health.get("state")=="calculated":
+        assert health.get("adopted") is False and health["baseYear"]==report["base"]["year"]
+        assert len(health["signals"])<=4 and health["reviewRequired"]==bool(health["signals"])
+        for r in health["signals"]:
+            assert r["year"]==health["baseYear"]
+            if r["id"]=="growth_shift":
+                assert r["direction"] in ("upshift","downshift")
+                signals.append("growth-"+r["direction"])
+            else:
+                assert r["id"]=="forecast_review" and r["years"] in (1,3,5)
+                signals.append("forecast-"+str(r["years"]))
+        assert len(set(signals))==len(signals)
+    bridge=report.get("agentBridge",{})
+    tasks=[]
+    if bridge.get("state")=="calculated":
+        assert bridge["fingerprint"]==report["fingerprint"] and bridge["jointFeasibility"]=="not_established"
+        assert len(bridge["rows"])<=8
+        if bridge.get("agentSource"):
+            assert bound_source(bridge["agentSource"],"economic-ai-agents.json")
+        for r in bridge["rows"]:
+            assert r["id"] in queue.RULES and r["state"] in ("constraint","unknown")
+            assert r["taskResolved"] is False and r["planningEligible"] is False
+            # Published search hints may depend on the previous publication; do not retain them here.
+            tasks.append({"id":r["id"],"state":r["state"],"agentState":r["agentState"],"queueState":r["queueState"]})
+    admission=report.get("admission",{})
+    admitted=[]
+    if admission.get("state")=="calculated":
+        assert admission["fingerprint"]==report["fingerprint"] and admission["adopted"] is False
+        assert bound_source(admission["source"],"compare.json")
+        assert len(admission["rows"])==4
+        if admission.get("candidateSource"):
+            assert bound_source(admission["candidateSource"],"economic-ai-discovery.json")
+        for r in admission["rows"]:
+            assert all(int(y)<=admission["closedYear"] for y in r["added"])
+            assert r["planningEligible"]==(r["state"]=="experimental_extension")
+            admitted.append({"code":r["code"],"state":r["state"],"added":len(r["added"])})
+        assert sum(r["added"] for r in admitted)==admission["admittedObservations"]
+        if admission.get("experiment"):
+            assert admission["experiment"]["adopted"] is False
+            assert admission["experiment"]["summary"]["year"]==report["base"]["year"]+report["years"]
+    return {
+        "forecast":{"state":adaptive.get("state","unavailable"),"rows":forecasts},
+        "health":{"state":health.get("state","unavailable"),"signals":sorted(signals)},
+        "research":{"state":bridge.get("state","unavailable"),"source":bridge.get("agentSource"),"tasks":sorted(tasks,key=lambda r:r["id"])},
+        "admission":{"state":admission.get("state","unavailable"),"source":admission.get("candidateSource"),"rows":sorted(admitted,key=lambda r:r["code"])},
+        "adopted":False,"jointFeasibility":"not_established"
+    }
+
 def summarize(report, manifest, end, target):
     assert report["fingerprint"] == manifest["data_fingerprint"]
     assert report["source"]["sha256"] == manifest["files"]["compare.json"]["sha256"]
@@ -57,7 +134,7 @@ def summarize(report, manifest, end, target):
     chain_audit={"state":chain.get("state","unavailable"),"tested":len(chain.get("results",[])),"maxGain":max((r["gain"] for r in chain.get("results",[])),default=None)}
     decisions=report.get("decisions",{})
     decision_audit={"state":decisions.get("state","unavailable"),"selection":decisions.get("selection"),"bestGrowth":decisions.get("bestGrowth"),"preferred":decisions.get("preferred",[]),"count":len(decisions.get("rows",[]))}
-    return {"decisions":decision_audit,"chainAllocation":chain_audit,"enterpriseHistory":enterprise_audit,"robustness":robustness_audit,"investmentSensitivity":investment_audit,"calibration":audit,"checks":checks,"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
+    return {"autonomy":autonomous_audit(report,manifest),"decisions":decision_audit,"chainAllocation":chain_audit,"enterpriseHistory":enterprise_audit,"robustness":robustness_audit,"investmentSensitivity":investment_audit,"calibration":audit,"checks":checks,"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
             "inputs":inputs(manifest),"verified":verified,**data}
 
 def prior_versions(previous, case_id, end, target):
@@ -73,7 +150,7 @@ def prior_versions(previous, case_id, end, target):
     return versions
 
 def append(versions,new):
-    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap","checks","calibration","investmentSensitivity","robustness","enterpriseHistory","chainAllocation","decisions")
+    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap","checks","calibration","investmentSensitivity","robustness","enterpriseHistory","chainAllocation","decisions","autonomy")
     if versions and all(versions[-1].get(k)==new[k] for k in comparable):
         return versions
     return (versions+[new])[-8:]
