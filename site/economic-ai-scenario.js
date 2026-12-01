@@ -884,35 +884,44 @@ const EconomicAIScenario=(function scenarioCore(){
   }
   const c=row();for(let t=0;t<T;t++)for(let j=0;j<n;j++)c[di(t,j)]=mode==="volume"?target[t][j]/scale:mode==="minimum"?0:target[t][j]*weights[j]/weightedScale*(mode==="balanced"?0.5:1);
   if(useFloor)c[q]=mode==="minimum"?1:0.5;
-  function checkedLP(a,z,objective){
-   const r=solve(a,z,objective,{signed:true,fast:true});
+  function checkedLP(a,z,objective,returnBasis=false){
+   const r=solve(a,z,objective,{signed:true,fast:true,returnBasis});
    if(r?.x?.length!==objective.length||!r.x.every(valid)||r.dual?.length!==z.length||r.dual.some(x=>!Number.isFinite(x)||x< -1e-7)||![r.objective,r.dualObjective,r.gap].every(Number.isFinite)||!close(r.objective,dot(objective,r.x))||!close(r.dualObjective,dot(r.dual,z))||!close(r.objective,r.dualObjective)||a.some((row,i)=>dot(row,r.x)>z[i]+1e-6)||objective.some((x,j)=>sum(a.map((row,i)=>row[j]*r.dual[i]))<x-1e-7))throw Error("Оптимальность не подтверждена.");
    return r;
   }
-  const primary=checkedLP(A,b,c);
+  const primary=checkedLP(A,b,c,minimizeCost);
   let r=primary,efficiency=null;
   if(minimizeCost){
-   // Translate to the known feasible primary solution. Nonnegative positive
-   // and negative changes preserve the simplex solver's feasible origin.
+   // Reoptimize in the certified primary basis while keeping the original objective.
    const tolerance=1e-8,limit=Math.max(0,primary.objective-tolerance),costScale=Math.max(1,B*(T-1)),cost=row();
    for(let t=0;t<T-1;t++)for(let j=0;j<n;j++)cost[ii(t,j)]=B/costScale;
    const primaryCost=dot(cost,primary.x)*costScale;
    if(primaryCost<=1e-9){
     efficiency={state:"calculated",primaryObjective:primary.objective,objectiveTolerance:tolerance,initialInvestment:primaryCost,minimumInvestment:primaryCost,savings:0,lowerBound:0,certificateGap:primaryCost};
    }else{
-    // Bound the larger second-stage tableau instead of freezing long reports.
+    // The primary optimal basis supplies a feasible origin in nonbasic
+    // coordinates. Avoid duplicated positive/negative decision columns.
     if(count>220)return unavailable("Для второго этапа минимизации затрат выберите горизонт до "+Math.floor((220/n+1)/2)+" периодов для данного числа групп.");
-    const shifted=[],rhs=[],change=a=>[...a,...a.map(x=>-x)],push=(a,z)=>{
-     if(z< -1e-7)throw Error("Исходный оптимум недопустим.");
-     shifted.push(a);rhs.push(Math.max(0,z));
+    const basis=primary.optimalBasis?.indices,tableau=primary.optimalBasis?.rows,m=b.length,N=count+m;
+    if(!Array.isArray(basis)||basis.length!==m||new Set(basis).size!==m||basis.some(j=>!Number.isInteger(j)||j<0||j>=N)||!Array.isArray(tableau)||tableau.length!==m||tableau.some(row=>row.length!==N+1||row.some(v=>!Number.isFinite(v))))throw Error("Нет проверенного базиса.");
+    const occupied=new Set(basis),free=Array.from({length:N},(_,j)=>j).filter(j=>!occupied.has(j));
+    const base=Array(N).fill(0);basis.forEach((j,i)=>{base[j]=Math.max(0,tableau[i][N]);});
+    if(primary.x.some((x,j)=>!close(x,base[j]))||primary.slack.some((x,i)=>!close(x,base[count+i])))throw Error("Базис не воспроизводит исходное решение.");
+    const cFull=[...c,...Array(m).fill(0)],costFull=[...cost,...Array(m).fill(0)];
+    const direction=(coeff,j)=>coeff[j]-sum(basis.map((k,i)=>coeff[k]*tableau[i][j]));
+    const loss=free.map(j=>-direction(cFull,j)),saving=free.map(j=>-direction(costFull,j));
+    const shifted=[],rhs=[],push=(a,z)=>{
+     if(z< -1e-7||!Number.isFinite(z))throw Error("Исходный оптимум недопустим.");
+     const scale=Math.max(1,Math.max(0,z),...a.map(Math.abs));
+     shifted.push(a.map(v=>v/scale));rhs.push(Math.max(0,z)/scale);
     };
-    for(let i=0;i<A.length;i++)push(change(A[i]),b[i]-dot(A[i],primary.x));
-    push(change(c.map(x=>-x)),primary.objective-limit);
-    for(let j=0;j<count;j++){const a=Array(2*count).fill(0);a[count+j]=1;push(a,primary.x[j]);}
-    const objective=change(cost.map(x=>-x)),secondary=checkedLP(shifted,rhs,objective);
-    const x=primary.x.map((v,j)=>v+secondary.x[j]-secondary.x[count+j]);
-    if(x.some(v=>!Number.isFinite(v)||v< -1e-7))throw Error("Нарушена неотрицательность.");
-    const next=x.map(v=>Math.max(0,v)),nextValue=dot(c,next),nextCost=dot(cost,next)*costScale,lower=Math.max(0,primaryCost-secondary.dualObjective*costScale),gap=nextCost-lower;
+    for(let i=0;i<m;i++)push(free.map(j=>tableau[i][j]),base[basis[i]]);
+    push(loss,primary.objective-limit);
+    const secondary=checkedLP(shifted,rhs,saving);
+    const full=Array(N).fill(0);free.forEach((j,k)=>{full[j]=secondary.x[k];});
+    basis.forEach((j,i)=>{full[j]=base[j]-sum(free.map((k,l)=>tableau[i][k]*secondary.x[l]));});
+    if(full.some(v=>!Number.isFinite(v)||v< -1e-7))throw Error("Нарушена неотрицательность.");
+    const next=full.slice(0,count).map(v=>Math.max(0,v)),nextValue=dot(c,next),nextCost=dot(cost,next)*costScale,lower=Math.max(0,primaryCost-secondary.dualObjective*costScale),gap=nextCost-lower;
     if(A.some((a,i)=>dot(a,next)>b[i]+1e-7)||nextValue<limit-1e-7||nextValue>primary.objective+1e-7||nextCost>primaryCost+1e-6*Math.max(1,primaryCost)||!close(nextCost,primaryCost-secondary.objective*costScale)||Math.abs(gap)>1e-6*Math.max(1,costScale))throw Error("Не подтверждён минимум вложений.");
     r={...primary,x:next,objective:nextValue};
     efficiency={state:"calculated",primaryObjective:primary.objective,objectiveTolerance:tolerance,initialInvestment:primaryCost,minimumInvestment:nextCost,savings:Math.max(0,primaryCost-nextCost),lowerBound:lower,certificateGap:Math.max(0,gap)};
