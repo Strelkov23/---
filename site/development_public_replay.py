@@ -55,7 +55,9 @@ def summarize(report, manifest, end, target):
     enterprise_audit={"state":history.get("state","unavailable"),"rows":len(history.get("rows",[])),"endYear":history.get("endYear"),"historical":sum(r.get("median") is not None for r in history.get("rows",[]))}
     chain=report.get("chainAllocation",{})
     chain_audit={"state":chain.get("state","unavailable"),"tested":len(chain.get("results",[])),"maxGain":max((r["gain"] for r in chain.get("results",[])),default=None)}
-    return {"chainAllocation":chain_audit,"enterpriseHistory":enterprise_audit,"robustness":robustness_audit,"investmentSensitivity":investment_audit,"calibration":audit,"checks":checks,"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
+    decisions=report.get("decisions",{})
+    decision_audit={"state":decisions.get("state","unavailable"),"selection":decisions.get("selection"),"bestGrowth":decisions.get("bestGrowth"),"preferred":decisions.get("preferred",[]),"count":len(decisions.get("rows",[]))}
+    return {"decisions":decision_audit,"chainAllocation":chain_audit,"enterpriseHistory":enterprise_audit,"robustness":robustness_audit,"investmentSensitivity":investment_audit,"calibration":audit,"checks":checks,"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
             "inputs":inputs(manifest),"verified":verified,**data}
 
 def prior_versions(previous, case_id, end, target):
@@ -71,7 +73,7 @@ def prior_versions(previous, case_id, end, target):
     return versions
 
 def append(versions,new):
-    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap","checks","calibration","investmentSensitivity","robustness","enterpriseHistory","chainAllocation")
+    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap","checks","calibration","investmentSensitivity","robustness","enterpriseHistory","chainAllocation","decisions")
     if versions and all(versions[-1].get(k)==new[k] for k in comparable):
         return versions
     return (versions+[new])[-8:]

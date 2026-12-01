@@ -436,3 +436,18 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentChainAllocation(matrix,mix,()=>({x:[1e9,1e9]})));
  console.log("Chain allocation: proportional baseline, resource constraints, primal/dual and import availability checks passed");
 }
+
+{
+ const plan={base:{year:2025},years:5,variants:[{id:"target",params:{growth:4}}]};
+ const review={variants:[{id:"target",checks:[{domain:"macro",state:"within"},{domain:"macro",state:"constraint"}]}]};
+ const alt={fixedResources:{state:"calculated",alternative:{within:true,params:{growth:3}}}};
+ const io={fixedResources:{state:"calculated",alternative:{growth:2,io:{within:true}}}};
+ const rf={coverageComplete:true,productScreen:{state:"calculated",scenarios:[{revenueGrowth:3,state:"conditional",alternative:{growth:.5,within:true,minimumDemandFraction:1,regional:[{within:true}],product:{within:true}}},{revenueGrowth:5,state:"conditional",alternative:{growth:.7,within:true,minimumDemandFraction:1,regional:[{within:true}],product:{within:true}}}]}};
+ const r=core.developmentDecisions(plan,review,alt,io,rf);
+ assert.equal(r.bestGrowth,.7);assert.deepEqual(r.preferred,["product-5"]);
+ assert.equal(r.rows[0].checks[0].state,"constraint");
+ assert.ok(r.rows.every(x=>x.financingEstablished===false&&x.integratedFeasibilityEstablished===false));
+ assert.equal(core.developmentDecisions(plan,review,alt,io,{...rf,coverageComplete:false}).selection,"not_established");
+ assert.equal(core.developmentDecisions(plan,review,alt,io,{}).bestGrowth,null);
+ console.log("Decision register: comparable alternatives, unknown coverage and no false financing claims checked");
+}
