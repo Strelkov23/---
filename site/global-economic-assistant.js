@@ -365,6 +365,7 @@ function chatModeRoute(question,history,follow){
  function developmentChatRoute(question){
   const q=String(question??"").trim().toLowerCase().replace(/ё/g,"е").replace(/\s+/gu," ").replace(/[.!?]$/u,"");
   if(q.length>240)return null;
+  if(q.startsWith("публичный сценарий ")){const r=developmentChatRoute("сценарий "+q.slice("публичный сценарий ".length));return r?.kind==="development"?{...r,preferPublished:true,note:"Сначала поиск готового публичного сценария; при несовпадении — новый расчёт."}:r;}
   const m=q.match(/^(?:(?:разработай|составь|построй|рассчитай|создай|покажи) )?(?:(?:сценари[ий]|план|варианты) )?(?:экономического )?развития россии (?:до (20\d{2})(?: года| г)?|на (\d{1,2}) (?:лет|год|года))(?: с ростом ввп ([+-]?\d{1,2}(?:[.,]\d)?)\s*%(?: в год)?)?$/u);
   if(!m)return /^(?:(?:разработай|составь|построй|рассчитай|создай|покажи) )?(?:сценари[ий]|план|варианты) (?:экономического )?развития россии(?: |$)/u.test(q)?{kind:"clarify",note:"Укажите горизонт развития России и, при необходимости, целевой рост ВВП. Например: Сценарии развития России на 5 лет с ростом ВВП 4%. Другие цели пока не рассчитываются."}:null;
   const years=m[2]?Number(m[2]):null,target=m[3]?Number(m[3].replace(",",".")):null;
@@ -4456,9 +4457,16 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    await Promise.all([loadScript("reproduction-plan.js",()=>typeof ReproductionPlan!=="undefined"),loadScript("economic-ai-scenario.js",()=>typeof EconomicAIScenario!=="undefined")]);
    if(!active())throw Error("cancelled");
    const base=typeof root!=="undefined"?root:"",manifest=await Provenance.validateManifest(await load("data-manifest.json"));
+   const request=EconomicAIScenario.developmentRequest(p.question);
+   if(p.preferPublished&&!(typeof pinned!=="undefined"&&pinned)){
+    let published=null;
+    try{published=EconomicAIScenario.developmentPublishedAnswer(request,await load("development-public-scenarios.json"),manifest,p.href);}catch{}
+    if(!active())throw Error("cancelled");
+    if(published){finishChat(turn,{state:"complete",...published});status.textContent="Готовый публичный сценарий найден.";clearChatComposer();return;}
+    status.textContent="Совпадающий публичный сценарий не найден; новый расчёт по архиву…";
+   }
    const entry=await Provenance.get(manifest,"compare.json",base);
    if(!active())throw Error("cancelled");
-   const request=EconomicAIScenario.developmentRequest(p.question);
    const plan=EconomicAIScenario.developmentPlan(ReproductionPlan.baselines(entry.data),request,Number(manifest.built.slice(0,4))-1,ReproductionPlan.calculate);
    const fmt=v=>v.toLocaleString("ru-RU",{maximumFractionDigits:2});
    const lines=plan.variants.map(v=>v.title+": рост "+fmt(v.params.growth)+"%/год; ВВП "+fmt(v.summary.gdp/1e9)+" млрд долл. 2015 г.; инвестиционный разрыв "+fmt(v.summary.gap/1e9)+" млрд долл. 2015 г.; разрыв занятости "+fmt(v.summary.laborGap/1e6)+" млн чел.");
