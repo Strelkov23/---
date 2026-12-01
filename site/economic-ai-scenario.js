@@ -51,7 +51,7 @@ const EconomicAIScenario=(function scenarioCore(){
  function developmentRequest(input){
   if(typeof input!=="string"||input.length>240)throw Error("Введите короткий запрос о развитии России.");
   const q=input.trim().toLowerCase().replace(/ё/g,"е").replace(/\s+/gu," ").replace(/[.!?]$/u,"");
-  const m=q.match(/^(?:(?:разработай|составь|построй|рассчитай|создай|покажи) )?(?:(?:сценарии?|план|варианты) )?(?:экономического )?развития россии (?:до (20\d{2})(?: года| г)?|на (\d{1,2}) (?:лет|год|года))(?: с ростом ввп ([+-]?\d{1,2}(?:[.,]\d)?)\s*%(?: в год)?)?$/u);
+  const m=q.match(/^(?:(?:разработай|составь|построй|рассчитай|создай|покажи) )?(?:(?:сценари[ий]|план|варианты) )?(?:экономического )?развития россии (?:до (20\d{2})(?: года| г)?|на (\d{1,2}) (?:лет|год|года))(?: с ростом ввп ([+-]?\d{1,2}(?:[.,]\d)?)\s*%(?: в год)?)?$/u);
   if(!m)throw Error("Поддерживается запрос о горизонте развития России и, необязательно, целевом росте ВВП. Например: Сценарии развития России до 2035 года с ростом ВВП 4%. Другие цели пока не рассчитываются.");
   const years=m[2]?Number(m[2]):null,target=m[3]?Number(m[3].replace(",",".")):null;
   if(years!==null&&(years<1||years>15)||target!==null&&(target< -10||target>20))throw Error("Горизонт 1–15 лет, целевой рост от −10 до 20%.");
@@ -175,6 +175,21 @@ const EconomicAIScenario=(function scenarioCore(){
    return {id:v.id,title:v.title,growth,rows,last,cumulativeDeficit};
   });
   return {year,base:{revenue,expenditure,balance,source:base.source,lawNumber:base.law_number},assumptions,variants,note:"Отдельный стресс-тест федерального бюджета: доходы фиксированы, расходы изменяются с численно равным сценарию темпом, цены условно неизменны. Это не прогноз доходов, не план финансирования инвестиций и не бюджетный закон. База — документальный итог в текущих рублях исходного года; результаты нельзя складывать с ВВП в долларах или региональными отгрузками. Накопленный дефицит не равен изменению госдолга."};
+ }
+ // Fast independent model checks for the chat; never equate demand with GDP.
+ function developmentQuickChecks(plan,closedYear,sectorEntry,budgetEntry,calculate){
+  const valid=entry=>entry&&/^[a-f0-9]{64}$/.test(entry.sha256||"")&&entry.data&&typeof entry.data==="object";
+  const out={sector:{state:"unavailable"},fiscal:{state:"unavailable"}};
+  if(valid(sectorEntry)&&typeof calculate==="function"){
+   try{
+    const r=developmentSectorStress(sectorEntry.data,plan,calculate);
+    out.sector={state:r.variants.some(v=>v.state==="calculated")?"calculated":"unavailable",source:{name:"sectors.json",sha256:sectorEntry.sha256},...r};
+   }catch{}
+  }
+  if(valid(budgetEntry)){
+   try{out.fiscal={state:"calculated",source:{name:"federal-budget.json",sha256:budgetEntry.sha256},...developmentFiscal(budgetEntry.data,plan,closedYear)};}catch{}
+  }
+  return out;
  }
  function developmentProgrammes(data,fiscal){
   if(!Array.isArray(data?.rows)||!Number.isInteger(fiscal?.year)||!Number.isFinite(fiscal?.base?.expenditure)||!Array.isArray(fiscal?.variants))throw Error("Нет сопоставимых данных госпрограмм.");
@@ -858,7 +873,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentQuickChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentSectorMix,developmentCalibration,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{

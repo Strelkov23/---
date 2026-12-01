@@ -3431,3 +3431,30 @@ console.log("16 agent coordination checks passed");}
  for(const a of [null,{},["recheck","recheck"],["constructor"],["__proto__"],["https://example.org"],[7],Array(9).fill("recheck")]) A.equal(C.validDecisionActions(a),false);
  A.deepEqual(C.decisionActionSelection("Действие: [action-recheck]",["constructor"]),[]);
 }
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js"),S=require("./economic-ai-scenario.js");
+ for(const q of ["Составь сценарий развития России на 5 лет с ростом ВВП 4%","Сценарии развития России на 5 лет с ростом ВВП 4%"]){const p=C.chatActionPlan(q);A.equal(p.kind,"development");A.deepEqual(S.developmentRequest(q),S.developmentRequest(p.question));}
+ A.equal(C.chatActionPlan("Составь сценарий развития России на 5 лет с приоритетом промышленности").kind,"clarify");
+}
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js"),S=require("./economic-ai-scenario.js");
+ const q="Сценарии развития России на 5 лет с ростом ВВП 4%",p=C.chatActionPlan(q);
+ const turn={mode:"archive",state:"complete",question:q,answer:"Условные сценарии",sources:[{id:"development-plan",title:"Полный расчёт",description:"База",href:p.href}]};
+ const run=(q,prior=turn,mode="auto")=>C.chatActionPlan(q,[prior],[],false,mode);
+ for(const [q,expected] of [["А с ростом ВВП 6,5%?",{endYear:null,years:5,target:6.5}],["А на 10 лет?",{endYear:null,years:10,target:4}],["А до 2035 года?",{endYear:2035,years:null,target:4}],["А без целевого роста ВВП?",{endYear:null,years:5,target:null}]]){
+  const r=run(q);A.equal(r.kind,"development");A.deepEqual(S.developmentRequest(r.question),expected);
+ }
+ A.equal(run("А с ростом ВВП 30%").kind,"clarify");
+ A.equal(run("А на 30 лет").kind,"clarify");
+ A.equal(run("А с ростом ВВП 5%",{...turn,private:true}).kind,"clarify");
+ A.equal(run("А с ростом ВВП 5%",{...turn,state:"cancelled"}).kind,"clarify");
+ A.equal(run("А с ростом ВВП 5%",turn,"general").kind,"general");
+ A.equal(C.developmentChatReceipt({...turn,sources:[{...turn.sources[0],href:"https://evil.example/"}]}),null);
+ A.equal(C.developmentChatReceipt({...turn,sources:[turn.sources[0],turn.sources[0]]}),null);
+ const next=run("А на 10 лет?");
+ const nextTurn={...turn,question:"А на 10 лет?",sources:[{...turn.sources[0],href:next.href}]};
+ A.deepEqual(S.developmentRequest(run("А с ростом ВВП 5%",nextTurn).question),{endYear:null,years:10,target:5});
+ console.log("Scenario follow-ups: preserve goals, reject invalid or unrelated receipts");
+}

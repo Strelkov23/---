@@ -459,6 +459,38 @@ def main():
         assert not research_errors,research_errors
         research.close()
         print("Scientific draft audit, export and invalidation browser regression passed",flush=True)
+        planner=browser.new_page(viewport={"width":390,"height":844})
+        mock_status(planner)
+        planning_errors,planning_external=[],[]
+        planner.on("pageerror",lambda e:planning_errors.append(str(e)))
+        planner.on("request",lambda r:planning_external.append(r.url) if r.method=="POST" or "web-llm" in r.url else None)
+        planner.goto("http://localhost:8765/index.html",wait_until="load")
+        planner.locator("#gea-toggle").click()
+        request="Составь сценарий развития России на 5 лет с ростом ВВП 4%"
+        planner.locator("#gea-question").fill(request)
+        planner.get_by_role("button",name="Отправить сообщение",exact=True).click()
+        planner.wait_for_function("document.querySelector('#gea-status').textContent==='Сценарии рассчитаны.'",timeout=60000)
+        log=planner.get_by_role("log",name="Сообщения диалога")
+        assert "Целевой: рост 4%" in log.inner_text()
+        assert "инвестиционный разрыв" in log.inner_text()
+        assert "Не прогноз." in log.inner_text()
+        assert "Отраслевой стресс-тест (баланс 2021 г.)" in log.inner_text()
+        assert "Стресс-тест федерального бюджета (база" in log.inner_text()
+        assert "результаты не суммируются" in log.inner_text()
+        link=log.get_by_role("link",name="Открыть полный расчёт",exact=True)
+        assert link.is_visible()
+        planner.locator("#gea-question").fill("А с ростом ВВП 5%?")
+        planner.get_by_role("button",name="Отправить сообщение",exact=True).click()
+        planner.wait_for_function("document.querySelector('#gea-status').textContent==='Сценарии рассчитаны.'",timeout=60000)
+        assert "Целевой: рост 5%" in log.inner_text()
+        assert log.get_by_role("link",name="Открыть полный расчёт",exact=True).count()==2
+        log.get_by_role("link",name="Открыть полный расчёт",exact=True).last.click()
+        planner.wait_for_url("**/scenario.html?dev-plan=**")
+        planner.wait_for_function("!document.querySelector('#dev-plan-download').disabled",timeout=60000)
+        assert "на 5 лет с ростом ВВП 5%" in planner.locator("#dev-plan-question").input_value()
+        assert not planning_errors and not planning_external,(planning_errors,planning_external)
+        planner.close()
+        print("Direct macro scenario preview and full calculation navigation passed",flush=True)
         browser.close()
 
 if __name__=="__main__":
