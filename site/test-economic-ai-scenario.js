@@ -846,3 +846,16 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(r.technologyVerified,false);assert.throws(()=>run({supplier:2}));assert.throws(()=>run({factor:0}));
  console.log("Supply substitution: import shock, domestic capacity, partial substitution and analytical gain");
 }
+
+{
+ const R=require("./resource-plan.js"),matrix={names:["A","B"],output:[10000,10000],demand:[1000,1000],imports:[1000,0],effects:[[1000,0],[0,1000]],flows:[[100,30],[300,70]]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:{importLimit:10},rows:[{year:1,groups:[{name:"A",demand:10,available:10},{name:"B",demand:10,available:40}]}]}]};
+ const p={consumer:0,disrupted:1,importCut:100,capacityCut:50,share:100,factor:1};
+ const r=core.developmentSupplyNetwork(matrix,mix,R.solve,p);
+ assert.equal(r.state,"calculated");assert.equal(r.edges.length,4);assert.equal(r.incoming[0].supplier,1);assert.equal(r.incoming[0].purchaseShare,.75);
+ assert.equal(r.outages[0].name,"A");assert.equal(r.outages[0].lost,5);assert.equal(r.outages[1].lost,0);
+ assert.equal(r.alternatives[0].name,"B");assert.equal(r.alternatives[0].gain,10);assert.ok(Math.abs(r.alternatives[1].gain-5)<1e-6);
+ assert.equal(r.technologyVerified,false);assert.equal(r.enterpriseNetworkEstablished,false);
+ assert.throws(()=>core.developmentSupplyNetwork({...matrix,flows:[[1,-1],[0,1]]},mix,R.solve,p));
+ console.log("Supply network: directional shares, single outages and hypothetical replacement ranking");
+}

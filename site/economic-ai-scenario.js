@@ -860,6 +860,32 @@ const EconomicAIScenario=(function scenarioCore(){
   if(shock.realized>base.realized+1e-6*Math.max(1,target)||recovery.realized+1e-6*Math.max(1,target)<shock.realized)throw Error("Невязка сравнительной оценки.");
   return {state:"calculated",period:last.year,target,assumptions:{...p},consumer:matrix.names[p.consumer],supplier:matrix.names[p.supplier],disrupted:matrix.names[p.disrupted],base,shock,recovery,lost,gain,technologyVerified:false,jointFeasibility:"not_established",note:"Последний период фиксированного инвестиционного календаря. Замещение допускается только для условной доли импортных затрат, связанных с конечным спросом выбранной группы; вместо них резервируется дополнительный отечественный выпуск выбранного поставщика по заданному стоимостному коэффициенту. Коэффициент не подтверждён технологически; нет повторного расчёта входов замещающего производства, труда, финансирования или переноса мощностей между периодами. Это иллюстрация потенциального замещения в ценах баланса 2021 г., не реальные физические поставки и не доказательство импортозамещения. Объём замещения при равном спросе не минимизируется."};
  }
+ // Rank individual supplier-group outages and screen hypothetical replacements.
+ function developmentSupplyNetwork(matrix,mix,solve,p){
+  const n=matrix?.names?.length,v=mix?.variants?.find(x=>x.id==="uniform"),last=v?.rows?.at(-1);
+  if(mix?.state!=="calculated"||!last||!Number.isInteger(n)||n<1||n>25||typeof solve!=="function")return {state:"unavailable",reason:"Нет проверенного отраслевого календаря."};
+  const valid=x=>Number.isFinite(x)&&x>=0,sum=a=>a.reduce((s,x)=>s+x,0),close=(a,b)=>Math.abs(a-b)<=1e-6*Math.max(1,Math.abs(a),Math.abs(b));
+  if(!p||![p.consumer,p.disrupted].every(x=>Number.isInteger(x)&&x>=0&&x<n)||![p.capacityCut,p.importCut,p.share].every(x=>valid(x)&&x<=100)||!valid(p.factor)||p.factor<.1||p.factor>10||!Array.isArray(matrix.flows)||matrix.flows.length!==n||matrix.flows.some(r=>!Array.isArray(r)||r.length!==n||!r.every(valid))||matrix.output?.length!==n||matrix.output.some(x=>!valid(x)||x===0))throw Error("Некорректная сеть или условия.");
+  const input=matrix.names.map((_,j)=>sum(matrix.flows.map(r=>r[j]))),sales=matrix.flows.map(sum),edges=[];
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(matrix.flows[i][j]>0)edges.push({supplier:i,consumer:j,value:matrix.flows[i][j],purchaseShare:matrix.flows[i][j]/input[j],salesShare:matrix.flows[i][j]/sales[i],coefficient:matrix.flows[i][j]/matrix.output[j]});
+  const outages=[],alternatives=[];let baseline=null,shock=null;
+  for(let i=0;i<n;i++){
+   const r=developmentSupplySubstitution(matrix,mix,solve,{...p,disrupted:i,supplier:i,importCut:0,share:0});
+   if(r.state!=="calculated")throw Error("Не подтверждён отдельный стресс.");
+   if(baseline===null)baseline=r.base.realized;
+   if(!close(baseline,r.base.realized))throw Error("Разные исходные планы.");
+   const losses=r.base.sectors.map((a,j)=>({name:a.name,change:r.shock.sectors[j].realized-a.realized})).sort((a,b)=>a.change-b.change);
+   outages.push({i,name:matrix.names[i],lost:r.lost,realized:r.shock.realized,largestReductions:losses.filter(x=>x.change< -1e-6).slice(0,3)});
+   const q=developmentSupplySubstitution(matrix,mix,solve,{...p,supplier:i});
+   if(q.state!=="calculated"||!close(q.base.realized,baseline))throw Error("Не подтверждён вариант замещения.");
+   if(shock===null)shock=q.shock.realized;
+   if(!close(shock,q.shock.realized))throw Error("Разные исходные стрессы.");
+   alternatives.push({i,name:matrix.names[i],gain:q.gain,realized:q.recovery.realized,substituted:q.recovery.substituted,extraOutput:q.recovery.extraDomesticOutput,observedDirectFlow:matrix.flows[i][p.consumer],purchaseShare:input[p.consumer]?matrix.flows[i][p.consumer]/input[p.consumer]:null});
+  }
+  outages.sort((a,b)=>b.lost-a.lost||a.i-b.i);alternatives.sort((a,b)=>b.gain-a.gain||a.i-b.i);
+  const incoming=edges.filter(e=>e.consumer===p.consumer).sort((a,b)=>b.purchaseShare-a.purchaseShare||a.supplier-b.supplier);
+  return {state:"calculated",period:last.year,assumptions:{...p},names:[...matrix.names],baseline,shock,edges,incoming,outages,alternatives,technologyVerified:false,enterpriseNetworkEstablished:false,jointFeasibility:"not_established",note:"Сеть прямых потоков отечественной продукции баланса 2021 г. (млн руб.), включая внутригрупповые потоки. Рейтинг потерь дополнительного конечного спроса (млрд руб.) при одинаковом снижении мощности каждой группы по отдельности, без импортного шока. Альтернативы: один общий импортный и производственный стресс, перебор каждой группы как гипотетического заместителя при одинаковом заданном коэффициенте. Наличие прямого потока не доказывает пригодность технологии или поставщика. Перераспределение спроса может увеличить выпуск отдельных групп; не моделируются реальные контракты, каскадные остановки и предприятия поимённо. Это не подтверждённые альтернативные цепочки снабжения."};
+ }
  // Optimize each period of a fixed capacity calendar. Compare unrestricted
  // volume maximization with a floor that protects proportional allocations.
  function developmentAnnualAllocation(matrix,mix,solve){
@@ -1335,7 +1361,7 @@ const EconomicAIScenario=(function scenarioCore(){
   add("Границы применимости","База архива SHA-256 "+report.fingerprint+"."+productText+ipText+mixText+decisionText+" Предприятия: "+(report.enterprises?.state==="calculated"?"есть расчёт по наблюдениям":"нет проверенного расчёта")+".","Передаются агрегаты. Продуктовый тест не национальный предел роста. Проверять источники, сопоставимость цен и охват; не выдавать условные альтернативы за управленческое решение.");
   return {kind:"development-scenarios",fingerprint:report.fingerprint,cards,total:cards.length,eligible:cards.length};
  }
- return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
+ return {fields,parse,selectBase,summary,path,compare,developmentRequest,developmentPlan,developmentSectorStress,developmentCapacity,developmentRegional,developmentFiscal,developmentBankEvidence,developmentQuickChecks,developmentCoverageChecks,developmentProgrammes,developmentEnterprises,developmentReview,developmentChatDiagnostics,developmentAlternatives,developmentResourceAlternatives,developmentRegionalFiscalAlternatives,developmentInvestmentPolicy,developmentDemandLink,developmentResourceCalendar,developmentSectorMix,developmentCalibration,developmentHorizonValidation,developmentHorizonTournament,developmentInvestmentSensitivity,developmentSectorRobustness,developmentEnterpriseHistory,developmentChainAllocation,developmentSupplySubstitution,developmentSupplyNetwork,developmentAnnualAllocation,developmentJointInvestment,developmentInvestmentFrontier,developmentInvestmentFinance,developmentEnterpriseFinance,developmentDecisions,developmentSchema,developmentRevisionInputs,developmentRevisionSnapshot,developmentRevisionValidate,developmentRevisionCommand,developmentRevisionChanges,developmentRevisionAppend,developmentRevisionCompare,developmentResearchTasks,developmentChatEvidence,developmentEvidence,developmentDecisionEvidence,developmentDecisionActions,developmentDecisionRecheck};
 })();
 if(typeof module!=="undefined")module.exports=EconomicAIScenario;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()=>{
@@ -1904,7 +1930,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     const defs=[["importCut","Снижение импортного лимита, %",50,0,100],["capacityCut","Снижение мощности, %",30,0,100],["share","Предельная доля замещения, %",50,0,100],["factor","Отечественный выпуск на единицу замещения",1,.1,10]];
     const inputs=defs.map(([key,label,value,min,max])=>{const l=node("label",label+" ",substitutionHost),a=node("input","",l);a.type="number";a.min=min;a.max=max;a.step="any";a.value=value;a.setAttribute("aria-label",label);return a;});
     const run=node("button","Рассчитать нарушение и замещение",substitutionHost);run.type="button";const output=node("div","",substitutionHost);output.setAttribute("aria-live","polite");
-    const clear=()=>{output.replaceChildren();if(report)delete report.supplySubstitution;};
+    const clear=()=>{output.replaceChildren();if(report){delete report.supplySubstitution;delete report.supplyNetwork;}};
     for(const a of [...selects,...inputs])a.addEventListener("input",clear);
     run.onclick=()=>{
      clear();if(inputs.some(a=>a.value===""||!a.validity.valid)){node("p","Проверьте предпосылки.",output);return;}
@@ -1916,6 +1942,20 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
       const w=node("div","",output);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();for(const label of ["Вариант","Реализованный спрос","Дефицит","Импорт после замещения","Замещено","Доп. отечественный выпуск"]){const th=node("th",label,h);th.scope="col";}
       const body=t.createTBody();for(const [label,x] of [["Без нарушения",r.base],["Нарушение",r.shock],["С замещением",r.recovery]]){const row=body.insertRow();for(const v of [label,...[x.realized,x.unmet,x.netImports,x.substituted,x.extraDomesticOutput].map(fmt)])row.insertCell().textContent=v;}
      }catch{node("p","Не удалось подтвердить расчёт замещения.",output);}
+    };
+    const network=node("button","Сравнить все группы поставщиков",substitutionHost);network.type="button";
+    network.onclick=()=>{
+     clear();if(inputs.some(a=>a.value===""||!a.validity.valid)){node("p","Проверьте предпосылки.",output);return;}
+     try{
+      const p={consumer:Number(selects[0].value),disrupted:Number(selects[2].value),...Object.fromEntries(defs.map((d,i)=>[d[0],inputs[i].valueAsNumber]))},r=C.developmentSupplyNetwork(ioMatrix,sectorMix,ResourcePlan.solve,p);
+      if(r.state!=="calculated"){node("p",r.reason,output);return;}
+      if(report)report.supplyNetwork=r;
+      node("p",r.note,output);
+      const table=(title,labels,rows)=>{node("h4",title,output);const w=node("div","",output);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();for(const label of labels){const th=node("th",label,h);th.scope="col";}const b=t.createTBody();for(const a of rows){const row=b.insertRow();for(const x of a)row.insertCell().textContent=x;}};
+      table("Критические группы",["Группа","Потеря спроса, млрд руб.","Наиболее сократившиеся группы"],r.outages.map(a=>[a.name,fmt(a.lost),a.largestReductions.map(x=>x.name).join("; ")||"—"]));
+      table("Условные варианты замещения",["Группа","Восстановленный спрос","Замещено импорта","Прямой поток 2021, млн руб."],r.alternatives.map(a=>[a.name,fmt(a.gain),fmt(a.substituted),fmt(a.observedDirectFlow)]));
+      table("Прямые закупки выбранной группы",["Поставщик","Поток, млн руб.","Доля закупок, %"],r.incoming.map(a=>[r.names[a.supplier],fmt(a.value),fmt(100*a.purchaseShare)]));
+     }catch{node("p","Не удалось подтвердить сравнение поставщиков.",output);}
     };
    }else node("p","Необходим отраслевой календарь.",substitutionHost);
    let jointInvestment={state:"unavailable",jointFeasibility:"not_established"};
