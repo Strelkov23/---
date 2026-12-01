@@ -800,3 +800,21 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  const duplicate=structuredClone(entry);duplicate.data.reported.push(duplicate.data.reported[0]);assert.throws(()=>core.developmentEnterpriseFinance(duplicate));
  console.log("Enterprise finance evidence: exact paired sums, coverage, missing cells and classification limits");
 }
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A"],output:[100000],demand:[100000],imports:[0],effects:[[100000]]};
+ const p={years:3,spare:0,investment:10,capitalRatio:1,depreciation:0,importLimit:0,allocation:"maximin",growth:[10]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:p,rows:D.calculate(matrix,p)}]};
+ const a={own:0,public:0,credit:10,service:5,rate:0,term:1};
+ const run=f=>core.developmentJointInvestment(matrix,mix,R.solve,null,false,f);
+ const r=run(a);assert.equal(r.state,"calculated");assert.ok(r.financial.within);
+ assert.ok(Math.abs(r.total-15)<1e-5);assert.ok(Math.abs(r.investment-10)<1e-5);
+ assert.ok(Math.abs(run({...a,rate:25}).total-12)<1e-5);
+ assert.ok(Math.abs(run({...a,own:2,public:1,service:2}).total-15)<1e-5);
+ const zero=run({...a,service:0});assert.equal(zero.total,0);assert.equal(zero.investment,0);
+ const tail=run({...a,term:2});assert.ok(tail.financial.within);assert.equal(tail.financial.rows.at(-1).closing,0);
+ assert.ok(tail.financial.rows.some(x=>x.afterHorizon&&x.service>0));
+ assert.equal(r.financingEstablished,false);
+ assert.throws(()=>run({...a,term:0}));
+ console.log("Integrated financing: optimal demand with credit limits, interest, zero service and repayment tail");
+}
