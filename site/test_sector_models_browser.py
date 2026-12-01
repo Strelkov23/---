@@ -203,6 +203,21 @@ with sync_playwright() as p:
         with page.expect_download() as placement_reset:
             page.locator("#dev-plan-download").click()
         assert "regionalResilience" not in json.loads(Path(placement_reset.value.path()).read_text())
+    adaptive=scenario["adaptiveForecast"]
+    assert adaptive["adopted"] is False
+    ah=page.locator("#dev-plan-adaptive-forecast")
+    assert ah.count()==1
+    if adaptive["state"]=="calculated":
+        ah.locator("summary").click()
+        assert "Адаптивный ансамбль" in ah.inner_text()
+        for r in adaptive["results"]:
+            if r["state"]!="calculated":
+                continue
+            assert r["count"]==len(r["evaluated"])>=5
+            for e in r["evaluated"]+[r["current"]]:
+                assert abs(sum(e["weights"])-1)<1e-8
+                assert all(x["outcomeYear"]<=e["origin"] for x in e["training"])
+            assert all(x>=0 for x in r["metrics"].values())
     rf=scenario["regionalFiscal"]
     assert rf["state"]=="calculated"
     assert "Территориальные и финансовые условия альтернатив" in page.locator("#dev-plan-result").inner_text()
