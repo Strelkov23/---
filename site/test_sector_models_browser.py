@@ -368,6 +368,24 @@ with sync_playwright() as p:
         with page.expect_download() as reset_download:
             page.locator("#dev-plan-download").click()
         assert "investmentPriorities" not in json.loads(Path(reset_download.value.path()).read_text())
+    substitution=page.locator("#dev-plan-supply-substitution")
+    assert substitution.count()==1
+    if scenario["sectorMix"]["state"]=="calculated":
+        substitution.locator("summary").click()
+        substitution.get_by_role("button",name="Рассчитать нарушение и замещение").click()
+        with page.expect_download() as substitution_download:
+            page.locator("#dev-plan-download").click()
+        data=json.loads(Path(substitution_download.value.path()).read_text())
+        assert "supplySubstitution" in data, substitution.inner_text()
+        sub=data["supplySubstitution"]
+        assert sub["state"]=="calculated" and sub["technologyVerified"] is False
+        assert sub["base"]["realized"]>=sub["shock"]["realized"]-1e-5*max(1,sub["target"])
+        assert sub["recovery"]["realized"]>=sub["shock"]["realized"]-1e-5*max(1,sub["target"])
+        assert sub["recovery"]["netImports"]<=sub["recovery"]["importLimit"]+1e-5*max(1,sub["recovery"]["importLimit"])
+        substitution.get_by_label("Предельная доля замещения, %").fill("70")
+        with page.expect_download() as substitution_reset:
+            page.locator("#dev-plan-download").click()
+        assert "supplySubstitution" not in json.loads(Path(substitution_reset.value.path()).read_text())
     allocation=scenario["annualAllocation"]
     assert allocation["jointFeasibility"]=="not_established"
     if allocation["state"]=="calculated":
