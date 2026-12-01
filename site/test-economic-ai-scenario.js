@@ -474,3 +474,15 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.ok(routes.every(x=>x.section.startsWith("dev-plan-")));
  console.log("Decision routes: missing models are directed to research instead of fabricated results");
 }
+
+{
+ const base={year:2025,gdp:1000,employment:100},params={years:5,growth:4,productivity:4,laborGrowth:1,capitalRatio:3,depreciation:5,budget:20};
+ const v={id:"target",params},plan={base,years:5,variants:[v]};
+ const alt=core.developmentAlternatives(plan,model.calculate);
+ const decisions=core.developmentDecisions(plan,{variants:[]},alt,{},{});
+ const report={...plan,decisions,alternatives:alt,fingerprint:"a".repeat(64)};
+ const before=JSON.stringify(report),r=core.developmentDecisionRecheck(report,null,model.calculate,null);
+ assert.equal(r.state,"calculated");assert.equal(r.adopted,false);assert.equal(r.originalTarget,4);assert.ok(r.rows.every(x=>x.reproduced&&x.otherChecksRecomputed===false));
+ assert.equal(JSON.stringify(report),before);assert.ok(core.developmentDecisionActions(report).some(x=>x.id==="recheck"));
+ assert.throws(()=>core.developmentDecisionRecheck(report,null,()=>[],null));
+}

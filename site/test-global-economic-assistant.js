@@ -3410,3 +3410,15 @@ console.log("16 agent coordination checks passed");}
  require("node:assert/strict").deepEqual(C.decisionActionSelection("Действие: [action-investment] https://example.org",["investment"]),[]);
  require("node:assert/strict").deepEqual(C.decisionActionSelection("Действие: [action-investment]\nДействие: [action-unknown]",["investment"]),[]);
 }
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js"),S=require("./economic-ai-scenario.js");
+ const plan={base:{year:2025},years:5,variants:[{id:"target",params:{growth:4}}]};
+ const a={growth:.5,within:true,minimumDemandFraction:1,regional:[{within:true}],product:{within:true}};
+ const rf={coverageComplete:true,budgetScenarios:[0,3,5,10].map(revenueGrowth=>({state:"conditional",revenueGrowth,alternative:a})),productScreen:{state:"calculated",scenarios:[0,3,5,10].map(revenueGrowth=>({state:"conditional",revenueGrowth,alternative:a}))}};
+ const decisions=S.developmentDecisions(plan,{variants:[]},{},{},rf);
+ const packet=S.developmentDecisionEvidence({decisions,fingerprint:"a".repeat(64),source:{sha256:"b".repeat(64)}});
+ const question="Сравни варианты по карточкам и объясни условный выбор или его отсутствие. Отдели ограничения и неизвестные проверки. Не меняй цель, не утверждай подтверждение финансирования или поставок. Ссылайся на ID карточек. Предложи до трёх доступных действий отдельными строками: Действие: [action-ID].";
+ A.equal(C.serverKnowledgePlan(question,packet.cards,[],false,true).sources.length,5);
+ A.equal(C.decisionActionSelection("Действие: [action-recheck]",["recheck"])[0].section,"dev-plan-decision-recheck");
+}
