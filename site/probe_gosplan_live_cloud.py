@@ -20,7 +20,7 @@ def main():
     try:
         with sync_playwright() as p:
             browser=p.chromium.launch(executable_path=os.environ.get("CHROME_BIN") or None,args=["--no-sandbox","--disable-dev-shm-usage"])
-            context=browser.new_context(viewport={"width":390,"height":844},accept_downloads=True,service_workers="block")
+            context=browser.new_context(viewport={"width":1440,"height":900},accept_downloads=True,service_workers="block")
             page=context.new_page()
             page.on("pageerror",lambda e:errors.append(type(e).__name__))
             def guard(route):
@@ -55,7 +55,7 @@ def main():
             context.route("**/*",guard)
             stage="navigation"
             command="Сценарии развития России на 5 лет с ростом ВВП 4%"
-            page.goto(BASE+"scenario.html?"+urlencode({"dev-plan":command})+"#development-planner",wait_until="domcontentloaded",timeout=60000)
+            page.goto(BASE+"scenario.html?"+urlencode({"dev-plan":command})+"#development-planner",wait_until="load",timeout=60000)
             status=page.request.get(BASE+"source-version.txt",timeout=15000)
             revision=status.text().strip()
             assert status.ok and re.fullmatch("[a-f0-9]{40}",revision)
@@ -73,7 +73,14 @@ def main():
             assert button.evaluate("(e)=>document.activeElement===e")
             button.press("Enter",timeout=10000)
             stage="evidence_preview"
+            result["evidence_button_status"]=page.locator("#dev-plan-status").inner_text(timeout=5000)[:500]
+            result["assistant_shell_present"]=page.locator("#gea-panel").count()==1
+            result["evidence_preview_present"]=page.locator("#gea-model-preview").count()==1
+            result["assistant_open"]=page.locator("#gea-panel").is_visible()
+            result["page_error_count"]=len(errors)
+            assert result["evidence_preview_present"], "Assistant initialization did not create evidence preview"
             preview=page.locator("#gea-model-preview")
+            assert preview.is_visible(), "Evidence preparation was rejected; see scenario status"
             assert "Сценарии развития России" in preview.inner_text()
             assert "Подготовлено к передаче: 5 из 5" in preview.inner_text()
             assert page.locator('meta[name="economic-ai-server"]').get_attribute("content")==CLOUD
@@ -88,7 +95,8 @@ def main():
                 if permitted:dialog.accept()
                 else:dialog.dismiss()
             page.on("dialog",approve)
-            page.locator("#gea-model-send").click(timeout=15000)
+            page.locator("#gea-model-send").focus(timeout=10000)
+            page.locator("#gea-model-send").press("Enter",timeout=15000)
             stage="cloud_response"
             page.wait_for_function("!document.querySelector('#gea-question').disabled",timeout=100000)
             output=page.locator("#gea-model-output")
