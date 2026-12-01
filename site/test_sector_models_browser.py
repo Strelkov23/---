@@ -387,6 +387,19 @@ with sync_playwright() as p:
         assert int(context["total"]["incomeCents"])-int(context["total"]["expenseCents"])==int(context["total"]["balanceCents"])
         ef.locator("summary").click()
         assert "Финансовый год" in ef.inner_text()
+    bank=page.locator("#dev-plan-bank-evidence")
+    assert bank.count()==1
+    evidence=scenario["bankEvidence"]
+    assert evidence["financingEstablished"] is False
+    if evidence["state"]=="calculated":
+        assert evidence["source"]["sha256"]==manifest["files"]["bank-profit.json"]["sha256"]
+        assert 0<evidence["matched"]<=evidence["cohort"]
+        for metric in evidence["totals"]:
+            assert 0<=metric["paired"]<=evidence["matched"]
+            if metric["paired"]:
+                assert int(metric["current"])-int(metric["previous"])==int(metric["delta"])
+        bank.locator("summary").click()
+        assert "Охват когорты" in bank.inner_text()
     decisions=scenario["decisions"]
     assert decisions["state"]=="calculated" and decisions["rows"][0]["id"]=="requested"
     assert page.locator("#dev-plan-decisions").count()==1
