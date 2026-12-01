@@ -287,6 +287,12 @@ with sync_playwright() as p:
     ca=scenario["chainAllocation"]
     assert ca["state"]=="calculated" and 3<=len(ca["results"])<=6
     assert page.locator("#dev-plan-chain-allocation").count()==1
+    assert page.locator("#dev-plan-annual-allocation").count()==1
+    allocation=scenario["annualAllocation"]
+    assert allocation["jointFeasibility"]=="not_established"
+    if allocation["state"]=="calculated":
+        assert len(allocation["periods"])==scenario["years"]
+        assert all(p["protected"]>=p["proportional"]-1e-5 for p in allocation["periods"])
     for x in ca["results"]:
         assert x["allocated"]>=x["proportional"]-1e-6*max(1,ca["target"])
         assert x["imports"]<=x["importLimit"]+1e-6*max(1,x["importLimit"])

@@ -641,3 +641,21 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(invalid.periods[0].checks[3].state,"constraint");
  console.log("Resource calendar: period identity, arithmetic validation, missing data and independent domains");
 }
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[50000,1000],effects:[[300000,10000],[10000,5000]]};
+ const plan={years:4,variants:[{id:"target",params:{growth:5}}]},resources={state:"calculated",initial:{params:{years:4,spare:5,investment:20,capitalRatio:3,depreciation:5,importLimit:5,allocation:"maximin",growth:[5,5]}}};
+ const mix=core.developmentSectorMix(plan,matrix,resources,D.calculate),r=core.developmentAnnualAllocation(matrix,mix,R.solve);
+ assert.equal(r.state,"calculated");assert.equal(r.periods.length,4);assert.equal(r.jointFeasibility,"not_established");
+ for(const p of r.periods){
+  assert.ok(p.protected>=p.proportional-1e-6&&p.unrestricted>=p.protected-1e-6);
+  assert.ok(p.protectedImports<=5+1e-6&&p.unrestrictedImports<=5+1e-6);
+  assert.ok(p.sectors.every(x=>x.protected>=x.proportional-1e-6&&x.protected<=x.target+1e-6&&x.protectedOutput<=x.capacity+1e-6));
+ }
+ assert.ok(r.totals.protectedGain>0);
+ assert.equal(core.developmentAnnualAllocation(matrix,{},R.solve).state,"unavailable");
+ assert.throws(()=>core.developmentAnnualAllocation(matrix,mix,()=>({x:[1e9,1e9]})));
+ const broken=structuredClone(mix);broken.variants.find(x=>x.id==="uniform").rows[0].groups[0].required+=100;
+ assert.throws(()=>core.developmentAnnualAllocation(matrix,broken,R.solve));
+ console.log("Annual allocation: protected proportional floors, resource bounds, dual checks and fixed calendar");
+}
