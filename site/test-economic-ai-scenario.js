@@ -173,3 +173,29 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(already.fixedResources.tested,1);
  console.log("Automatic macro correction: exact target, bounded search, all-year gaps, and infeasible resource limits checked");
 }
+
+{
+ const D=require("./dynamic-plan.js");
+ const base={year:2024,gdp:1000,employment:100},params={years:5,growth:4,productivity:2,laborGrowth:0,capitalRatio:3,depreciation:5,budget:20};
+ const plan={base,years:5,variants:[{id:"target",title:"Целевой",params}]};
+ const matrix={names:["A"],output:[100000],demand:[100000],imports:[10000],effects:[[1000000]]};
+ const macro=core.developmentAlternatives(plan,model.calculate);
+ const r=core.developmentResourceAlternatives(plan,matrix,model.calculate,D.calculate,macro);
+ assert.equal(r.state,"calculated");
+ assert.ok(r.initial.minimumFraction<1);
+ assert.equal(r.fixedResources.state,"calculated");
+ assert.equal(r.fixedResources.alternative.growth,.5);
+ assert.ok(r.fixedResources.alternative.io.rows.every(row=>row.alpha>=1-1e-8));
+ assert.ok(r.fixedResources.alternative.macroRows.every(row=>row.gap<1e-8&&row.laborGap<1e-8));
+ assert.equal(r.fixedTarget.state,"calculated");
+ assert.ok(r.fixedTarget.requirements.spare>=40&&r.fixedTarget.requirements.spare<40.00001);
+ assert.equal(r.fixedTarget.requirements.schedule.length,4);
+ assert.ok(r.fixedTarget.io.rows.every(row=>row.alpha>=1-1e-8));
+ assert.ok(r.fixedTarget.io.rows.every(row=>row.investment<=r.fixedTarget.io.params.investment+1e-6&&row.actualImport<=r.fixedTarget.io.params.importLimit+1e-6));
+ const impossible={...matrix,effects:[[10000000]]};
+ assert.equal(core.developmentResourceAlternatives(plan,impossible,model.calculate,D.calculate,macro).fixedTarget.state,"outside_model");
+ const negative={...plan,variants:[{...plan.variants[0],params:{...params,growth:-1}}]};
+ assert.equal(core.developmentResourceAlternatives(negative,matrix,model.calculate,D.calculate,macro).state,"unsupported");
+ assert.equal(core.developmentResourceAlternatives(plan,matrix,model.calculate,D.calculate,{fixedResources:{state:"no_candidate"}}).fixedResources.state,"no_candidate");
+ console.log("Macro and IO resource correction: binding first period, exhaustive bounded search, capacity schedule, and limits checked");
+}

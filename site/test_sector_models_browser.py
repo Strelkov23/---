@@ -77,7 +77,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==8
+    assert scenario["schema"]==9
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -151,6 +151,20 @@ with sync_playwright() as p:
             assert all(row["laborGap"]<=1e-9*max(1,row["employmentNeed"],row["employmentAvailable"]) for row in alt["rows"])
     assert alternatives["fixedTarget"]["state"]=="calculated"
     assert alternatives["fixedTarget"]["alternative"]["params"]["growth"]==4
+    resources=scenario["resources"]
+    assert resources["state"]=="calculated" and resources["reference"]["rate"]==4
+    assert "Альтернативы с учётом межотраслевых ограничений" in page.locator("#dev-plan-result").inner_text()
+    assert len(resources["initial"]["rows"])==5
+    for io in [resources["initial"],resources["fixedTarget"]["io"],(resources["fixedResources"]["alternative"] or {}).get("io")]:
+        if io is None:continue
+        assert io["minimumFraction"]==min(row["alpha"] for row in io["rows"])
+        assert all(row["investment"]<=io["params"]["investment"]+1e-5 and row["actualImport"]<=io["params"]["importLimit"]+1e-5 for row in io["rows"])
+    if resources["fixedResources"]["state"]=="calculated":
+        fixed=resources["fixedResources"]["alternative"]
+        assert fixed["growth"]<=alternatives["fixedResources"]["alternative"]["params"]["growth"]
+        assert fixed["io"]["within"]
+    if resources["fixedTarget"]["state"]=="calculated":
+        assert resources["fixedTarget"]["io"]["within"] and resources["fixedTarget"]["macro"]["alternative"]["within"]
     finite_result(scenario)
     page.locator("#dev-plan-question").fill("Сценарии развития России на 5 лет с приоритетом промышленности")
     assert page.locator("#dev-plan-download").is_disabled()
