@@ -769,3 +769,20 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentInvestmentFinance({...plan,investment:159},a));
  console.log("Investment finance: sources, overlapping amortization, interest, gaps and tail repayment");
 }
+
+{
+ const D=require("./dynamic-plan.js"),R=require("./resource-plan.js"),matrix={names:["A","B"],output:[100000,100000],demand:[100000,100000],imports:[100000,100000],effects:[[100000,0],[0,200000]]};
+ const p={years:2,spare:10,investment:100,capitalRatio:1,depreciation:0,importLimit:20,allocation:"maximin",growth:[10,10]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:p,rows:D.calculate(matrix,p)}]};
+ const r=core.developmentJointInvestment(matrix,mix,R.solve,null,true);
+ assert.equal(r.state,"calculated");
+ assert.ok(Math.abs(r.total-35)<1e-4);
+ assert.ok(Math.abs(r.investment-5)<1e-4);
+ assert.ok(r.efficiency.certificateGap<1e-4);
+ const raw=R.solve([[1,1],[1,0]],[2,1],[1,1],{returnBasis:true});
+ assert.equal(raw.optimalBasis.indices.length,2);
+ assert.equal(raw.optimalBasis.rows.length,2);
+ assert.ok(raw.optimalBasis.rows.every(a=>a.length===5));
+ assert.equal(R.solve([[1]],[1],[1]).optimalBasis,undefined);
+ console.log("Stable investment reoptimization: alternate optima and optimal basis dimensions");
+}
