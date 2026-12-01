@@ -1003,3 +1003,24 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(run({...candidate,sha256:b}).rows[0].state,"source_unavailable");assert.equal(run(null).admittedObservations,0);
  console.log("Experimental admission: exact definitions, overlap, conflicts, closed-year cutoff and isolated scenario");
 }
+
+{
+ const hash="a".repeat(64),sha="b".repeat(64),nextHash="c".repeat(64),m={data_fingerprint:hash,built:"2026-12-01",files:Object.fromEntries(["compare.json","economic-ai-agents.json","economic-ai-discovery.json"].map(n=>[n,{sha256:sha}]))};
+ const base={schema:core.developmentSchema,fingerprint:hash,request:{target:4},source:{name:"compare.json",sha256:sha},base:{year:2025,gdp:1000},years:4,variants:[{id:"target",params:{growth:4},summary:{year:2029,gdp:1200,gap:100,laborGap:10}}]};
+ const codes=["NY.GDP.MKTP.KD","SL.TLF.TOTL.IN","SL.UEM.TOTL.ZS","NE.GDI.FTOT.ZS"],report={...base,agentBridge:{state:"calculated",fingerprint:hash,agentSource:{name:"economic-ai-agents.json",sha256:sha},rows:[{id:"sector",state:"constraint",agentState:"attention",queueState:"blocked",hints:[]}]},admission:{state:"calculated",fingerprint:hash,candidateSource:{name:"economic-ai-discovery.json",sha256:sha},rows:codes.map(code=>({code,state:"no_candidate",added:[]}))},forecastHealth:{state:"calculated",baseYear:2025,signals:[{id:"growth_shift",direction:"downshift"}]}};
+ const old=core.developmentRevisionSnapshot(base,m),a=core.developmentRevisionSnapshot(report,m),w=core.developmentRevisionAppend(null,old),w2=core.developmentRevisionAppend(w,a);
+ assert.equal(w2.versions.length,2);assert.equal(core.developmentRevisionAppend(w2,a),w2);
+ assert.equal(core.developmentResearchRevisionNeedsRefresh(undefined,m),true);assert.equal(core.developmentResearchRevisionNeedsRefresh(a.research,m),false);
+ assert.equal(core.developmentResearchRevisionCompare(old.research,a.research).state,"not_comparable");
+ const newer=structuredClone(report);newer.agentBridge.rows=[{id:"labor",state:"unknown",agentState:"waiting",queueState:"needs_data",hints:[{}]}];newer.admission.rows[0].state="experimental_extension";newer.admission.rows[0].added=["2025"];newer.forecastHealth.signals=[{id:"forecast_review",years:3}];
+ const m2={...m,files:{...m.files,"economic-ai-agents.json":{sha256:nextHash}}};newer.agentBridge.agentSource.sha256=nextHash;
+ assert.equal(core.developmentResearchRevisionNeedsRefresh(a.research,m2),true);
+ const b=core.developmentRevisionSnapshot(newer,m2),d=core.developmentResearchRevisionCompare(a.research,b.research);
+ assert.deepEqual(d.changedSources,["economic-ai-agents.json"]);assert.deepEqual(d.newTasks,["labor"]);assert.deepEqual(d.noLongerFlagged,["sector"]);assert.equal(d.admittedDelta,1);assert.deepEqual(d.newSignals,["forecast-3"]);
+ assert.equal(core.developmentRevisionAppend(w2,b).versions.length,3);
+ const missing=core.developmentResearchRevision({...base,agentBridge:{state:"unavailable"}},m);
+ assert.equal(core.developmentResearchRevisionCompare(a.research,missing).noLongerFlagged,null);
+ assert.equal(core.developmentResearchRevisionNeedsRefresh(missing,m),true);
+ assert.throws(()=>core.developmentRevisionAppend(w2,{...a,research:{...a.research,signals:["invented"]}}));
+ console.log("Research memory: backwards compatibility, changed sources, incomplete comparisons and bounded snapshots");
+}
