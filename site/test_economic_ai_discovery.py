@@ -126,6 +126,28 @@ class DiscoveryTests(unittest.TestCase):
         data=advance(data,set(),"2026-11-29T04:17:00+00:00",True,catalogue,observation,priority_codes=[code])
         self.assertEqual(calls,[1,1])
         self.assertNotIn(code,data["rows"])
+    def test_research_feedback_rechecks_incomplete_evidence(self):
+        from development_research_execution import CODES
+        missing,stale,short,conflict,complete=CODES["scenario-investment"]
+        queue={"tasks":[{"id":"scenario-investment","state":"needs_data"}]}
+        def finding(code,year,count):
+            return {"kind":"reference_observation","code":code,"year":year,"observations":count}
+        result={"closedYear":2025,"rows":[{"id":"scenario-investment","findings":[
+            finding(stale,2022,20),finding(short,2025,4),finding(conflict,2025,20),finding(complete,2025,20)
+        ]}],"admission":{"rows":[{"code":conflict,"state":"conflict"},{"code":complete,"state":"already_registered"}]}}
+        self.assertEqual(research_feedback_priorities(queue,result,set()),(missing,stale,short,conflict))
+        self.assertEqual(research_feedback_priorities(queue,result,{missing,conflict}),(stale,short))
+    def test_research_feedback_preserves_missing_first_and_allowlist(self):
+        from development_research_execution import CODES
+        labor=CODES["scenario-labor"];sector=CODES["scenario-sector"]
+        queue={"tasks":[{"id":"scenario-labor","state":"review_constraint"},{"id":"scenario-sector","state":"needs_data"},{"id":"scenario-unknown","state":"needs_data"}]}
+        result={"closedYear":2025,"rows":[
+            {"id":"scenario-labor","findings":[{"kind":"reference_observation","code":labor[0],"year":2020,"observations":10}]},
+            {"id":"scenario-sector","findings":[]},{"id":"scenario-unknown","findings":[]}
+        ],"admission":{"rows":[]}}
+        self.assertEqual(research_feedback_priorities(queue,result,set()),tuple(labor[1:])+tuple(sector)+(labor[0],))
+        self.assertNotIn("NY.TEST",research_feedback_priorities(queue,result,set()))
+        self.assertEqual(research_feedback_priorities({"tasks":[]},result,set()),())
     def test_no_prior_receipt(self):
         import tempfile
         from pathlib import Path
