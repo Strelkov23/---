@@ -3422,3 +3422,12 @@ console.log("16 agent coordination checks passed");}
  A.equal(C.serverKnowledgePlan(question,packet.cards,[],false,true).sources.length,5);
  A.equal(C.decisionActionSelection("Действие: [action-recheck]",["recheck"])[0].section,"dev-plan-decision-recheck");
 }
+
+// The browser uses the same exported allowlist validator as the core parser.
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ A.equal(C.validDecisionActions(["recheck","investment","chains","regions","budget","capacity","research","enterprises"]),true);
+ A.equal(C.validDecisionActions([]),true);
+ for(const a of [null,{},["recheck","recheck"],["constructor"],["__proto__"],["https://example.org"],[7],Array(9).fill("recheck")]) A.equal(C.validDecisionActions(a),false);
+ A.deepEqual(C.decisionActionSelection("Действие: [action-recheck]",["constructor"]),[]);
+}
