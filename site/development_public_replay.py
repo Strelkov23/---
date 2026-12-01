@@ -47,7 +47,9 @@ def summarize(report, manifest, end, target):
     checks=queue.scenario_checks(report,ref["id"])
     calibration=report.get("calibration",{})
     audit={"state":calibration.get("state","unavailable"),"accepted":[r["key"] for r in calibration.get("results",[]) if r.get("accepted") is True],"adopted":False}
-    return {"calibration":audit,"checks":checks,"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
+    sensitivity=report.get("investmentSensitivity",{})
+    investment_audit={"state":sensitivity.get("state","unavailable"),"requiredBudget":sensitivity.get("baseThreshold"),"tested":len(sensitivity.get("results",[]))}
+    return {"investmentSensitivity":investment_audit,"calibration":audit,"checks":checks,"fingerprint":report["fingerprint"],"built":manifest["built"],"modelSchema":report["schema"],
             "inputs":inputs(manifest),"verified":verified,**data}
 
 def prior_versions(previous, case_id, end, target):
@@ -63,7 +65,7 @@ def prior_versions(previous, case_id, end, target):
     return versions
 
 def append(versions,new):
-    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap","checks","calibration")
+    comparable=("modelSchema","inputs","verified","baseYear","endYear","growth","gdp","investmentGap","laborGap","checks","calibration","investmentSensitivity")
     if versions and all(versions[-1].get(k)==new[k] for k in comparable):
         return versions
     return (versions+[new])[-8:]

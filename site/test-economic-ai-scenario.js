@@ -372,3 +372,19 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.deepEqual(core.developmentCalibration([...history,future],plan,model.calculate),cal);
  console.log("Rolling calibration: common sample, held-out years, preserved target and fail-closed data checks passed");
 }
+
+{
+ const history=[];for(let year=2000;year<=2025;year++)history.push({year,gdp:1000*1.03**(year-2000),employment:100*1.005**(year-2000),investment:20+(year%3)});
+ const plan=core.developmentPlan(history,{endYear:null,years:5,target:4},2025,model.calculate);
+ const r=core.developmentInvestmentSensitivity(history,plan,model.calculate);
+ assert.equal(r.state,"calculated");assert.equal(r.results.length,36);assert.equal(r.thresholds.length,9);assert.equal(r.baseThreshold,27);
+ assert.equal(r.nominalReference.usedAsRealBudget,false);
+ const row=r.results.find(x=>x.capitalRatio===3&&x.depreciation===5&&x.budget===25);
+ assert.equal(row.within,false);assert.ok(row.gap>0);
+ assert.equal(r.results.find(x=>x.capitalRatio===3&&x.depreciation===5&&x.budget===30).within,true);
+ assert.deepEqual(r.results,core.developmentInvestmentSensitivity(history.map(x=>({...x,investment:90})),plan,model.calculate).results);
+ const neg=core.developmentPlan(history,{endYear:null,years:5,target:-10},2025,model.calculate);
+ assert.ok(core.developmentInvestmentSensitivity(history,neg,model.calculate).results.every(x=>x.requiredBudget===0&&x.within));
+ assert.throws(()=>core.developmentInvestmentSensitivity(history,plan,()=>[]));
+ console.log("Investment sensitivity: 36 combinations, funding identity and nominal/real separation checked");
+}

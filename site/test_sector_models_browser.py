@@ -78,7 +78,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==16
+    assert scenario["schema"]==17
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -242,6 +242,14 @@ with sync_playwright() as p:
         assert calibration["experimental"]["summary"]["year"]==scenario["base"]["year"]+scenario["years"]
         for x in calibration["results"]:
             if not x["accepted"]:assert x["proposed"]==x["baseline"]
+    sensitivity=scenario["investmentSensitivity"]
+    assert sensitivity["state"]=="calculated" and len(sensitivity["results"])==36
+    assert page.locator("#dev-plan-investment-sensitivity").count()==1
+    assert len(sensitivity["thresholds"])==9
+    for x in sensitivity["results"]:
+        assert math.isclose(x["requiredBudget"],max(0,x["capitalRatio"]*(sensitivity["rate"]+x["depreciation"])),rel_tol=1e-8,abs_tol=1e-8)
+        assert x["gap"]>=0
+    if sensitivity["nominalReference"]:assert sensitivity["nominalReference"]["usedAsRealBudget"] is False
     finite_result(scenario)
     page.locator("#dev-plan-watch-save").click()
     saved=page.evaluate("JSON.parse(localStorage.getItem('economic-development-watch-v1'))")

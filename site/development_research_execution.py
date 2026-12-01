@@ -13,7 +13,7 @@ CORP="economic-corporate-discovery.json"
 OBS="normalized-observations.json"
 LIMITS={WDI:16*1024*1024,CORP:4*1024*1024,OBS:96*1024*1024}
 CODES={
-    "scenario-investment":("NE.GDI.FTOT.ZS","NE.GDI.TOTL.ZS","NY.GNS.ICTR.ZS","NE.GDI.FTOT.KD.ZG"),
+    "scenario-investment":("NE.GDI.FTOT.KD","NE.GDI.FTOT.ZS","NE.GDI.TOTL.ZS","NY.GNS.ICTR.ZS","NE.GDI.FTOT.KD.ZG"),
     "scenario-labor":("SL.TLF.TOTL.IN","SL.EMP.TOTL.SP.ZS","SL.UEM.TOTL.ZS","SL.GDP.PCAP.EM.KD"),
     "scenario-sector":("NV.IND.MANF.KD.ZG","NE.IMP.GNFS.ZS","NV.IND.TOTL.KD.ZG"),
     "scenario-capacity":("NV.IND.MANF.KD.ZG",),
