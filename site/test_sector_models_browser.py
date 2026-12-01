@@ -77,7 +77,7 @@ with sync_playwright() as p:
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())
-    assert scenario["schema"]==10
+    assert scenario["schema"]==11
     assert scenario["fingerprint"]==manifest["data_fingerprint"]
     assert scenario["source"]["sha256"]==manifest["files"]["compare.json"]["sha256"]
     assert scenario["sector"]["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
@@ -175,6 +175,21 @@ with sync_playwright() as p:
         assert all(g["within"] for g in alt["regional"])
         assert all(r["alpha"]>=1-1e-8 for r in alt["ioRows"])
         assert all(r["gap"]<=1e-9*max(1,r["required"],r["budget"]) for r in alt["macroRows"])
+    assert "Темп развития при ограниченных доходах бюджета" in page.locator("#dev-plan-result").inner_text()
+    assert [x["revenueGrowth"] for x in rf["budgetScenarios"]]==[0,3,5,10]
+    previous=-1
+    for x in rf["budgetScenarios"]:
+        if x["state"]!="conditional":
+            assert x["alternative"] is None
+            continue
+        a=x["alternative"]
+        assert a["growth"]>=previous-1e-8
+        previous=a["growth"]
+        assert a["growth"]<=rf["fixedResources"]["alternative"]["growth"]+1e-8
+        assert a["financingEstablished"] is False
+        assert a["minimumDemandFraction"]>=1-1e-8
+        assert all(g["within"] for g in a["regional"])
+        assert all(y["deficit"]<=a["deficitLimit"]+1e-8*max(1,y["expenditure"]) for y in a["rows"])
     for alt in [rf["fixedTarget"],rf["fixedResources"]["alternative"]]:
         if not alt:continue
         f=alt["fiscal"]
