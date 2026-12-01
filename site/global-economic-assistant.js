@@ -521,11 +521,18 @@ function chatModeRoute(question,history,follow){
   const q=String(question??"").toLowerCase().replace(/ё/g,"е");
   if(/^показатель\s*:/iu.test(q))return true;
   if(explicitChatFormat(question)||/^(?:переведи|исправь текст|перепиши|сочини|напиши стих|расскажи анекдот)(?:\s|$|[,:.!?])/u.test(q))return false;
-  return /(?:^|[^\p{L}])(?:экономик\p{L}*|экономическ\p{L}*|ввп|врп|инфляц\p{L}*|безработиц\p{L}*|госплан\p{L}*|межотрасл\p{L}*|макроэконом\p{L}*|микроэконом\p{L}*|эконометр\p{L}*|инвестици\p{L}*|производительност\p{L}*|промышленност\p{L}*|импорт\p{L}*|экспорт\p{L}*|бюджет\p{L}*|денежн\p{L}*|центробанк\p{L}*|банк\p{L}*|статистик\p{L}*|аграрн\p{L}*|gdp|inflation|economics?|unemployment|investments?|джини|рента|издержк\p{L}*|планирован\p{L}*|прогнозирован\p{L}*|налог\p{L}*|дефлятор\p{L}*|леонтьев\p{L}*|логистик\p{L}*|импортозамещен\p{L}*|бедност\p{L}*|неравенств\p{L}*|занятост\p{L}*|кредит\p{L}*|торгов\p{L}*|финанс\p{L}*|monetary|fiscal|econometrics?|productivity|employment|inequality|leontief|manufacturing|agriculture|deflator|banking)(?=$|[^\p{L}])/u.test(q);
+  return /(?:^|[^\p{L}])(?:экономик\p{L}*|экономическ\p{L}*|ввп|врп|инфляц\p{L}*|безработиц\p{L}*|госплан\p{L}*|межотрасл\p{L}*|макроэконом\p{L}*|микроэконом\p{L}*|эконометр\p{L}*|инвестици\p{L}*|производительност\p{L}*|промышленност\p{L}*|импорт\p{L}*|экспорт\p{L}*|бюджет\p{L}*|денежн\p{L}*|центробанк\p{L}*|банк\p{L}*|статистик\p{L}*|аграрн\p{L}*|gdp|inflation|economics?|unemployment|investments?|джини|рента|издержк\p{L}*|планирован\p{L}*|прогнозирован\p{L}*|налог\p{L}*|дефлятор\p{L}*|леонтьев\p{L}*|логистик\p{L}*|импортозамещен\p{L}*|бедност\p{L}*|неравенств\p{L}*|занятост\p{L}*|кредит\p{L}*|торгов\p{L}*|финанс\p{L}*|monetary|fiscal|econometrics?|productivity|employment|inequality|leontief|manufacturing|agriculture|deflator|banking|себестоимост\p{L}*|амортизаци\p{L}*|капиталовложен\p{L}*|фондоотдач\p{L}*|рентабельност\p{L}*|дефицит\p{L}*|профицит\p{L}*|потреблени\p{L}*|предпринимательств\p{L}*|агропромышлен\p{L}*|сельскохозяйствен\p{L}*|машиностроени\p{L}*|металлурги\p{L}*|демографи\p{L}*|трудов\p{L}*|зарплат\p{L}*|заработн\p{L}*|сальдо|ликвидност\p{L}*|облигаци\p{L}*|монопол\p{L}*|субсиди\p{L}*|дотаци\p{L}*|тариф\p{L}*|depreciation|profitability|wages|subsidies|demography)(?=$|[^\p{L}])/u.test(q);
  }
  function localKnowledgeLookup(index,question,searcher,explicit=false){
   if((explicit!==true&&!localKnowledgeQuestion(question))||!searcher||typeof searcher.search!=="function"||typeof searcher.plan!=="function"||typeof searcher.words!=="function")return {query:"",hits:[]};
-  const query=String(question).trim().replace(/^(?:(?:что\s+такое|что\s+означает|расскажи\s+(?:об?|про)|объясни|дай\s+определение|как\s+устроен[аоы]?|what\s+is|explain)\s+)+/iu,"").replace(/^(?:кратко|подробно|простыми\s+словами)\s+/iu,"").replace(/[?!.]+$/u,"").trim();
+  let query=String(question).trim().replace(/[?!.]+$/u,"").trim();
+  // Strip only conversational wrappers at the start, in either order.
+  // Preserve dates, geographic qualifiers, identifiers and economic concepts.
+  for(let i=0;i<8;i++){
+   const next=query.replace(/^(?:(?:что\s+такое|что\s+означает|расскажи\s+(?:об?|про)|объясни|поясни|дай\s+определение|как\s+устроен[аоы]?|что\s+понимается\s+под|what\s+is|explain|define|кратко|подробно|простыми\s+словами|пожалуйста|briefly|in\s+simple\s+terms)(?:\s*[,:\u2014-]\s*|\s+))/iu,"").trim();
+   if(next===query)break;
+   query=next;
+  }
   if(!query)return {query:"",hits:[]};
   const groups=searcher.plan(query,true);
   const hits=searcher.search(index,query,{expand:true}).slice(0,64).map(r=>{

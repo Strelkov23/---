@@ -3495,3 +3495,20 @@ console.log("16 agent coordination checks passed");}
  A.equal(core.chatActionPlan("Публичный сценарий развития России на 30 лет").kind,"clarify");
  console.log("Published scenario explicit chat routing passed");
 }
+
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js"),S=require("./economic-search.js");
+ const docs=[{kind:"series",title:"Инфляция",description:"Индекс потребительских цен",href:"data-registry.html?id=cpi"}];
+ const postings=Object.create(null);for(const [i,d] of docs.entries())for(const w of S.words(d.title+" "+d.description))(postings[w]??=[]).push([i,2]);
+ const index={docs,postings};
+ for(const q of ["Кратко, объясни простыми словами инфляция?","Пожалуйста, поясни: инфляция","Что понимается под инфляция?"]){
+  const r=C.localKnowledgeLookup(index,q,S);
+  A.equal(r.query,"инфляция");A.equal(r.hits[0]?.href,docs[0].href);
+ }
+ for(const q of ["Что такое амортизация?","Себестоимость продукции","Фондоотдача предприятий","Рентабельность","Агропромышленный комплекс","Сельскохозяйственное производство","Машиностроение России","Заработная плата","Ликвидность","Демография","Explain depreciation"])A.equal(C.localKnowledgeQuestion(q),true,q);
+ for(const q of ["Переведи амортизация","Напиши стих о зарплате","Привет"])A.equal(C.localKnowledgeQuestion(q),false,q);
+ A.equal(C.localKnowledgeLookup(index,"Кратко объясни инфляция России в 2024 году",S).query,"инфляция России в 2024 году");
+ A.equal(C.localKnowledgeLookup(index,"Кратко объясни",S,true).hits.length,0);
+ console.log("Extended economic knowledge routing and wrapper normalization checks passed");
+}
