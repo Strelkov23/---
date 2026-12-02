@@ -353,6 +353,9 @@ import economic_ai_forecast_tournament
 economic_ai_forecast_tournament.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
 import economic_ai_forecast_trials
 economic_ai_forecast_trials.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
+import adaptive_forecast_review
+adaptive_review=adaptive_forecast_review.publish(out,m.now())
+page('adaptive-forecast-review.html',adaptive_forecast_review.render(adaptive_review))
 import economic_corporate_review
 economic_corporate_review.publish(out,Path('../history/published'),m.now())
 import economic_search
