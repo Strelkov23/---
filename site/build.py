@@ -369,6 +369,9 @@ import agent_coordination
 agent_coordination.publish(out,m.now())
 import research_synthesis
 research_synthesis.publish(out,m.now())
+import cloud_research_drafts
+cloud_report=cloud_research_drafts.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv and os.environ.get('ECONOMIC_AI_AUTONOMOUS')=='1',os.environ.get('ECONOMIC_AI_SERVER_URL',''))
+page('cloud-research-drafts.html',cloud_research_drafts.render(cloud_report))
 provenance.publish(page,out,m.now())
 import agent_release
 print('Research agent release gate: tasks',agent_release.validate(out))
