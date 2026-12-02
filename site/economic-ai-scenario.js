@@ -1845,6 +1845,37 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
       for(const r of supplement.series){if(typeof r.title!=="string"||typeof r.unit!=="string"||!r.values||r.planningEligible!==false)continue;const years=Object.keys(r.values).filter(y=>/^\d{4}$/.test(y)).sort();if(!years.length)continue;const year=years.at(-1);node("p",r.title+" · "+year+" г. · "+String(r.values[year])+" "+r.unit+(r.unitOrigin==="provider_title_and_definition"?" · единица подтверждена названием и описанием поставщика":""),screen);}
      }
     }
+    const invest=ex.investmentExperiment;
+    if(invest?.scope==="fixed_capital_growth_retrospective_only"&&invest.adopted===false&&invest.planningEligible===false){
+     const section=node("details","",detail);section.id="dev-plan-investment-experiment";node("summary","Эксперимент: динамика основного капитала",section);
+     node("p","Валовое накопление основного капитала в постоянных ценах 2015 года. Ретроспективная проверка годового прироста, не прогноз ВВП, не оценка потребности в инвестициях и не изменение модели.",section);
+     if(invest.state==="calculated"&&Number.isInteger(invest.firstYear)&&Number.isInteger(invest.lastYear)&&Number.isInteger(invest.observations)&&Array.isArray(invest.rows)&&invest.rows.length===5&&[invest.latestGrowth,invest.mae?.zero,invest.mae?.median5].every(Number.isFinite)){
+      const f=x=>x.toLocaleString("ru-RU",{maximumFractionDigits:2});
+      node("p",invest.firstYear+"–"+invest.lastYear+" · наблюдений: "+invest.observations+" · последний годовой прирост: "+f(invest.latestGrowth)+"%.",section);
+      node("p","MAE (п.п.): нулевой прирост "+f(invest.mae.zero)+"; медиана пяти предшествующих лет "+f(invest.mae.median5)+".",section);
+      for(const r of invest.rows)if(Number.isInteger(r.year)&&[r.actual,r.zero,r.median5].every(Number.isFinite))node("p",r.year+" · факт "+f(r.actual)+"% · медианная оценка "+f(r.median5)+"%",section);
+     }else node("p","Недостаточно непрерывных сопоставимых данных для эксперимента.",section);
+    }
+    const link=ex.investmentGDPLink;
+    if(link?.scope==="investment_gdp_paired_history_only"&&link.adopted===false&&link.planningEligible===false){
+     const section=node("details","",detail);section.id="dev-plan-investment-gdp-link";node("summary","Инвестиции и реальный рост ВВП",section);
+     node("p","Парное сравнение годовых темпов прироста. Корреляция не доказывает причинность, не определяет потребность в капитале и не заменяет расчётный коэффициент.",section);
+     if(link.state==="calculated"&&Number.isInteger(link.firstYear)&&Number.isInteger(link.lastYear)&&Array.isArray(link.rows)&&link.rows.length>=10&&link.rows.length<=110){
+      const f=x=>Number.isFinite(x)?x.toLocaleString("ru-RU",{maximumFractionDigits:3}):"не определена";
+      node("p",link.firstYear+"–"+link.lastYear+" · парных лет: "+link.rows.length+" · корреляция: "+f(link.full?.correlation)+". Последние 10 пар: "+f(link.recent?.correlation)+".",section);
+      const scroll=node("div","",section);scroll.className="table-scroll";const table=node("table","",scroll),header=table.createTHead().insertRow();
+      for(const label of ["Год","Накопление капитала, %","Реальный ВВП, %"])node("th",label,header);
+      const body=table.createTBody();
+      for(const r of link.rows){if(!Number.isInteger(r.year)||![r.investment,r.gdp].every(Number.isFinite))continue;const row=body.insertRow();for(const v of [r.year,f(r.investment),f(r.gdp)])node("td",String(v),row);}
+      const cases=(Array.isArray(d.cases)?d.cases:[]).filter(v=>v.state==="calculated"&&v.current?.fingerprint===d.fingerprint&&Number.isInteger(v.current.endYear)&&Number.isFinite(v.current.investmentGap)&&v.current.investmentGap>=0&&["within","constraint","unknown"].includes(v.current.checks?.investment));
+      if(cases.length){
+       node("h4","Связанные ограничения опубликованных сценариев",section);
+       node("p","Исторические темпы приведены для контекста. Условные инвестиционные разрывы рассчитаны отдельно и не выводятся из корреляции.",section);
+       const labels={within:"В пределах модели",constraint:"Ограничение",unknown:"Недостаточно данных"};
+       for(const v of cases)node("p",v.current.endYear+" г. · "+labels[v.current.checks.investment]+" · накопленный разрыв: "+f(v.current.investmentGap/1e9)+" млрд долл. в ценах 2015 г.",section);
+      }
+     }else node("p","Недостаточно сопоставимых годовых наблюдений.",section);
+    }
     const shadow=ex.shadowValidation;
     if(shadow?.scope==="retrospective_extension_check_only"&&shadow.planningEligibleCount===0&&Array.isArray(shadow.series)&&shadow.series.length<=16){
      const trial=node("details","",detail);trial.id="dev-plan-shadow-validation";node("summary","Пробная оценка прогноза на новых данных",trial);
