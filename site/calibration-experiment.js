@@ -19,7 +19,17 @@ const CalibrationExperiment=(()=>{
   });
   return {base:p,alternative:q,rows};
  }
- return {compare};
+ function screen(matrix,base,ratios,rates){
+  const p=A.parameters(base);
+  if(!Array.isArray(ratios)||!Array.isArray(rates)||!ratios.length||!rates.length||ratios.length*rates.length>25||new Set(ratios).size!==ratios.length||new Set(rates).size!==rates.length)throw Error('Invalid experiment grid');
+  const cases=[];
+  for(const capitalRatio of ratios)for(const depreciation of rates){
+   const r=compare(matrix,p,{capitalRatio,depreciation});
+   cases.push({capitalRatio,depreciation,rows:r.rows.map(v=>({id:v.id,deltaPP:v.deltaPP,deltaDemand:v.deltaDemand})),assumptionOnly:true});
+  }
+  return {base:p,cases};
+ }
+ return {compare,screen};
 })();
 if(typeof module!=='undefined')module.exports=CalibrationExperiment;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
