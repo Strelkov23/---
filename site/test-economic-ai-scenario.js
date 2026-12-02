@@ -431,6 +431,11 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
   assert.ok(x.allocated>=x.proportional-1e-6);assert.ok(x.allocated<=a.target+1e-6);
   assert.ok(x.imports<=x.importLimit+1e-6);assert.ok(x.sectors.every(z=>z.allocated<=z.target+1e-6&&z.output<=z.capacity+1e-6));
   if(x.relief)assert.ok(x.relief.allocated>=x.allocated-1e-6);
+  const q=x.resourceDiagnostics;
+  assert.equal(q.labor,null);assert.equal(q.imports.used,x.imports);assert.equal(q.imports.cap,x.importLimit);assert.equal(q.imports.shadow,x.importShadow);
+  assert.equal(q.capacity.length,matrix.names.length);
+  q.capacity.forEach((z,i)=>{assert.equal(z.name,matrix.names[i]);assert.equal(z.used,x.sectors[i].output);assert.equal(z.cap,x.sectors[i].capacity);assert.equal(z.shadow,x.sectors[i].shadow);});
+  for(const z of [q.imports,...q.capacity]){assert.equal(z.remaining,Math.max(0,z.cap-z.used));assert.equal(z.atLimit,Math.abs(z.cap-z.used)<=1e-6*Math.max(1,z.cap));assert.ok(z.shadow>=-1e-7);}
  }
  assert.ok(a.results.some(x=>x.gain>1e-6));
  assert.throws(()=>core.developmentChainAllocation(matrix,mix,()=>({x:[1e9,1e9]})));
@@ -439,11 +444,12 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  const constrained=core.developmentChainAllocation(matrix,lm,R.solve);
  assert.equal(constrained.laborConstrained,true);
  assert.ok(constrained.results.every(x=>x.laborUsed<=2+1e-6&&x.laborLimit===2&&(!x.relief||x.relief.laborUsed<=2+1e-6)));
+ for(const x of constrained.results){const q=x.resourceDiagnostics.labor;assert.equal(q.used,x.laborUsed);assert.equal(q.cap,2);assert.equal(q.remaining,Math.max(0,2-q.used));assert.equal(q.atLimit,Math.abs(2-q.used)<=2e-6);assert.ok(Number.isFinite(q.shadow)&&q.shadow>=-1e-7);}
  const invalid=structuredClone(lm);invalid.variants[0].rows.at(-1).requiredLabor+=1;
  assert.throws(()=>core.developmentChainAllocation(matrix,invalid,R.solve));
  const zero={...lp,labor:{...labor,cap:0}};
  const zm={...lm,variants:[{id:"uniform",params:zero,rows:D.calculate(matrix,zero)}]};
- assert.ok(core.developmentChainAllocation(matrix,zm,R.solve).results.every(x=>x.allocated<=1e-6));
+ assert.ok(core.developmentChainAllocation(matrix,zm,R.solve).results.every(x=>x.allocated<=1e-6&&x.resourceDiagnostics.labor.atLimit&&x.resourceDiagnostics.labor.remaining===0));
  console.log("Chain allocation: proportional baseline, resource constraints, primal/dual and import availability checks passed");
 }
 
