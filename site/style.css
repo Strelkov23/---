@@ -674,3 +674,20 @@ main :where(.table-scroll,.atlas-table){max-width:100%;min-width:0;overflow-x:au
 @media(max-width:950px){.ac-command{grid-template-columns:repeat(2,minmax(0,1fr))}.ac-workspace .ac-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.ac-command a{min-height:86px;padding:.65rem;font-size:.86rem}.ac-workspace .ac-filters{grid-template-columns:1fr}.ac-results{padding:.65rem}.ac-jump a{font-size:.76rem}}
 @media print{.ac-workspace{background:white!important;color:#172e39!important;box-shadow:none}.ac-workspace .ac-command,.ac-workspace .ac-jump,.ac-filters,.ac-results-head button{display:none}.ac-results,.ac-results td,.ac-results th{background:white!important;color:#172e39!important}.ac-workspace .ac-legend button{background:white;color:#172e39}.ac-results .table-scroll{overflow:visible}.ac-results table{min-width:0!important}}
+
+
+/* Analyst overview: five compact, readable, theme-aware report cards. */
+#ac-autonomy{margin-block:1.5rem;padding-block:1rem;border-block:1px solid currentColor}
+#ac-autonomy .ac-auto-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
+#ac-autonomy .ac-auto-card{display:flex;flex-direction:column;min-width:0;padding:14px;border:1px solid currentColor;border-radius:12px;gap:6px;overflow-wrap:anywhere}
+#ac-autonomy .ac-auto-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px}
+#ac-autonomy .ac-auto-head h3{margin:0;font-size:1rem}
+#ac-autonomy .ac-auto-head span{font-size:.77rem;border:1px solid currentColor;border-radius:5px;padding:2px 6px}
+#ac-autonomy .ac-auto-card[data-state=ready] .ac-auto-head span{color:inherit;border-color:#299c83}
+#ac-autonomy .ac-auto-card[data-state=review] .ac-auto-head span{color:inherit;border-color:#c89646}
+#ac-autonomy .ac-auto-card strong{font-size:clamp(1.5rem,3vw,2rem);font-variant-numeric:tabular-nums}
+#ac-autonomy .ac-auto-card p{margin:0;font-size:.9rem;line-height:1.45}
+#ac-autonomy .ac-auto-card small{font-size:.8rem}
+#ac-autonomy .ac-auto-card a{margin-top:auto;align-self:flex-start;padding-top:8px}
+#ac-autonomy button{min-height:44px}
+@media(max-width:520px){#ac-autonomy .ac-results-head{align-items:flex-start;flex-wrap:wrap}}
