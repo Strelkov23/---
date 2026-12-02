@@ -51,3 +51,26 @@ class Resume(unittest.TestCase):
         self.assertIsNone(d["rows"][1]["next_start"])
         d["rows"][0]["next_start"]="2028-01-01"
         with self.assertRaises(ValueError):r.quality(d,{"А":{"issn":"a"},"Б":{"issn":"b"}})
+
+    def test_persistent_rate_limit_backoff(self):
+        db=sqlite3.connect(":memory:");self.addCleanup(db.close)
+        stamp="2026-12-02T00:00:00+00:00"
+        with db:
+            self.assertEqual(l.record_rate_limit(db,stamp,"120"),"2026-12-02T00:02:00+00:00")
+        with db:
+            self.assertEqual(l.record_rate_limit(db,"2026-12-02T00:03:00+00:00","60"),"2026-12-02T01:03:00+00:00")
+        self.assertEqual(l.service_status(db,"2026-12-02T00:04:00+00:00")["consecutive_limits"],2)
+        with db:
+            self.assertEqual(l.record_rate_limit(db,"2026-12-02T01:04:00+00:00","86400"),"2026-12-03T01:04:00+00:00")
+        with db:l.clear_rate_limit(db)
+        self.assertEqual(l.service_status(db,stamp)["consecutive_limits"],0)
+        self.assertFalse(l.service_status(db,stamp)["cooldown"])
+
+    def test_legacy_backoff_and_no_network_during_cooldown(self):
+        db=sqlite3.connect(":memory:");self.addCleanup(db.close)
+        db.execute("create table literature_service(id integer primary key,limited_at text,retry_at text)")
+        db.execute("insert into literature_service values(1,?,?)",("2026-12-01T22:00:00+00:00","2026-12-02T02:00:00+00:00"))
+        with patch.dict(l.JOURNALS,{"x":"Журнал"},clear=True),patch.object(l,"fetch_batch") as fetch:
+            l.sync(db,"2026-12-02T00:00:00+00:00",True)
+            fetch.assert_not_called()
+        self.assertEqual(l.service_status(db,"2026-12-02T00:00:00+00:00")["consecutive_limits"],1)

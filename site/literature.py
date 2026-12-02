@@ -248,8 +248,30 @@ def retry_deadline(stamp,header):
 def service_status(db,stamp):
     db.execute("create table if not exists literature_service(id integer primary key check(id=1),limited_at text,retry_at text)")
     old=db.execute("select limited_at,retry_at from literature_service where id=1").fetchone()
-    if not old:return dict(cooldown=False,limited_at=None,retry_at=None)
-    return dict(cooldown=stamp_dt(old[1])>stamp_dt(stamp),limited_at=old[0],retry_at=old[1])
+    # Separate persistent counter preserves compatibility with older archives.
+    db.execute("create table if not exists literature_backoff(id integer primary key check(id=1),streak integer not null check(streak between 1 and 6))")
+    count=db.execute("select streak from literature_backoff where id=1").fetchone()
+    streak=count[0] if count else (1 if old else 0)
+    if not old:return dict(cooldown=False,limited_at=None,retry_at=None,consecutive_limits=0)
+    return dict(cooldown=stamp_dt(old[1])>stamp_dt(stamp),limited_at=old[0],retry_at=old[1],consecutive_limits=streak)
+
+def record_rate_limit(db,observed,header):
+    # First response follows Retry-After exactly (existing floor applies).
+    # Repeated rejection without a successful response increases the local floor,
+    # never shortens a provider-specified pause, and caps only our own backoff.
+    prior=service_status(db,observed)
+    streak=min(6,prior["consecutive_limits"]+1)
+    deadline=stamp_dt(retry_deadline(observed,header))
+    if streak>1:
+        deadline=max(deadline,stamp_dt(observed)+timedelta(hours=min(24,2**(streak-2))))
+    deadline=deadline.isoformat(timespec="seconds")
+    db.execute("insert or replace into literature_service values(1,?,?)",(observed,deadline))
+    db.execute("insert or replace into literature_backoff values(1,?)",(streak,))
+    return deadline
+
+def clear_rate_limit(db):
+    db.execute("delete from literature_service where id=1")
+    db.execute("delete from literature_backoff where id=1")
 
 def defer_journal(db,issn,deadline):
     # Do not claim a network check occurred. Preserve the last successful and actual check dates.
@@ -383,7 +405,14 @@ def sync(db, stamp, refresh):
     ordered=sorted(JOURNALS,key=lambda issn:checked.get(issn,""))
     # Backfill one previously imported journal per refresh; existing DOI records are not erased.
     backfill=next((issn for issn in JOURNALS if db.execute("select success from journal_checks where issn=? and success is not null",(issn,)).fetchone() and not db.execute("select 1 from literature_meta_checks where issn=?",(issn,)).fetchone()),None) if refresh else None
-    budget=resume.Budget(fetch_batch)
+    def tracked_fetch(*args,**kwargs):
+        data=fetch_batch(*args,**kwargs)
+        # Clear the consecutive failure streak only after a successful response.
+        if not isinstance(data,dict) or not isinstance(data.get("items"),list) or type(data.get("total-results")) is not int or data["total-results"]<0:
+            raise ValueError("Invalid Crossref response")
+        with db:clear_rate_limit(db)
+        return data
+    budget=resume.Budget(tracked_fetch)
     # Reserve one request for targeted backfill only if a catalogue already exists.
     # Ordinary journal refresh keeps its established ordering and priority.
     has_catalogue=bool(db.execute("select 1 from literature limit 1").fetchone())
@@ -443,9 +472,8 @@ def sync(db, stamp, refresh):
         except CrossrefRateLimited as err:
             limited=True
             observed=(stamp_dt(stamp)+timedelta(seconds=max(0,time.monotonic()-started))).isoformat(timespec='seconds')
-            deadline=retry_deadline(observed,err.retry_after)
             with db:
-                db.execute("insert or replace into literature_service values(1,?,?)",(observed,deadline))
+                deadline=record_rate_limit(db,observed,err.retry_after)
                 db.execute("insert into journal_checks values(?,null,?,?) on conflict(issn) do update set checked=excluded.checked,status=excluded.status",
                     (issn,observed,"Crossref HTTP 429; повтор не ранее "+deadline))
                 for pending in ordered[position+1:]:defer_journal(db,pending,deadline)
@@ -460,9 +488,8 @@ def sync(db, stamp, refresh):
             if budget.available():abstract_backfill(db,stamp,budget)
         except CrossrefRateLimited as err:
             observed=(stamp_dt(stamp)+timedelta(seconds=max(0,time.monotonic()-started))).isoformat(timespec='seconds')
-            deadline=retry_deadline(observed,err.retry_after)
             with db:
-                db.execute("insert or replace into literature_service values(1,?,?)",(observed,deadline))
+                deadline=record_rate_limit(db,observed,err.retry_after)
                 for pending in ordered:defer_journal(db,pending,deadline)
         except Exception as err:
             print("Crossref abstract backfill:",str(err)[:180])
