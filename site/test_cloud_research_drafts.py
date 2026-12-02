@@ -76,4 +76,47 @@ class CloudResearchTests(unittest.TestCase):
         self.assertEqual(len(cards),12)
         self.assertEqual(sum(r["kind"]=="paper" for r in cards),3)
         self.assertEqual(len({r["id"] for r in cards}),12)
+    def test_doaj_topic_relevance_and_provenance(self):
+        import economic_doaj as D
+        import cloud_research_history as H
+        import cloud_research_followup as F
+        d=D.blank()
+        def add(key,doi,topic,year=2025):
+            d["rows"][key]=dict(title="Manufacturing study",year=year,journal="Test",authors=["Author"],doi=doi,url="https://doaj.org/article/"+key,updated=STAMP,seen=STAMP,topics=[topic])
+        add("a"*32,"10.1234/industry","industry")
+        add("b"*32,"10.1234/industry","industry")
+        add("c"*32,"10.1234/finance","finance")
+        add("d"*32,"10.1234/future","industry",2027)
+        add("e"*32,"","industry")
+        context=[{"title":"Производственные мощности","question":"Как изменился выпуск?"}]
+        cards=C.doaj_cards(d,context,STAMP,set())
+        self.assertEqual([r["doi"] for r in cards],["10.1234/industry"])
+        self.assertEqual(cards[0]["scope"],"metadata_only")
+        self.assertNotIn("abstract_excerpt",cards[0])
+        self.assertEqual(C.doaj_cards(d,context,STAMP,{"10.1234/industry"}),[])
+        self.assertEqual(C.doaj_cards(d,[],STAMP,set()),[])
+        brief={"schema":1,"rows":[dict(BRIEF["rows"][0],title="Производственные мощности")]}
+        hashes=dict(HASHES,**{C.DOAJ_FILE:"c"*64})
+        result=C.build(AGENTS,brief,STAMP,hashes,True,C.ENDPOINT,requester=lambda *_:answer(dict(ROW,ref=cards[0]["id"])),doaj=d)
+        self.assertEqual(result["status"],"generated")
+        draft=result["draft"]
+        H.check_draft(draft)
+        history=H.advance(H.blank(),result,STAMP)
+        follow=F.collect(history,{"schema":1,"rows":[]},STAMP,{})
+        self.assertEqual(follow["rows"][0]["href"],"open-research.html")
+        self.assertIn("DOAJ",C.render(result))
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/C.FILE).write_text(json.dumps(result),encoding="utf-8")
+            (root/"data-manifest.json").write_text(json.dumps({"files":{C.FILE:provenance.file_info(root/C.FILE)}}))
+            self.assertEqual(C.prior_draft(root),draft)
+        with self.assertRaises(ValueError):H.check_draft(dict(draft,hashes=HASHES))
+        card=next(r for r in draft["evidence"] if r["kind"]=="paper")
+        card["abstract_excerpt"]="Unlicensed"
+        with self.assertRaises(ValueError):H.check_draft(draft)
+    def test_optional_source_hashes_are_bounded(self):
+        self.assertTrue(C.valid_hashes(HASHES))
+        self.assertTrue(C.valid_hashes(dict(HASHES,**{C.DOAJ_FILE:"c"*64,"calibration-research.json":"d"*64})))
+        self.assertFalse(C.valid_hashes(dict(HASHES,**{"arbitrary.json":"c"*64})))
+        self.assertFalse(C.valid_hashes({C.DOAJ_FILE:"c"*64}))
 if __name__=="__main__":unittest.main()
