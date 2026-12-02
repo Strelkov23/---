@@ -5,3 +5,17 @@ const a=R.create(s,p,meta),b=R.create(s,{...p,parent:'a',endValue:16},{...meta,i
 const official={rows:[{id:'x',year:2022,plan:8,actual:7,direction:'le',plan_source:'s',plan_vintage:'v',actual_source:'f',favorable_gap:1}]};
 let r=A.summarize([a,b,c],groups,official,2022);assert.equal(r.versions,3);assert.equal(r.local.total,2);assert.equal(r.local.met,1);assert.equal(r.local.deviation,1);assert.equal(r.public.met,1);assert.deepEqual(r.rows.map(x=>x.id),['b','c']);
 r=A.summarize([a,b,c],groups,official,2024);assert.equal(r.local.outside,2);assert.equal(r.public.total,0);assert.throws(()=>A.summarize([b],groups,official,2022));console.log('Analyst cockpit: terminal versions, independent scopes, missing and out-of-range goals OK');
+
+const filterFixture=[{id:'one',name:'План роста',title:'Инвестиции',status:'Цель достигнута'},{id:'two',name:'Отраслевой план',title:'Выпуск',status:'Отклонение от цели'},{id:'three',title:'Учёт труда',status:'Несовместимый ряд'},{id:'four',title:'ВВП',status:'Вне траектории'},{id:'five',title:'Инвестиции',status:'Нет факта'}];
+assert.deepEqual(A.filterRows(filterFixture,{status:'met'}).map(x=>x.id),['one']);
+assert.deepEqual(A.filterRows(filterFixture,{status:'deviation'}).map(x=>x.id),['two']);
+assert.deepEqual(A.filterRows(filterFixture,{status:'missing'}).map(x=>x.id),['three','five']);
+assert.deepEqual(A.filterRows(filterFixture,{status:'outside'}).map(x=>x.id),['four']);
+assert.deepEqual(A.filterRows(filterFixture,{query:'  ИНВЕСТИЦИИ  РОСТА '}).map(x=>x.id),['one']);
+assert.deepEqual(A.filterRows(filterFixture,{query:'учет'}).map(x=>x.id),['three']);
+assert.equal(A.filterRows(filterFixture,{status:'met',query:'выпуск'}).length,0);
+assert.throws(()=>A.filterRows(filterFixture,{status:'invalid'}));
+assert.equal(A.filterRows(filterFixture).length,5);
+const fs=require('node:fs'),html=fs.readFileSync(require('node:path').join(__dirname,'analyst-cockpit.html'),'utf8');
+for(const id of ['ac-year','ac-scope','ac-filter','ac-query','ac-reset','ac-export','ac-result-count','ac-table','ac-public-table','ac-local-results','ac-public-results'])assert.equal(html.split('id="'+id+'"').length,2,id);
+console.log('Analyst workspace: combined text/status filters, missing observations, empty results and unique control IDs OK');
