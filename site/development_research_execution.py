@@ -175,7 +175,8 @@ def shadow_method_screen(rows):
     mae=shadow_metrics(rows)
     wins=sum(abs(r["drift"]-r["actual"])<abs(r["last"]-r["actual"]) for r in rows)
     gain=(mae["last"]-mae["drift"])/mae["last"] if mae and mae["last"]>0 else None
-    state="insufficient_targets" if len(rows)<SHADOW_MIN_COMPARISON else "baseline_exact" if gain is None else "candidate_for_review" if gain>=SHADOW_MIN_GAIN and wins*2>len(rows) else "no_robust_gain"
+    if gain is not None and (not math.isfinite(gain) or abs(gain)>1e100):gain=None
+    state="insufficient_targets" if len(rows)<SHADOW_MIN_COMPARISON else "baseline_exact" if mae["last"]==0 else "candidate_for_review" if gain is not None and gain>=SHADOW_MIN_GAIN and wins*2>len(rows) else "no_robust_gain"
     return dict(state=state,targets=len(rows),wins=wins,relativeGain=gain,adopted=False)
 
 def shadow_validation(normalized,supplement,closed):
