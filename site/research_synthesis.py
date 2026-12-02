@@ -62,4 +62,6 @@ def publish(out,stamp):
     result=synthesize(*(data[n] for n in names[:-1]),data[names[-1]]["rows"],{n:provenance.sha(v) for n,v in raw.items()})
     result["built"]=stamp
     (out/"research-synthesis.json").write_text(json.dumps(result,ensure_ascii=False,allow_nan=False),encoding="utf-8")
+    import research_hypotheses
+    research_hypotheses.publish(out,stamp)
     return result
