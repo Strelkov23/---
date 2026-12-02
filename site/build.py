@@ -317,6 +317,9 @@ page('labor-productivity-review.html',labor_productivity_review.render(labor_rev
 import material_cost_review
 material_review=material_cost_review.publish(out,m.now())
 page('material-cost-review.html',material_cost_review.render(material_review))
+import capital_renewal_review
+capital_review=capital_renewal_review.publish(out,m.now())
+page('capital-renewal-review.html',capital_renewal_review.render(capital_review))
 page('machinery.html',Path('machinery.html').read_text())
 
 import bulletin
@@ -401,6 +404,9 @@ cloud_followup=cloud_research_followup.publish(out,m.now())
 page('cloud-research-followup.html',cloud_research_followup.render(cloud_followup))
 page('cloud-research-history.html',cloud_research_history.render(cloud_history)+'<section><p><a href="cloud-research-followup.html">Открыть очередь проверки исследований</a></p></section>')
 page('cloud-research-drafts.html',cloud_research_drafts.render(cloud_report)+'<section><p><a href="cloud-research-history.html">История облачных исследований</a></p></section>')
+import calibration_centre
+calibration_report=calibration_centre.publish(out,m.now(),dict(forecast=adaptive_review,capacity=capacity_review,labor=labor_review,material=material_review,capital=capital_review))
+page('calibration-centre.html',calibration_centre.render(calibration_report))
 provenance.publish(page,out,m.now())
 import agent_release
 print('Research agent release gate: tasks',agent_release.validate(out))
