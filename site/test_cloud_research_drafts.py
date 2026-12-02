@@ -45,4 +45,35 @@ class CloudResearchTests(unittest.TestCase):
             self.assertEqual(C.prior_draft(p),report["draft"])
             (p/C.FILE).write_text("{}")
             self.assertIsNone(C.prior_draft(p))
+
+    def test_scientific_evidence_license_and_metadata(self):
+        lic={"version":"vor","url":C.economic_abstracts.LICENSE,"start":"2025-01-01"}
+        p={"doi":"10.1234/abc","title":"Внешняя торговля и структура производства","authors":"А. Автор","journal":"Test Journal","published":"2025-02-01","topics":"Внешняя торговля","licensed_abstract":{"license":C.economic_abstracts.LICENSE,"text":"Проверяемый текст аннотации. "*60},"access":{"licenses":[lic]}}
+        q=dict(p,doi="10.1234/def",access={"licenses":[]})
+        z=dict(p,doi="10.1234/ghi",access={"licenses":[dict(lic,start="2027-01-01")]})
+        cards=C.evidence(AGENTS,BRIEF,{"articles":[p,q,z,p]},STAMP)
+        papers=[r for r in cards if r["kind"]=="paper"]
+        self.assertEqual(len(papers),3)
+        licensed=next(r for r in papers if r["doi"]=="10.1234/abc")
+        self.assertEqual(licensed["scope"],"licensed_abstract_excerpt")
+        self.assertEqual(len(licensed["abstract_excerpt"]),1000)
+        self.assertTrue(licensed["excerpt_truncated"])
+        self.assertTrue(all("abstract_excerpt" not in r and r["scope"]=="metadata_only" for r in papers if r is not licensed))
+        hashes=dict(HASHES,**{"literature.json":"c"*64})
+        report=C.build(AGENTS,BRIEF,STAMP,hashes,True,C.ENDPOINT,requester=lambda *_:answer(dict(ROW,ref=licensed["id"])),literature={"articles":[p,q,z]})
+        self.assertEqual(report["status"],"generated")
+        self.assertIn("CC BY 4.0",C.render(report))
+        self.assertIn("А. Автор",C.render(report))
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/C.FILE).write_text(json.dumps(report,ensure_ascii=False),encoding="utf-8")
+            (root/"data-manifest.json").write_text(json.dumps({"files":{C.FILE:provenance.file_info(root/C.FILE)}}))
+            self.assertEqual(C.prior_draft(root),report["draft"])
+    def test_scientific_evidence_bounded_with_many_signals(self):
+        rows=[dict(BRIEF["rows"][0],id="trade-"+str(i)) for i in range(20)]
+        papers={"articles":[{"doi":"10.1234/"+str(i),"title":"Trade and manufacturing","published":"2025","authors":"A. Author"} for i in range(8)]}
+        cards=C.evidence({"schema":1,"agents":[]},{"schema":1,"rows":rows},papers,STAMP)
+        self.assertEqual(len(cards),12)
+        self.assertEqual(sum(r["kind"]=="paper" for r in cards),3)
+        self.assertEqual(len({r["id"] for r in cards}),12)
 if __name__=="__main__":unittest.main()
