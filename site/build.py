@@ -332,6 +332,9 @@ import economic_web_crawl
 economic_web_crawl.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
 import economic_eurostat_trade
 economic_eurostat_trade.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
+import economic_imf_reference
+imf_reference=economic_imf_reference.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
+page('imf-reference.html',economic_imf_reference.render(imf_reference))
 import economic_corporate_monitor
 economic_corporate_monitor.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
 import economic_corporate_discovery
