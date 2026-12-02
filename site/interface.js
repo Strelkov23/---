@@ -7,7 +7,7 @@ const InterfaceMode=(()=>{
  function disclosure(mode,workspace=false){return mode==='professional'||(mode==='analytical'&&workspace)}
  function description(mode){return descriptions[normalize(mode)]}
  function matches(text,category,q,c){const norm=x=>String(x??'').toLowerCase().replaceAll('ё','е').trim();return (!c||category===c)&&norm(q).split(/\s+/).filter(Boolean).every(w=>norm(text).includes(w))}
- function filterTools(items,q){return items.map(text=>matches(text,'',q,''))}
+ function filterTools(items,q){return items.map(item=>matches(typeof item==='string'?item:[item?.text,item?.terms].join(' '),'',q,''))}
  function theme(value){return ['light','dark','system'].includes(value)?value:'light'}
  function effectiveTheme(value,systemDark){const m=theme(value);return m==='system'?(systemDark?'dark':'light'):m}
  return {normalize,preference,disclosure,description,matches,filterTools,theme,effectiveTheme}
@@ -47,7 +47,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
  const hub=document.getElementById('hub-query');
  if(hub){
   const cards=[...document.querySelectorAll('#hub-tools article')],status=document.getElementById('hub-status');
-  const update=()=>{const visible=InterfaceMode.filterTools(cards.map(c=>c.textContent),hub.value);cards.forEach((c,i)=>c.hidden=!visible[i]);status.textContent='Найдено инструментов: '+visible.filter(Boolean).length+' из '+cards.length};
+  const update=()=>{const visible=InterfaceMode.filterTools(cards.map(c=>({text:c.textContent,terms:c.dataset.taskTerms||''})),hub.value);cards.forEach((c,i)=>c.hidden=!visible[i]);status.textContent='Найдено инструментов: '+visible.filter(Boolean).length+' из '+cards.length};
   hub.oninput=update;update();
  }
  const form=document.getElementById('glossary-form');if(!form)return;
