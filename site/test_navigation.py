@@ -40,7 +40,11 @@ class NavTests(unittest.TestCase):
         self.assertEqual(n.section_index("unknown.html","plain"),"plain")
     def test_task_queries(self):
         rows={r["href"]:r for r in n.search_entries()}
-        self.assertEqual(len(n.TASK_QUERIES),17)
+        self.assertEqual(len(n.TASK_QUERIES),22)
+        for href in ("statistical-discovery.html","automatic-scenarios.html","open-research.html","research-hypotheses.html","cloud-research-drafts.html"):
+            self.assertIn(href,n.TASK_QUERIES)
+            self.assertIn(href,rows)
+            self.assertIsNotNone(n.current_group(href))
         for href,queries in n.TASK_QUERIES.items():
             self.assertIn(href,rows)
             self.assertEqual(rows[href]["questions"],list(queries))
