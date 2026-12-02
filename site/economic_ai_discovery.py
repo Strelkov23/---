@@ -15,6 +15,7 @@ BATCH=6
 MAX_BATCH=8
 RETRY_BATCH=2
 REFRESH_DAYS=30
+PRIORITY_REFRESH_DAYS=7
 PRIORITY_CATALOG_DAYS=2
 PREFIXES=("NV.","NY.","NE.","BX.","BM.","BN.","FS.","FM.","FP.","SL.","SP.","EG.","AG.","GB.","IT.","IS.","IC.","GC.","DT.","TX.","TM.")
 NOTE="Пилот расширения WDI: оригинальные названия и единицы поставщика; при пустой единице см. название и методику. Годовые наблюдения России, не независимая оценка всей экономики. Не заменяет основной каталог."
@@ -113,7 +114,13 @@ def planning_priorities(previous,excluded,stamp):
         return ()
 
 def refresh_queue(rows,stamp,priority_codes=()):
-    eligible=[(code,r) for code,r in rows.items() if r["status"]!="metadata_missing" and due(r["checked"],stamp,REFRESH_DAYS if r["status"] in ("ok","empty") else 2)]
+    priority={code:i for i,code in enumerate(planning_codes(priority_codes))}
+    # A validated research gap can accelerate its own existing indicator,
+    # not the entire catalogue. Error backoff and the global budget remain intact.
+    def interval(code,row):
+        if row["status"] not in ("ok","empty"):return 2
+        return PRIORITY_REFRESH_DAYS if code in priority else REFRESH_DAYS
+    eligible=[(code,r) for code,r in rows.items() if r["status"]!="metadata_missing" and due(r["checked"],stamp,interval(code,r))]
     new=sorted((x for x in eligible if x[1]["checked"] is None),key=lambda x:x[0])
     regular=sorted((x for x in eligible if x[1]["checked"] is not None and x[1]["status"]!="error"),key=lambda x:(x[1]["checked"],x[0]))
     retry=sorted((x for x in eligible if x[1]["status"]=="error" and x[1]["checked"] is not None),key=lambda x:(x[1]["checked"],x[0]))[:RETRY_BATCH]
@@ -123,7 +130,6 @@ def refresh_queue(rows,stamp,priority_codes=()):
     for pool in (retry,):
         selected.extend(pool[:budget])
     # Reserve at most two non-error slots, without overriding due dates or retry caps.
-    priority={code:i for i,code in enumerate(planning_codes(priority_codes))}
     targeted=sorted([x for x in regular+new if x[0] in priority],key=lambda x:(x[1]["checked"] or "",priority[x[0]]))[:min(PRIORITY_BATCH,budget-len(selected))]
     selected.extend(targeted)
     used={code for code,_ in targeted}
