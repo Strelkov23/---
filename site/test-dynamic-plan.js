@@ -186,3 +186,19 @@ assert.equal(forecastEvidence.cards.length,2);
 assert.throws(()=>evidence.packet('forecast',{folds:[]},{},meta));
 assert.throws(()=>evidence.packet('price',{basket:NaN,basketImport:1,basketResidual:2,rows:[{}]},{},meta));
 console.log('Model evidence: bounded cards, provenance and checked results verified');
+
+
+{
+ const A=require('./analyst-scenario.js'),base={...A.defaults,years:3,spare:0,investment:10,capitalRatio:1,depreciation:0,importLimit:100,growth:5};
+ const r=A.run(m,base);
+ assert.equal(r.variants.length,3);
+ const exact=d.compare(m,{...base,growth:[5,5],allocation:'maximin'});
+ r.variants.forEach((v,i)=>{assert.deepEqual(v.rows,exact[i].rows);assert.deepEqual(v.terminal,v.rows.at(-1));assert.equal(v.cumulativeDemand,v.rows.reduce((s,a)=>s+a.actualDemand,0));});
+ const zero=A.run(m,{...base,importLimit:0});
+ assert.ok(zero.variants.every(v=>v.rows.every(a=>a.alpha===0&&a.actualImport===0)));
+ assert.throws(()=>A.run(m,{...base,growth:-1}));assert.throws(()=>A.run(m,{...base,years:2.5}));assert.throws(()=>A.run(m,{...base,investment:NaN}));
+ const html=fs.readFileSync(path.join(__dirname,'analyst-scenario-panel.html'),'utf8');
+ for(const k of Object.keys(A.specs))assert.equal(html.split('id="asc-'+k+'"').length,2);
+ for(const id of ['asc-form','asc-run','asc-reset','asc-export','asc-status','asc-graph','asc-result'])assert.equal(html.split('id="'+id+'"').length,2);
+ console.log('Analyst scenario console: verified solver parity, constraints, validation and controls');
+}
