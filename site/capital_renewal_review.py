@@ -2,6 +2,7 @@
 import json,html,math,statistics
 from collections import Counter
 import provenance
+import reference_backtest as B
 FILE="capital-renewal-review.json"
 NOTE="Исторические ориентиры состояния основных фондов по видам деятельности. Коэффициенты обновления и выбытия имеют разные знаменатели; их разность не является чистым приростом мощности. Бухгалтерский износ не равен физическому выбытию. Стоимость фондов в текущей оценке не является капиталоёмкостью прироста выпуска. Автоматический перенос этих величин в межотраслевые модели запрещён."
 STATES=("missing","short_history","source_changed","stale","reference")
@@ -33,7 +34,11 @@ def collect(data,stamp,hashes):
             # value at year end. This is an implied accounting amount, not capex.
             renewal_amount=last["stock_mrub"]*last["renewal_pct"]/100
             if not math.isfinite(renewal_amount):raise ValueError("Invalid implied renewal amount")
-        rows.append(dict(code=code,title=last["title"],years=years,source=last["source"],tables=last["tables"],values=values,state=state,medians=medians,ranges=ranges,wear_change_pp=wear_change,implied_new_assets_mrub=renewal_amount,stock_mrub=last["stock_mrub"] if positive(last.get("stock_mrub")) else None,model_admission="not_admitted",capital_ratio=None,capacity_depreciation=None))
+        history={}
+        for k in FIELDS:
+            vals={y:r[k] for y,r in by.items() if percent(r.get(k)) and all(r.get(a) and r[a]==last.get(a) for a in ("title","source","tables"))}
+            history[k]=B.compare(vals,2)
+        rows.append(dict(reference_test=history,code=code,title=last["title"],years=years,source=last["source"],tables=last["tables"],values=values,state=state,medians=medians,ranges=ranges,wear_change_pp=wear_change,implied_new_assets_mrub=renewal_amount,stock_mrub=last["stock_mrub"] if positive(last.get("stock_mrub")) else None,model_admission="not_admitted",capital_ratio=None,capacity_depreciation=None))
     counts=Counter(r["state"] for r in rows)
     return dict(schema=1,built=stamp,note=NOTE,source_note=data.get("note",""),verification=data.get("verification",""),hashes=hashes,counts={k:counts[k] for k in STATES},rows=rows)
 def publish(out,stamp):
@@ -50,4 +55,11 @@ def render(d):
     for r in d["rows"]:
         values=(r["title"]," / ".join(map(str,r["years"])),*[fmt(r["medians"][k]) for k in FIELDS],fmt(r["wear_change_pp"]),fmt(r["implied_new_assets_mrub"]),LABELS[r["state"]])
         parts.append('<tr>'+''.join('<td>'+e(v)+'</td>' for v in values)+'</tr>')
+    parts.append('</tbody></table></div></section><section><h2>Проверка исторических ориентиров</h2><p>Для каждого вида деятельности и каждого показателя отдельно: прогноз следующего наблюдения по последнему значению и медиане двух предыдущих лет; средняя абсолютная ошибка в процентных пунктах. Используется текущая редакция истории, а не архив прежних публикаций. Менее пяти контрольных лет — малая выборка, вывод о превосходстве метода не делается. Коэффициенты в модель не переносятся.</p><div class="table-scroll"><table><thead><tr><th>Вид деятельности</th><th>Показатель</th><th>Контрольных лет</th><th>Ошибка последнего значения, п.п.</th><th>Ошибка медианы, п.п.</th><th>Состояние</th></tr></thead><tbody>')
+    names={"wear_pct":"Износ","renewal_pct":"Обновление","disposal_pct":"Выбытие"}
+    states={"unavailable":"Нет проверки","small_sample":"Малая выборка","review_only":"Требуется исследование"}
+    for r in d["rows"]:
+        for k,h in r.get("reference_test",{}).items():
+            values=(r["title"],names[k],h["targets"],fmt(h["mae"].get("last")),fmt(h["mae"].get("median")),states[h["state"]])
+            parts.append('<tr>'+''.join('<td>'+e(v)+'</td>' for v in values)+'</tr>')
     return ''.join(parts)+'</tbody></table></div></section>'

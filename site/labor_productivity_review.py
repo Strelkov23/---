@@ -2,6 +2,7 @@
 import json,math,html,statistics
 from collections import Counter
 import provenance
+import reference_backtest as B
 FILE="labor-productivity-review.json"
 NOTE="Ориентиры изменения ВДС на занятого по трём укрупнённым секторам WDI в постоянных долларах 2015 года. Исторический темп не прогноз. Условное изменение потребности в занятых при неизменной реальной ВДС рассчитывается отдельно. Это не трудоёмкость валового выпуска, не часы труда и не коэффициенты 19 групп межотраслевого баланса. Автоматический перенос в структурную модель запрещён."
 SECTORS=("agriculture","industry","services")
@@ -36,7 +37,10 @@ def collect(data,stamp,hashes):
             cagr=100*((values[-1]/values[0])**(1/5)-1)
             labor=100*(1/(1+median/100)-1)
             if not all(math.isfinite(x) for x in changes+[median,cagr,low,high,labor]):raise ValueError("Invalid productivity arithmetic")
-        rows.append(dict(sector=sector,title=last.get("title",sector),source=last.get("productivity_source"),source_checked=last.get("productivity_checked"),last_year=end if by else None,years=years,productivity=values,annual_changes_pct=changes,median_annual_growth_pct=median,cagr_pct=cagr,min_growth_pct=low,max_growth_pct=high,conditional_employment_change_pct=labor,state=state,model_admission="not_admitted"))
+        compatible_values={y:r['productivity_usd2015_per_worker'] for y,r in by.items() if positive(r.get('productivity_usd2015_per_worker')) and r.get('productivity_source') and r.get('productivity_source')==last.get('productivity_source') and r.get('title')==last.get('title')}
+        growth={y:100*(v/compatible_values[y-1]-1) for y,v in compatible_values.items() if y-1 in compatible_values}
+        history=B.compare(growth,3)
+        rows.append(dict(reference_test=history,sector=sector,title=last.get("title",sector),source=last.get("productivity_source"),source_checked=last.get("productivity_checked"),last_year=end if by else None,years=years,productivity=values,annual_changes_pct=changes,median_annual_growth_pct=median,cagr_pct=cagr,min_growth_pct=low,max_growth_pct=high,conditional_employment_change_pct=labor,state=state,model_admission="not_admitted"))
     counts=Counter(r["state"] for r in rows)
     return dict(schema=1,built=stamp,note=NOTE,closed_year=closed,hashes=hashes,counts={k:counts[k] for k in STATES},rows=rows)
 def publish(out,stamp):
@@ -56,4 +60,11 @@ def render(d):
     parts.append('</tbody></table></div>')
     for r in d["rows"]:
         parts.append('<details><summary>'+e(r["title"])+' — исходные наблюдения</summary><p>Источник: '+e(r["source"])+'; проверка: '+e(r["source_checked"])+'</p><table><thead><tr><th>Год</th><th>ВДС на занятого</th></tr></thead><tbody>'+''.join('<tr><td>'+e(y)+'</td><td>'+e(fmt(v))+'</td></tr>' for y,v in zip(r["years"],r["productivity"]))+'</tbody></table></details>')
-    return ''.join(parts)+'</section>'
+    parts.append('</section><section><h2>Историческая проверка темпов производительности</h2><p>Последний наблюдавшийся темп сравнивается с медианой трёх предыдущих темпов. Оценка ведётся только на последовательных наблюдениях одного источника. Ошибки в процентных пунктах; текущая редакция истории. Не менее пяти контрольных лет требуется для дальнейшего исследования; ни один метод не принимается автоматически.</p><div class="table-scroll"><table><thead><tr><th>Сектор</th><th>Контрольных лет</th><th>Ошибка последнего темпа</th><th>Ошибка медианы</th><th>Состояние</th></tr></thead><tbody>')
+    states={"unavailable":"Нет проверки","small_sample":"Малая выборка","review_only":"Требуется исследование"}
+    for r in d["rows"]:
+        h=r.get("reference_test")
+        if h:
+            values=(r["title"],h["targets"],fmt(h["mae"].get("last")),fmt(h["mae"].get("median")),states[h["state"]])
+            parts.append('<tr>'+''.join('<td>'+e(v)+'</td>' for v in values)+'</tr>')
+    return ''.join(parts)+'</tbody></table></div></section>'

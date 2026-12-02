@@ -36,4 +36,36 @@ class CapitalReviewTests(unittest.TestCase):
         self.assertIn(d["note"],C.render(report))
         self.assertIn(d["verification"],C.render(report))
         self.assertEqual(C.collect({"assets":[]},STAMP,{})["rows"],[])
+class ReferenceBacktestTests(unittest.TestCase):
+    def test_paired_errors_and_future_exclusion(self):
+        import reference_backtest as B
+        r=B.compare({2022:1,2023:2,2024:3})
+        self.assertEqual(r["targets"],1)
+        self.assertEqual(r["mae"],{"last":1,"median":1.5})
+        self.assertEqual(r["state"],"small_sample")
+        self.assertEqual(r["rows"][0],B.compare({2022:1,2023:2,2024:3,2025:99})["rows"][0])
+        self.assertEqual(r["admission"],"not_admitted")
+    def test_missing_and_bounded(self):
+        import reference_backtest as B
+        self.assertEqual(B.compare({2020:1,2022:3,2023:4})["targets"],0)
+        r=B.compare({y:y for y in range(1991,2026)})
+        self.assertEqual(r["targets"],8)
+        self.assertEqual(r["state"],"review_only")
+        with self.assertRaises(ValueError):B.compare({2024:float("nan")})
+    def test_capital_history_and_incompatible_source(self):
+        d=fixture()
+        r=C.collect(d,STAMP,{})["rows"][0]["reference_test"]["disposal_pct"]
+        self.assertEqual(r["targets"],1)
+        self.assertEqual(r["mae"]["last"],1)
+        d["assets"][1]["source"]="other"
+        self.assertEqual(C.collect(d,STAMP,{})["rows"][0]["reference_test"]["disposal_pct"]["targets"],0)
+    def test_labor_history(self):
+        import labor_productivity_review as L
+        data={"broad":[dict(sector="industry",year=y,title="Промышленность",productivity_source="same",productivity_usd2015_per_worker=100*1.1**(y-2018)) for y in range(2018,2026)]}
+        report=L.collect(data,STAMP,{})
+        r=next(r for r in report["rows"] if r["sector"]=="industry")
+        self.assertEqual(r["reference_test"]["targets"],4)
+        self.assertAlmostEqual(r["reference_test"]["mae"]["median"],0)
+        self.assertEqual(r["reference_test"]["state"],"small_sample")
+        self.assertIn("Историческая проверка",L.render(report))
 if __name__=="__main__":unittest.main()
