@@ -405,7 +405,11 @@ import calibration_history
 calibration_memory=calibration_history.publish(out,Path('../history/published'),m.now())
 import calibration_research
 calibration_tasks=calibration_research.publish(out,m.now())
-page('calibration-centre.html',calibration_centre.render(calibration_report)+calibration_history.render(calibration_memory)+calibration_research.render(calibration_tasks))
+import calibration_acquisition
+calibration_needs=calibration_acquisition.publish(out,m.now())
+import primary_evidence_coverage
+primary_coverage=primary_evidence_coverage.publish(out,m.now())
+page('calibration-centre.html',calibration_centre.render(calibration_report)+calibration_history.render(calibration_memory)+calibration_research.render(calibration_tasks)+calibration_acquisition.render(calibration_needs)+primary_evidence_coverage.render(primary_coverage))
 import cloud_research_drafts
 cloud_report=cloud_research_drafts.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv and os.environ.get('ECONOMIC_AI_AUTONOMOUS')=='1',os.environ.get('ECONOMIC_AI_SERVER_URL',''))
 import cloud_research_history

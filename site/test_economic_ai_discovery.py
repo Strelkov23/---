@@ -225,6 +225,33 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(calibration_priorities(root,set(),"2027-01-01T00:00:00+00:00"),())
             p.write_text(json.dumps(dict(d,extra=True)))
             self.assertEqual(calibration_priorities(root,set(),STAMP),())
+    def test_calibration_acquisition_verified_feedback(self):
+        import tempfile,json,provenance
+        from pathlib import Path
+        import calibration_acquisition as A
+        from economic_ai_discovery import combine_priorities
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            for ident,title,file,sources,need,codes in A.SPECS:
+                for n in sources:(root/n).write_text("{}")
+                report=dict(schema=1,built=STAMP,hashes={n:provenance.file_info(root/n)["sha256"] for n in sources},rows=[dict(state="reference",model_admission="not_admitted")])
+                (root/file).write_text(json.dumps(report))
+            d=A.publish(root,STAMP)
+            self.assertEqual(len(d["rows"]),4)
+            self.assertTrue(all(r["admission"]=="not_admitted" for r in d["rows"]))
+            files={p.name:provenance.file_info(p) for p in root.glob("*.json")}
+            manifest=dict(schema=provenance.SCHEMA,files=files,data_fingerprint=provenance.fingerprint(files))
+            (root/"data-manifest.json").write_text(json.dumps(manifest))
+            expected=A.priorities(root,set(),STAMP)
+            self.assertIn("SL.TLF.TOTL.IN",expected)
+            self.assertIn("NE.GDI.FTOT.KD",expected)
+            self.assertIn("NV.IND.MANF.KD.ZG",expected)
+            self.assertEqual(A.priorities(root,{expected[0]},STAMP),tuple(x for x in expected if x!=expected[0]))
+            self.assertEqual(A.priorities(root,set(),"2027-01-01T00:00:00+00:00"),())
+            self.assertEqual(combine_priorities(("GC.DOD.TOTL.GD.ZS","GC.XPN.TOTL.GD.ZS"),("NE.GDI.FTOT.KD",),("SL.TLF.TOTL.IN",))[:3],("GC.DOD.TOTL.GD.ZS","NE.GDI.FTOT.KD","SL.TLF.TOTL.IN"))
+            (root/"capital-data.json").write_text('{"tampered":true}')
+            self.assertEqual(A.priorities(root,set(),STAMP),())
+            self.assertIn("Потребности моделей",A.render(d))
     def test_analyst_queue_reports_actual_attempts_and_priority_cooldown(self):
         import statistical_discovery_coverage as C
         labor="SL.TLF.TOTL.IN"

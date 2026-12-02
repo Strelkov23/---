@@ -71,6 +71,10 @@ def planning_codes(codes):
     allowed={code for group in CODES.values() for code in group}
     return tuple(dict.fromkeys(code for code in codes if isinstance(code,str) and code in allowed))[:PLANNING_SLOTS]
 
+def combine_priorities(*groups):
+    # Round-robin research sources within the existing exact-code allowlist.
+    return planning_codes(g[i] for i in range(max(map(len,groups),default=0)) for g in groups if i<len(g))
+
 def research_feedback_priorities(queue,execution_result,excluded):
     """Prioritize unresolved evidence gaps in validated scenario receipts.
     Finding an observation is not equivalent to finding a usable time series.
@@ -235,7 +239,8 @@ def publish(out,previous,excluded,stamp,refresh):
         data=json.loads(path.read_text(encoding="utf-8"))
     priority=planning_priorities(previous,excluded,stamp) if refresh else ()
     if refresh:
-        priority=planning_codes(priority+calibration_priorities(previous,excluded,stamp))
+        from calibration_acquisition import priorities as evidence_priorities
+        priority=combine_priorities(priority,calibration_priorities(previous,excluded,stamp),evidence_priorities(previous,excluded,stamp))
     data=advance(data,excluded,stamp,refresh,priority_codes=priority)
     (out/FILE).write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
     return data
