@@ -382,7 +382,10 @@ subprocess.run(['node','automatic-scenario-screen.js',str(out),m.now()],check=Tr
 automatic_scenario_page.publish(page,out)
 import cloud_research_drafts
 cloud_report=cloud_research_drafts.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv and os.environ.get('ECONOMIC_AI_AUTONOMOUS')=='1',os.environ.get('ECONOMIC_AI_SERVER_URL',''))
-page('cloud-research-drafts.html',cloud_research_drafts.render(cloud_report))
+import cloud_research_history
+cloud_history=cloud_research_history.publish(out,Path('../history/published'),cloud_report,m.now())
+page('cloud-research-history.html',cloud_research_history.render(cloud_history))
+page('cloud-research-drafts.html',cloud_research_drafts.render(cloud_report)+'<section><p><a href="cloud-research-history.html">История облачных исследований</a></p></section>')
 provenance.publish(page,out,m.now())
 import agent_release
 print('Research agent release gate: tasks',agent_release.validate(out))
