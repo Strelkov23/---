@@ -12,20 +12,27 @@ const AnalystCockpit=(()=>{
   const counts=(a,met,miss,off)=>({total:a.length,met:a.filter(r=>r.status===met).length,deviation:a.filter(r=>r.status==='Отклонение'||r.status==='Отклонение от цели').length,missing:a.filter(r=>miss.includes(r.status)).length,outside:a.filter(r=>r.status===off).length});
   return {rows,goals,local:counts(rows,'Цель достигнута',['Нет факта','Несовместимый ряд'],'Вне траектории'),public:counts(goals,'Цель достигнута',['Нет факта'],'Вне траектории'),versions:plans.length};
  }
- return {summarize};
+ const statusKey=s=>s==='Цель достигнута'?'met':s==='Отклонение'||s==='Отклонение от цели'?'deviation':s==='Нет факта'||s==='Несовместимый ряд'?'missing':s==='Вне траектории'?'outside':'unknown';
+ function filterRows(rows,{status='all',query=''}={}){
+  if(!['all','met','deviation','missing','outside'].includes(status)||typeof query!=='string')throw Error('Некорректный фильтр');
+  const tokens=query.toLocaleLowerCase('ru').replace(/ё/g,'е').trim().split(/\s+/).filter(Boolean);
+  return rows.filter(r=>(status==='all'||statusKey(r.status)===status)&&tokens.every(t=>[r.name,r.title,r.unit,r.id,r.status].map(x=>String(x??'')).join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е').includes(t)));
+ }
+ return {summarize,filterRows,statusKey};
 })();
 if(typeof module!=='undefined')module.exports=AnalystCockpit;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
  const $=id=>document.getElementById(id),status=$('ac-status');if(!status)return;
  const fmt=v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumSignificantDigits:8}):'—';
- const table=(host,headers,rows)=>{const t=node('table',''),h=t.createTHead().insertRow(),b=t.createTBody();for(const v of headers){const th=node('th',v);th.scope='col';h.append(th)}for(const r of rows){const tr=b.insertRow();for(const v of r){const td=tr.insertCell();td.textContent=v??'—'}}host.replaceChildren(t)};
- function panel(host,c){
+ const table=(host,headers,rows)=>{if(!rows.length){host.replaceChildren(node('p','Нет позиций по выбранным условиям.'));return;}const t=node('table',''),h=t.createTHead().insertRow(),b=t.createTBody();for(const v of headers){const th=node('th',v);th.scope='col';h.append(th)}for(const r of rows){const tr=b.insertRow();for(const v of r){const td=tr.insertCell();td.textContent=v??'—'}}host.replaceChildren(t)};
+ function panel(host,c,scope){
   const names=[['met','Достигнуто'],['deviation','Отклонение'],['missing','Нет факта / несовместимо'],['outside','Вне траектории']];
   const bar=node('div','');bar.className='ac-bar';bar.setAttribute('aria-hidden','true');
   for(const [key] of names){const s=node('span','');s.dataset.kind=key;s.style.flexGrow=String(c[key]);s.hidden=!c[key];bar.append(s)}
-  const legend=node('div','');legend.className='ac-legend';for(const [key,label] of names){const item=node('span','');item.dataset.kind=key;item.append(node('b',String(c[key])),node('small',label));legend.append(item)}
+  const legend=node('div','');legend.className='ac-legend';for(const [key,label] of names){const item=node('button','');item.type='button';item.dataset.kind=key;item.setAttribute('aria-label',label+': '+c[key]+' — показать позиции');item.setAttribute('aria-pressed',String($('ac-scope').value===scope&&$('ac-filter').value===key));item.append(node('b',String(c[key])),node('small',label));item.onclick=()=>{$('ac-scope').value=scope;$('ac-filter').value=key;drawCurrent();};legend.append(item)}
   host.replaceChildren(node('strong',String(c.total)),node('p','Позиций в выбранном срезе'),bar,legend);
  }
+ let drawCurrent=()=>{};
  try{
   const manifest=await Provenance.validateManifest(await load('data-manifest.json'));
   const [obs,official]=await Promise.all(['normalized-observations.json','annual-goals.json'].map(n=>Provenance.get(manifest,n,root)));
@@ -35,16 +42,25 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   pick.replaceChildren(...years.map(y=>new Option(String(y),String(y))));
   const last=years.filter(y=>y<new Date().getFullYear()).at(-1);if(last!==undefined)pick.value=String(last);
   $('ac-version').textContent=manifest.data_fingerprint.slice(0,12);$('ac-snapshot').textContent=official.data.reviewed||'не указана';
+  const scope=$('ac-scope'),filter=$('ac-filter'),query=$('ac-query'),reset=$('ac-reset'),exp=$('ac-export');
+  [pick,scope,filter,query,reset].forEach(el=>{el.disabled=!years.length});
   function draw(){
    try{const r=AnalystCockpit.summarize(plans,groups,official.data,Number(pick.value));
-    panel($('ac-local'),r.local);panel($('ac-public'),r.public);
+    panel($('ac-local'),r.local,'local');panel($('ac-public'),r.public,'public');
     $('ac-versions').textContent=localOK?String(r.versions):'Недоступно';$('ac-local-note').textContent=localOK?'Последние версии каждой ветви. Независимые планы учитываются отдельно.':'Локальный реестр повреждён или недоступен; нулевые счётчики не отражают его состояние.';
     if(!localOK)$('ac-local').replaceChildren(node('p','Локальные цели недоступны.'));
-    table($('ac-table'),['Цель','Показатель','Единица','План','Факт','Отклонение','Статус'],r.rows.map(v=>[v.name,v.title,v.unit,fmt(v.target),fmt(v.fact),fmt(v.deviation),v.status]));
-    table($('ac-public-table'),['Показатель','Единица','План','Факт','Статус'],r.goals.map(v=>[v.title,v.unit,fmt(v.plan),fmt(v.actual),v.status]));
+    const showLocal=scope.value!=='public',showPublic=scope.value!=='local',opts={status:filter.value,query:query.value},local=showLocal&&localOK?AnalystCockpit.filterRows(r.rows,opts):[],pub=showPublic?AnalystCockpit.filterRows(r.goals,opts):[];
+    $('ac-local-results').hidden=!showLocal;$('ac-public-results').hidden=!showPublic;
+    table($('ac-table'),['Цель','Показатель','Единица','План','Факт','Отклонение','Статус'],local.map(v=>[v.name,v.title,v.unit,fmt(v.target),fmt(v.fact),fmt(v.deviation),v.status]));
+    if(showLocal&&!localOK)$('ac-table').replaceChildren(node('p','Локальный реестр недоступен.'));
+    table($('ac-public-table'),['Показатель','Единица','План','Факт','Статус'],pub.map(v=>[v.title,v.unit,fmt(v.plan),fmt(v.actual),v.status]));
+    $('ac-result-count').textContent=(showLocal?(localOK?'Мои планы: '+local.length+' из '+r.rows.length:'Мои планы: недоступны'):'')+(showLocal&&showPublic?' · ':'')+(showPublic?'Государственные цели: '+pub.length+' из '+r.goals.length:'');
+    exp.disabled=!local.length&&!pub.length;
+    const safe=v=>typeof v==='string'&&/^[\s]*[=+@-]/.test(v)?"'"+v:v;
+    exp.onclick=()=>csv('analyst-cockpit-'+pick.value+'.csv',[['Контур','Год','Код','Цель','Показатель','Единица','План','Факт','Статус','Источник плана','Источник факта','Манифест'],...local.map(v=>['Локальный',v.year,v.id,v.name,v.title,v.unit,v.target,v.fact,v.status,'',v.source,manifest.data_fingerprint]),...pub.map(v=>['Государственный',v.year,v.id,'',v.title,v.unit,v.plan,v.actual,v.status,v.plan_source,v.actual_source,manifest.data_fingerprint])].map(row=>row.map(safe)));
     status.textContent='Срез '+pick.value+' · проверен манифест данных. Счётчики отражают позиции, а не эффективность экономики.';
-   }catch(e){status.textContent='Срез недоступен: '+String(e.message||e)}
+   }catch(e){exp.disabled=true;status.textContent='Срез недоступен. Проверьте год и данные.'}
   }
-  pick.onchange=draw;draw();
- }catch(e){status.textContent='Проверенные данные недоступны: '+String(e.message||e)}
+  drawCurrent=draw;[pick,scope,filter].forEach(el=>{el.onchange=draw});query.oninput=draw;reset.onclick=()=>{scope.value='all';filter.value='all';query.value='';draw()};if(years.length)draw();else status.textContent='Нет доступных годов наблюдения.';
+ }catch(e){status.textContent='Проверенные данные недоступны. Откройте контроль свежести данных.'}
 });

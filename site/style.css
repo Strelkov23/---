@@ -642,3 +642,35 @@ main :where(.table-scroll,.atlas-table){max-width:100%;min-width:0;overflow-x:au
 #tech-appraisal-group{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
 #tech-appraisal-form,#tech-appraisal-result,#domestic-substitution .table-scroll{min-width:0;max-width:100%;overflow-x:auto}
 #domestic-substitution .table-scroll select{max-width:28rem}
+
+
+/* Analyst workspace — task-first cockpit, separate plan/fact scopes. */
+.ac-workspace{--ac-bg:#101d2c;--ac-panel:#172b3d;--ac-line:#395469;--ac-muted:#b8cbd9;background:linear-gradient(145deg,#102334,#101d2c 65%);box-shadow:0 12px 32px #10243420}
+.ac-workspace .ac-header{padding-bottom:1.35rem}
+.ac-command{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem;margin:1.2rem 0}
+.ac-command a{display:flex;flex-direction:column;justify-content:center;gap:.3rem;min-height:94px;padding:.9rem;border:1px solid var(--ac-line);border-radius:.65rem;background:var(--ac-panel);text-decoration:none;color:var(--ac-text);overflow-wrap:anywhere}
+.ac-command a small{font-size:.77rem;line-height:1.4;color:var(--ac-muted)}
+.ac-command a.ac-action-primary{background:#a2e3d8;color:#12333d;border-color:#a2e3d8}.ac-command a.ac-action-primary small{color:#254c53}
+.ac-command a:hover,.ac-command a:focus-visible{border-color:#a2e3d8;box-shadow:0 0 0 1px #a2e3d8}
+.ac-jump{display:flex;gap:.4rem;flex-wrap:wrap;border-bottom:1px solid var(--ac-line);padding:0 0 1rem;margin-bottom:1.2rem}
+.ac-jump a{padding:.35rem .7rem;border:1px solid var(--ac-line);border-radius:1rem;font-size:.82rem;text-decoration:none}
+.ac-jump a:hover{background:#25475b}
+.ac-workspace .ac-muted,.ac-workspace #ac-status,.ac-workspace #ac-result-count{color:var(--ac-muted);font-size:.85rem}
+.ac-workspace .ac-filters{display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1fr) minmax(0,1.25fr) minmax(0,1.4fr) auto;gap:.7rem;align-items:end;margin:.9rem 0 .5rem}
+.ac-filters input,.ac-filters select{width:100%;min-width:0;background:#112235;color:var(--ac-text);border-color:#648094}
+.ac-filters input::placeholder{color:#a7bacb}.ac-filters label{font-size:.78rem;color:var(--ac-muted)}
+.ac-workspace button{background:#244357;color:#edf4f8;border:1px solid #648094;border-radius:.45rem;min-height:40px}
+.ac-workspace button:hover:not(:disabled),.ac-workspace button[aria-pressed=true]{border-color:#a2e3d8;background:#2c5365}
+.ac-workspace button:disabled{opacity:.55;cursor:not-allowed}
+.ac-workspace .ac-legend button{display:block;text-align:left;width:100%;padding:.55rem .65rem;min-width:0;overflow-wrap:anywhere}
+.ac-workspace .ac-legend button b{font-variant-numeric:tabular-nums}
+.ac-workspace .ac-legend button small{font-size:.74rem}
+.ac-workspace .ac-legend button[data-kind=met] b{color:#89dbc7}.ac-workspace .ac-legend button[data-kind=deviation] b{color:#f0bb83}
+.ac-results{margin:1rem 0 1.5rem;padding:1rem;background:#132638;border:1px solid var(--ac-line);border-radius:.65rem;min-width:0}
+.ac-results-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem}.ac-results h3{font-size:1rem;margin:.9rem 0 .5rem;color:var(--ac-text)}
+.ac-results .table-scroll{overflow:auto;max-width:100%;border:1px solid var(--ac-line);border-radius:.4rem}
+.ac-results table{background:#152a3a;color:var(--ac-text);font-size:.84rem}.ac-results td,.ac-results th{border-color:var(--ac-line);background:#152a3a;color:var(--ac-text)}.ac-results th{background:#203c50}
+.ac-results tr:nth-child(even) td{background:#192f41}.ac-results [hidden]{display:none!important}
+@media(max-width:950px){.ac-command{grid-template-columns:repeat(2,minmax(0,1fr))}.ac-workspace .ac-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.ac-command a{min-height:86px;padding:.65rem;font-size:.86rem}.ac-workspace .ac-filters{grid-template-columns:1fr}.ac-results{padding:.65rem}.ac-jump a{font-size:.76rem}}
+@media print{.ac-workspace{background:white!important;color:#172e39!important;box-shadow:none}.ac-workspace .ac-command,.ac-workspace .ac-jump,.ac-filters,.ac-results-head button{display:none}.ac-results,.ac-results td,.ac-results th{background:white!important;color:#172e39!important}.ac-workspace .ac-legend button{background:white;color:#172e39}.ac-results .table-scroll{overflow:visible}.ac-results table{min-width:0!important}}
