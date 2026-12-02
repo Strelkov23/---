@@ -19,6 +19,18 @@ class PlanningTests(unittest.TestCase):
     def test_short(self):
         d=fixture();d["rows"][0]["status"]="short"
         self.assertEqual(build(d,STAMP)["counts"]["history_required"],1)
+    def test_sensitivity_requires_diagnostic_review(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        d=fixture();d["rows"][0].update(status="signal",robustness=dict(eligible=9,signals=4,classification="sensitive"))
+        result=build(d,STAMP)
+        self.assertEqual(result["rows"][0]["priority"],"investigate")
+        with TemporaryDirectory() as tmp:
+            tasks=model_passports(Path(tmp),result,STAMP)["tasks"]
+            self.assertEqual(tasks[0]["state"],"verify_diagnostic")
+            self.assertEqual(tasks[0]["robustness"]["classification"],"sensitive")
+        d["rows"][0]["robustness"]["classification"]="stable_signal"
+        with self.assertRaises(ValueError):build(d,STAMP)
     def test_routes(self):
         self.assertEqual(len(build(fixture(),STAMP)["rows"]),13)
 
@@ -122,6 +134,13 @@ class MacroAuditTests(unittest.TestCase):
         self.assertEqual(r["history_count"],10)
         del x["2024"]
         self.assertEqual(M.reproduce(data,(a,b,op),2025)["status"],"missing")
+    def test_robustness_grid(self):
+        import macro_audit as M
+        changes={y:float((y%7)+1) for y in range(2010,2025)}
+        changes[2025]=1000
+        self.assertEqual(M.robustness(changes,2025),dict(eligible=9,signals=9,classification="stable_signal"))
+        self.assertEqual(M.robustness({},2025),dict(eligible=0,signals=0,classification="incomplete"))
+        self.assertEqual(M.robustness(changes,2025),M.robustness(changes|{2026:999999},2025))
     def test_ratio_missing_and_zero(self):
         import macro_audit as M
         a,b,op=M.RULES["fixed-savings"]
@@ -136,6 +155,9 @@ class MacroAuditTests(unittest.TestCase):
         report={"schema":1,"built":STAMP,"closed_year":2025,"window":10,"threshold":3.5,"min_history":5,"rows":[dict(id=k,title=k,codes=list(rule[:2]),formula=M.FORMULAS[rule[2]],sources=[None,None],**M.reproduce({},rule,2025)) for k,rule in M.RULES.items()]}
         self.assertEqual(len(M.audit(report,{},{})),13)
         self.assertTrue(all(r["state"]=="reproduced" for r in M.audit(report,{},{})))
+        report["rows"][0]["robustness"]["signals"]=9
+        self.assertEqual(M.audit(report,{},{})[0]["state"],"mismatch")
+        report["rows"][0]["robustness"]["signals"]=0
         report["rows"][0]["value"]=1
         self.assertEqual(M.audit(report,{},{})[0]["state"],"mismatch")
         report["rows"].pop()
