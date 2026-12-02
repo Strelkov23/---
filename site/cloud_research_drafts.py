@@ -1,7 +1,7 @@
 """Bounded scheduled cloud research using only public archive metadata.
 No user history, tools, generated numerical assumptions or autonomous policy decisions.
 """
-import json,html,re,os
+import json,html,re
 from urllib.request import Request,build_opener,HTTPRedirectHandler
 from urllib.parse import urlsplit
 import provenance
@@ -67,6 +67,11 @@ def prior_draft(previous):
         if len(raw)>MAX_RESPONSE or manifest["files"][FILE]!={"sha256":provenance.sha(raw),"bytes":len(raw)}:return None
         old=json.loads(raw);d=old["draft"]
         if old.get("schema")!=1 or not d or not isinstance(d["generated"],str) or not 1<=len(d["evidence"])<=12:return None
+        if set(d["hashes"])!={"economic-ai-agents.json","research-synthesis.json"} or any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v) for v in d["hashes"].values()):return None
+        ids=set()
+        for c in d["evidence"]:
+            if not isinstance(c,dict) or not isinstance(c["id"],str) or c["id"] in ids or not isinstance(c["title"],str) or not isinstance(c["url"],str):return None
+            ids.add(c["id"])
         validate(json.dumps({"drafts":d["rows"]},ensure_ascii=False),d["evidence"])
         return d
     except (OSError,ValueError,TypeError,KeyError,AttributeError):return None
