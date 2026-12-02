@@ -6,6 +6,12 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
+    inputs:
+      cloud_research:
+        description: "Run one bounded public-data cloud research cycle"
+        required: false
+        type: boolean
+        default: false
   workflow_run:
     workflows: ['FNS full SME classification']
     branches: [main]
@@ -84,7 +90,7 @@ jobs:
           YANDEX_VERIFICATION: ${{ vars.YANDEX_VERIFICATION }}
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
           ECONOMIC_AI_SEARCH_URL: ${{ vars.ECONOMIC_AI_SEARCH_URL }}
-          ECONOMIC_AI_AUTONOMOUS: ${{ github.event_name == 'schedule' && '1' || '0' }}
+          ECONOMIC_AI_AUTONOMOUS: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.cloud_research)) && '1' || '0' }}
           BANK_ARCHIVE_SOURCE: /tmp/bank-archive-source
           SME_FINANCE_REPORT: /tmp/sme-source/finance-join.json
           SME_MATRIX_REPORT: /tmp/sme-source/classification.json

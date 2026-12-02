@@ -35,6 +35,24 @@ class CloudResearchTests(unittest.TestCase):
         self.assertEqual(rejected["status"],"unavailable_or_rejected")
         self.assertEqual(rejected["draft"],old)
         self.assertIn("Последний сохранённый черновик",C.render(rejected))
+    def test_last_cycle_persists_across_ordinary_builds(self):
+        args=(AGENTS,BRIEF,STAMP,HASHES)
+        first=C.build(*args,True,C.ENDPOINT,requester=lambda *_:answer())
+        self.assertEqual(first["last_cycle"],{"at":STAMP,"status":"generated"})
+        later="2026-12-02T10:00:00+00:00"
+        skipped=C.build(AGENTS,BRIEF,later,HASHES,False,C.ENDPOINT,first["draft"],last_cycle=first["last_cycle"])
+        self.assertEqual(skipped["status"],"not_scheduled")
+        self.assertEqual(skipped["last_cycle"],first["last_cycle"])
+        self.assertIn("Последний запланированный цикл",C.render(skipped))
+        self.assertIsNone(C.valid_cycle({"at":"2027-01-01T00:00:00+00:00","status":"generated"},later))
+        self.assertIsNone(C.valid_cycle({"at":STAMP,"status":"not_scheduled"},later))
+        with TemporaryDirectory() as tmp:
+            p=Path(tmp)
+            (p/C.FILE).write_text(json.dumps(skipped),encoding="utf-8")
+            (p/"data-manifest.json").write_text(json.dumps({"files":{C.FILE:provenance.file_info(p/C.FILE)}}))
+            self.assertEqual(C.prior_cycle(p,later),first["last_cycle"])
+            (p/C.FILE).write_text("{}")
+            self.assertIsNone(C.prior_cycle(p,later))
     def test_empty_and_prior_hash(self):
         empty=C.build({"schema":1,"agents":[]},{"schema":1,"rows":[]},STAMP,HASHES,True,C.ENDPOINT)
         self.assertEqual(empty["status"],"no_evidence")

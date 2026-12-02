@@ -46,8 +46,10 @@ const AnalystCockpit=(()=>{
   const c=reports.cloud;
   const labels={generated:'Сформирован новый черновик',not_scheduled:'Облачный запрос не выполнялся в этой сборке',no_evidence:'Нет подходящих материалов',endpoint_not_approved:'Адрес модели не разрешён',unavailable_or_rejected:'Ответ недоступен или отклонён'};
   if(valid(c)&&Object.hasOwn(labels,c.status)&&(!c.draft||Array.isArray(c.draft.rows)&&Number.isFinite(Date.parse(c.draft.generated)))){
-   const n=c.draft?.rows.length??0,latest=c.status==='generated'&&n>0;
-   item('cloud','Облачные исследования','cloud-research-drafts.html',String(n),labels[c.status]+(c.draft?'. Дата черновика: '+c.draft.generated.slice(0,10)+'. Не проверенный научный вывод.':'. Сохранённого черновика нет.'),latest?'ready':c.status==='unavailable_or_rejected'||c.status==='endpoint_not_approved'?'review':'waiting',c.built);
+   const cycle=c.last_cycle,hasCycle=cycle&&['generated','no_evidence','endpoint_not_approved','unavailable_or_rejected'].includes(cycle.status)&&Number.isFinite(Date.parse(cycle.at))&&Date.parse(cycle.at)<=Date.parse(c.built);
+   const effective=c.status==='not_scheduled'&&hasCycle?cycle.status:c.status;
+   const n=c.draft?.rows.length??0,latest=effective==='generated'&&n>0;
+   item('cloud','Облачные исследования','cloud-research-drafts.html',String(n),labels[effective]+(c.status==='not_scheduled'&&hasCycle?' · Последний цикл: '+cycle.at.slice(0,10):'')+(c.draft?'. Дата черновика: '+c.draft.generated.slice(0,10)+'. Не проверенный научный вывод.':'. Сохранённого черновика нет.'),latest?'ready':effective==='unavailable_or_rejected'||effective==='endpoint_not_approved'?'review':'waiting',c.built);
   }else missing('cloud','Облачные исследования','cloud-research-drafts.html');
   const k=reports.calibration;
   if(valid(k)&&Array.isArray(k.rows)&&k.rows.length===3&&new Set(k.rows.map(r=>r.id)).size===3&&k.rows.every(r=>['output','gap','maximin'].includes(r.id)&&['assumption_sensitive','no_variation_in_grid'].includes(r.state)&&r.admission==='not_admitted'&&Number.isFinite(r.sensitivity_span_pp)&&r.sensitivity_span_pp>=0)){
