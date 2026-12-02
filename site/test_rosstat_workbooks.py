@@ -107,3 +107,32 @@ class TestRosstat(unittest.TestCase):
     def test_reviewed_rejects_unverified_edition(self):
         with self.assertRaises(ValueError):w.reviewed_cost(b"changed",w.REVIEWED_COST_URL)
         with self.assertRaises(ValueError):w.quality_reviewed(dict(url=w.REVIEWED_COST_URL,sha256="a"*64,rows=[],review={"kind":"reviewed_partial_cost"}))
+
+
+    def test_primary_corporate_coverage(self):
+        import corporate_polyus_production as G
+        import corporate_production as P
+        import primary_evidence_coverage as C
+        stamp="2026-12-02T00:00:00+00:00"
+        d=G.blank()
+        d.update(built=stamp,checked=stamp,success=stamp,status="extracted",sha256="a"*64,rows=[
+            dict(metric="gold_output",year=2025,unit="тыс. унций",value=2528.8),
+            dict(metric="overburden",year=2025,unit="тыс. м³",value=189465),
+            dict(metric="capex",year=2025,unit="млн долл. США",value=2180)])
+        r=C.corporate_row("polyus","Полюс",d,G,2025)
+        self.assertEqual(r["closed_observations"],3)
+        self.assertEqual(r["state"],"observations")
+        self.assertEqual(r["admission"],"not_admitted")
+        self.assertEqual(r["documents_with_rows"],1)
+        self.assertEqual(r["years"],[2025])
+        self.assertEqual(C.corporate_row("polyus","Полюс",d,G,2024)["closed_observations"],0)
+        d.update(status="error")
+        self.assertEqual(C.corporate_row("polyus","Полюс",d,G,2025)["state"],"cached")
+        p=P.blank()
+        self.assertEqual(C.corporate_row("phosagro","ФосАгро",p,P,2025)["state"],"waiting")
+        p.update(status="error",checked=stamp,error="table_ambiguous")
+        failed=C.corporate_row("phosagro","ФосАгро",p,P,2025)
+        self.assertEqual(failed["state"],"documents_only")
+        self.assertEqual(failed["attempted_documents"],1)
+        self.assertEqual(failed["closed_observations"],0)
+        self.assertIn("ошибка",C.render({"note":C.NOTE,"rows":[failed]}))
