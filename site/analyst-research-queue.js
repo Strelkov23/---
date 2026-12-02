@@ -72,37 +72,59 @@ const AnalystResearchQueue=(()=>{
   tasks.push({id:'scenario-screen-unverified',title:'Трудовые, финансовые и физические ресурсы',kind:'scenarios',state:'needs_data',detail:'В автоматическом эксперименте эти ограничения не проверены. Уточнить данные и совместную ресурсную допустимость.',href:'horizon-feasibility.html',priority:1});
   return tasks;
  }
- function filter(rows,kind='all',state='all',query=''){
-  if(kind!=='all'&&!Object.hasOwn(sources,kind)||state!=='all'&&!Object.hasOwn(labels,state))throw Error('Некорректный фильтр');
+ const priorities={all:'Все задачи',urgent:'Высокий приоритет',normal:'Обычный приоритет',later:'Для наблюдения'};
+ const priorityKeys={urgent:1,normal:2,later:3};
+ function overview(rows){
+  const counts={all:rows.length,urgent:0,normal:0,later:0};
+  for(const r of rows){const key=Object.keys(priorityKeys).find(k=>priorityKeys[k]===r.priority);if(!key)throw Error('Некорректный приоритет');counts[key]++;}
+  return counts;
+ }
+ function pageRows(rows,page=1,size=12){
+  if(!Number.isInteger(page)||page<1||!Number.isInteger(size)||size<1||size>50)throw Error('Некорректная страница');
+  const pages=Math.max(1,Math.ceil(rows.length/size)),current=Math.min(page,pages);
+  return {page:current,pages,total:rows.length,rows:rows.slice((current-1)*size,current*size)};
+ }
+ function filter(rows,kind='all',state='all',query='',priority='all'){
+  if(kind!=='all'&&!Object.hasOwn(sources,kind)||state!=='all'&&!Object.hasOwn(labels,state)||!Object.hasOwn(priorities,priority))throw Error('Некорректный фильтр');
   const norm=s=>s.toLocaleLowerCase('ru').replace(/ё/g,'е');
   const q=norm(String(query)).trim().split(/\s+/).filter(Boolean);
-  return rows.filter(r=>(kind==='all'||kind===r.kind)&&(state==='all'||state===r.state)&&q.every(w=>norm(r.title+' '+r.detail).includes(w))).sort((a,b)=>a.priority-b.priority||a.kind.localeCompare(b.kind)||a.id.localeCompare(b.id));
+  return rows.filter(r=>(priority==='all'||r.priority===priorityKeys[priority])&&(kind==='all'||kind===r.kind)&&(state==='all'||state===r.state)&&q.every(w=>norm(r.title+' '+r.detail).includes(w))).sort((a,b)=>a.priority-b.priority||a.kind.localeCompare(b.kind)||a.id.localeCompare(b.id));
  }
- return {sources,kinds,labels,collect,filter,verifyInputs};
+ return {sources,kinds,labels,collect,filter,verifyInputs,priorities,overview,pageRows};
 })();
 if(typeof module!=='undefined')module.exports=AnalystResearchQueue;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{
  const $=id=>document.getElementById(id),host=$('arq-rows'),status=$('arq-status'),kind=$('arq-kind'),state=$('arq-state'),query=$('arq-query'),count=$('arq-count'),reload=$('arq-reload');
- if(!host||!status||!kind||!state||!query||!count||!reload)return;
+ const summary=$('arq-overview'),reset=$('arq-reset'),pager=$('arq-pager'),prev=$('arq-prev'),next=$('arq-next'),pageLabel=$('arq-page');
+ if(!host||!status||!kind||!state||!query||!count||!reload||!summary||!reset||!pager||!prev||!next||!pageLabel)return;
  const Q=AnalystResearchQueue;
  for(const [key,label] of Object.entries(Q.labels))state.append(new Option(label,key));
- let rows=[],seq=0;
+ let rows=[],seq=0,priority='all',page=1,available=false;
  const draw=()=>{
-  const shown=Q.filter(rows,kind.value,state.value,query.value);
-  count.textContent='Показано '+shown.length+' из '+rows.length+' записей в доступных очередях.';
+  const counts=Q.overview(rows);
+  for(const b of summary.querySelectorAll('button[data-priority]')){
+   const k=b.dataset.priority;b.querySelector('strong').textContent=available?String(counts[k]):'—';b.disabled=!available;b.setAttribute('aria-pressed',String(k===priority));
+  }
+  reset.disabled=!available;
+  const found=Q.filter(rows,kind.value,state.value,query.value,priority),p=Q.pageRows(found,page);
+  page=p.page;const shown=p.rows;
+  count.textContent='Найдено '+found.length+' из '+rows.length+' записей в доступных очередях.';
+  pager.hidden=p.pages<=1;prev.disabled=page<=1;next.disabled=page>=p.pages;pageLabel.textContent='Страница '+page+' из '+p.pages;
   host.replaceChildren();
   if(!shown.length){const p=document.createElement('p');p.textContent='Нет задач по выбранным условиям.';host.append(p);return;}
   const t=document.createElement('table'),h=t.createTHead().insertRow(),b=t.createTBody();
-  for(const title of ['Контур','Задача','Состояние','Следующее действие']){const th=document.createElement('th');th.scope='col';th.textContent=title;h.append(th);}
+  for(const title of ['Приоритет','Контур / задача','Состояние','Следующее действие']){const th=document.createElement('th');th.scope='col';th.textContent=title;h.append(th);}
   for(const r of shown){
-   const tr=b.insertRow();tr.insertCell().textContent=Q.kinds[r.kind];tr.insertCell().textContent=r.title;tr.insertCell().textContent=Q.labels[r.state];
+   const tr=b.insertRow(),pCell=tr.insertCell(),task=tr.insertCell(),label=document.createElement('span'),title=document.createElement('strong');
+   pCell.textContent=({1:'Высокий',2:'Обычный',3:'Наблюдение'})[r.priority];pCell.className='arq-priority arq-priority-'+r.priority;
+   label.className='arq-kind-label';label.textContent=Q.kinds[r.kind];title.textContent=r.title;task.append(label,title);tr.insertCell().textContent=Q.labels[r.state];
    const td=tr.insertCell(),p=document.createElement('p'),a=document.createElement('a');p.textContent=r.detail;a.textContent='Открыть инструмент';
    const u=new URL(r.href,location.href);if(typeof pinned!=='undefined'&&pinned)u.searchParams.set('snapshot',pinned);a.href=u.href;td.append(p,a);
   }
   host.append(t);
  };
  const read=async()=>{
-  const token=++seq;reload.disabled=true;[kind,state,query].forEach(e=>e.disabled=true);status.textContent='Проверяем опубликованные очереди…';host.replaceChildren();count.textContent='';
+  const token=++seq;reload.disabled=true;available=false;summary.querySelectorAll('button').forEach(b=>b.disabled=true);reset.disabled=true;pager.hidden=true;[kind,state,query].forEach(e=>e.disabled=true);status.textContent='Проверяем опубликованные очереди…';host.replaceChildren();count.textContent='';
   const accepted=[],missing=[];let fingerprint='';
   try{
    const manifest=await Provenance.validateManifest(await load('data-manifest.json'));fingerprint=manifest.data_fingerprint.slice(0,12);
@@ -112,9 +134,13 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
    }));
   }catch{missing.push(...Object.keys(Q.sources));}
   if(token!==seq)return;
-  rows=accepted.flatMap(x=>x.rows);
+  rows=accepted.flatMap(x=>x.rows);available=!!accepted.length;page=1;
   status.textContent='Проверено '+accepted.length+' из '+Object.keys(Q.sources).length+' очередей'+(fingerprint?' · Срез '+fingerprint:'')+'. '+(missing.length?'Недоступно: '+missing.map(k=>Q.kinds[k]).sort().join(', ')+'. ':'')+'Записи — задачи и результаты повторной сверки статистики; причинные гипотезы не подтверждены.';
   [kind,state,query].forEach(e=>e.disabled=!accepted.length);reload.disabled=false;draw();
  };
- kind.onchange=draw;state.onchange=draw;query.oninput=draw;reload.onclick=read;read();
+ const changed=()=>{page=1;draw();};
+ kind.onchange=changed;state.onchange=changed;query.oninput=changed;
+ summary.addEventListener('click',e=>{const b=e.target.closest('button[data-priority]');if(!b||b.disabled||!Object.hasOwn(Q.priorities,b.dataset.priority))return;priority=b.dataset.priority;changed();});
+ reset.onclick=()=>{kind.value='all';state.value='all';query.value='';priority='all';changed();};
+ prev.onclick=()=>{page=Math.max(1,page-1);draw();};next.onclick=()=>{page++;draw();};reload.onclick=read;read();
 });
