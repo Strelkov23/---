@@ -55,3 +55,22 @@ console.log('Horizon constraint diagnostics: fixed-calendar gaps, zero limits, u
 const totalLimited=H.calculate(m,{...p,spare:0,floors:[0,0,100],budgets:[100,100,0],totalBudget:10},R.solve);
 near(totalLimited.beta,10/33.1);assert.ok(totalLimited.rows.reduce((a,r)=>a+r.investment,0)<=10+1e-6);
 assert.throws(()=>H.calculate(m,{...p,totalBudget:-1},R.solve));
+
+{
+ const N=require('./horizon-requirements.js');
+ const inputs={...p,spare:0,floors:[0,0,100],budgets:[20,0,7],depreciation:100};
+ const result=N.build(H.calculate(m,inputs,R.solve),inputs);
+ near(result.minimumInvestment,33.1);near(result.rows[1].investment,33.1);near(result.totalGap,13.1);
+ assert.equal(result.annualCapsRespected,false);assert.equal(result.jointFeasibilityEstablished,false);
+ const early=N.build(H.calculate(m,p,R.solve),p);
+ assert.equal(early.minimumInvestment,null);near(early.early[0].gap,5);
+ const resP={...p,spare:100,importLimits:[0,100,100],resources:[resource]};
+ const res=N.build(H.calculate(m,resP,R.solve),resP);
+ near(res.rows[0].importGap,1);near(res.rows[1].resources[0].gap,32);assert.equal(res.resourceGaps,true);
+ const zeroP={...p,years:1,floors:[0],budgets:[0],importLimits:[0]};
+ const zero=N.build(H.calculate(m,zeroP,R.solve),zeroP);
+ near(zero.minimumInvestment,0);assert.equal(zero.resourceGaps,false);
+ const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'horizon-feasibility.html'),'utf8');
+ for(const id of ['hf-needs-results','hf-needs-status','hf-needs-export'])assert.equal(html.split('id="'+id+'"').length,2,id);
+ console.log('Full target requirements: capital minimum, early commissioning impossibility, resource gaps and controls OK');
+}
