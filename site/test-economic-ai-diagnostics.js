@@ -11,3 +11,8 @@ assert.equal(r.status,"signal");assert.equal(r.year,2025);assert.equal(r.value,9
 const constant={};for(let y=2010;y<=2025;y++)constant[y]=y===2025?100:10+(y%3);
 assert.equal(core.build(macro,{[rule.a]:{values:constant},[rule.b]:{values:b}},{},"2026-11-27T15:00:00Z").rows[0].status,"constant");
 console.log("12 diagnostic checks passed");
+
+const stable=core.build(macro,{[rule.a]:{values:a},[rule.b]:{values:b}},{},"2026-11-27T15:00:00Z").rows[0];
+assert.deepEqual(stable.robustness,{eligible:9,signals:9,classification:"stable_signal"});
+assert.deepEqual(core.build(macro,{},{},"2026-11-27T15:00:00Z").rows[0].robustness,{eligible:0,signals:0,classification:"incomplete"});
+assert.deepEqual(core.robustness({changeSignals:()=>[{status:"ordinary"}]},[],2025),{eligible:9,signals:0,classification:"no_signal"});
