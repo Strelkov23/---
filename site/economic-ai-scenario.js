@@ -971,27 +971,32 @@ const EconomicAIScenario=(function scenarioCore(){
   const demand=last.groups.map(g=>g.demand),capacity=last.groups.map(g=>g.available),limit=v.params.importLimit;
   const need=coeff.map(a=>dot(a,demand)),needImport=dot(imp,demand),target=sum(demand);
   if(!close(target,mix.target)||!need.every((x,i)=>close(x,last.groups[i].required))||!close(needImport,last.requiredImport))throw Error("Не воспроизведены потребности межотраслевого баланса.");
+  const labor=v.params.labor??null;
+  if(labor!==null&&(!valid(labor.cap)||labor.cap>1e9||!f(labor.productivity)||labor.productivity< -10||labor.productivity>20||!Array.isArray(labor.intensity)||labor.intensity.length!==n||labor.intensity.some(x=>!valid(x)||x>1e6)||!Number.isInteger(last.year)||last.year<1||last.year>15))throw Error("Некорректное трудовое ограничение.");
+  const laborCoeff=labor?matrix.names.map((_,j)=>sum(coeff.map((r,k)=>r[j]*labor.intensity[k]))/(1+labor.productivity/100)**last.year):null;
+  const needLabor=labor?dot(laborCoeff,demand):null;
+  if(labor&&(!laborCoeff.every(valid)||!valid(last.requiredLabor)||!close(needLabor,last.requiredLabor)))throw Error("Не воспроизведено трудовое ограничение.");
   const suppliers=matrix.names.map((name,i)=>({name,i,required:need[i],available:capacity[i],pressure:need[i]/Math.max(1e-9,capacity[i])})).filter(x=>x.required>0).sort((a,b)=>b.pressure-a.pressure||a.i-b.i).slice(0,3);
   const cases=[{id:"base",title:"Исходный календарь",caps:[...capacity],importLimit:limit,affected:[]},{id:"import",title:"Импортный лимит −50%",caps:[...capacity],importLimit:limit*.5,affected:[]}];
   for(const x of suppliers)cases.push({id:"supplier-"+x.i,title:"Мощность: "+x.name+" −30%",caps:capacity.map((a,i)=>i===x.i?a*.7:a),importLimit:limit,affected:[x.name]});
   cases.push({id:"joint",title:"Совместное ограничение",caps:capacity.map((a,i)=>suppliers.some(x=>x.i===i)?a*.7:a),importLimit:limit*.5,affected:suppliers.map(x=>x.name)});
-  const identity=Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?1:0)),A=[...coeff,imp,...identity],objective=Array(n).fill(1);
+  const identity=Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?1:0)),A=[...coeff,imp,...(labor?[laborCoeff]:[]),...identity],objective=Array(n).fill(1);
   function optimize(caps,importLimit){
-   const b=[...caps,importLimit,...demand],r=solve(A,b,objective,{fast:true});
+   const b=[...caps,importLimit,...(labor?[labor.cap]:[]),...demand],r=solve(A,b,objective,{fast:true});
    if(!Array.isArray(r?.x)||r.x.length!==n||!r.x.every(valid)||!Array.isArray(r.dual)||r.dual.length!==b.length||r.dual.some(x=>!f(x)||x< -1e-7)||!f(r.objective)||!f(r.dualObjective)||!f(r.gap)||r.gap<0||!close(r.objective,sum(r.x))||!close(r.dualObjective,dot(r.dual,b))||!close(r.objective,r.dualObjective)||A.some((a,i)=>dot(a,r.x)>b[i]+1e-6*Math.max(1,b[i]))||objective.some((x,j)=>sum(A.map((a,i)=>a[j]*r.dual[i]))<x-1e-6))throw Error("Не подтверждена допустимость или оптимальность распределения.");
    return r;
   }
   const results=cases.map(c=>{
-   const alpha=Math.min(1,needImport>0?c.importLimit/needImport:1,...need.map((x,i)=>x>0?c.caps[i]/x:1));
+   const alpha=Math.min(1,needImport>0?c.importLimit/needImport:1,labor&&needLabor>0?labor.cap/needLabor:1,...need.map((x,i)=>x>0?c.caps[i]/x:1));
    const proportional=demand.map(x=>x*alpha),r=optimize(c.caps,c.importLimit),realized=sum(r.x),proportionalTotal=sum(proportional);
    if(realized+1e-6*Math.max(1,target)<proportionalTotal)throw Error("Равномерное распределение не воспроизведено.");
    const output=coeff.map(a=>dot(a,r.x)),imports=dot(imp,r.x),reliefLimit=c.importLimit+(limit-c.importLimit)*.5;
    // Counterfactual availability, not domestic substitution or a production plan.
    const relief=reliefLimit>c.importLimit?optimize(c.caps,reliefLimit):null;
    const sectors=matrix.names.map((name,j)=>({name,target:demand[j],proportional:proportional[j],allocated:r.x[j],unmet:Math.max(0,demand[j]-r.x[j]),requiredOutput:need[j],output:output[j],capacity:c.caps[j],shadow:r.dual[j]}));
-   return {id:c.id,title:c.title,affected:c.affected,importLimit:c.importLimit,proportional:proportionalTotal,allocated:realized,gain:Math.max(0,realized-proportionalTotal),imports,unmet:Math.max(0,target-realized),dualGap:r.gap,importShadow:r.dual[n],relief:relief?{limit:reliefLimit,allocated:sum(relief.x),gain:Math.max(0,sum(relief.x)-realized)}:null,sectors};
+   return {id:c.id,title:c.title,affected:c.affected,importLimit:c.importLimit,proportional:proportionalTotal,allocated:realized,gain:Math.max(0,realized-proportionalTotal),imports,laborUsed:labor?dot(laborCoeff,r.x):null,laborLimit:labor?labor.cap:null,unmet:Math.max(0,target-realized),dualGap:r.gap,importShadow:r.dual[n],relief:relief?{limit:reliefLimit,allocated:sum(relief.x),gain:Math.max(0,sum(relief.x)-realized),laborUsed:labor?dot(laborCoeff,relief.x):null}:null,sectors};
   });
-  return {state:"calculated",target,reference:"uniform",period:last.year,suppliers,results,objective:"maximum_terminal_additional_final_demand",note:"Распределение дополнительного конечного спроса последнего периода при фиксированном ранее рассчитанном календаре мощностей. Верхняя граница спроса каждой группы неизменна. Проверка прямой и двойственной задач подтверждает оптимальность только данной линейной задачи. Стрессы условны; частичное восстановление импортного лимита — контрфактическая проверка доступности, а не технологическое импортозамещение. Баланс в стоимостных единицах базового года, не физические поставки и не договоры предприятий. Не прогноз ВВП и не оптимизация всего горизонта."};
+  return {state:"calculated",target,reference:"uniform",period:last.year,laborConstrained:labor!==null,suppliers,results,objective:"maximum_terminal_additional_final_demand",note:"Распределение дополнительного конечного спроса последнего периода при фиксированном ранее рассчитанном календаре мощностей. Верхняя граница спроса каждой группы неизменна. Проверка прямой и двойственной задач подтверждает оптимальность только данной линейной задачи. Стрессы условны; частичное восстановление импортного лимита — контрфактическая проверка доступности, а не технологическое импортозамещение. Баланс в стоимостных единицах базового года, не физические поставки и не договоры предприятий. При наличии трудового ограничения оно сохраняется во всех стрессах, включая частичное восстановление импорта. Не прогноз ВВП и не оптимизация всего горизонта."};
  }
  // Explicit counterfactual substitution of import costs by domestic output.
  function developmentSupplySubstitution(matrix,mix,solve,p){
