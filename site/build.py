@@ -409,7 +409,9 @@ import calibration_centre
 calibration_report=calibration_centre.publish(out,m.now(),dict(forecast=adaptive_review,capacity=capacity_review,labor=labor_review,material=material_review,capital=capital_review))
 import calibration_history
 calibration_memory=calibration_history.publish(out,Path('../history/published'),m.now())
-page('calibration-centre.html',calibration_centre.render(calibration_report)+calibration_history.render(calibration_memory))
+import calibration_research
+calibration_tasks=calibration_research.publish(out,m.now())
+page('calibration-centre.html',calibration_centre.render(calibration_report)+calibration_history.render(calibration_memory)+calibration_research.render(calibration_tasks))
 provenance.publish(page,out,m.now())
 import agent_release
 print('Research agent release gate: tasks',agent_release.validate(out))
