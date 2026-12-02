@@ -1863,9 +1863,17 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      if(link.state==="calculated"&&Number.isInteger(link.firstYear)&&Number.isInteger(link.lastYear)&&Array.isArray(link.rows)&&link.rows.length>=10&&link.rows.length<=110){
       const f=x=>Number.isFinite(x)?x.toLocaleString("ru-RU",{maximumFractionDigits:3}):"не определена";
       node("p",link.firstYear+"–"+link.lastYear+" · парных лет: "+link.rows.length+" · корреляция: "+f(link.full?.correlation)+". Последние 10 пар: "+f(link.recent?.correlation)+".",section);
-      const table=node("table","",section),header=node("tr","",table);
+      const scroll=node("div","",section);scroll.className="table-scroll";const table=node("table","",scroll),header=table.createTHead().insertRow();
       for(const label of ["Год","Накопление капитала, %","Реальный ВВП, %"])node("th",label,header);
-      for(const r of link.rows){if(!Number.isInteger(r.year)||![r.investment,r.gdp].every(Number.isFinite))continue;const row=node("tr","",table);for(const v of [r.year,f(r.investment),f(r.gdp)])node("td",String(v),row);}
+      const body=table.createTBody();
+      for(const r of link.rows){if(!Number.isInteger(r.year)||![r.investment,r.gdp].every(Number.isFinite))continue;const row=body.insertRow();for(const v of [r.year,f(r.investment),f(r.gdp)])node("td",String(v),row);}
+      const cases=(Array.isArray(d.cases)?d.cases:[]).filter(v=>v.state==="calculated"&&v.current?.fingerprint===d.fingerprint&&Number.isInteger(v.current.endYear)&&Number.isFinite(v.current.investmentGap)&&v.current.investmentGap>=0&&["within","constraint","unknown"].includes(v.current.checks?.investment));
+      if(cases.length){
+       node("h4","Связанные ограничения опубликованных сценариев",section);
+       node("p","Исторические темпы приведены для контекста. Условные инвестиционные разрывы рассчитаны отдельно и не выводятся из корреляции.",section);
+       const labels={within:"В пределах модели",constraint:"Ограничение",unknown:"Недостаточно данных"};
+       for(const v of cases)node("p",v.current.endYear+" г. · "+labels[v.current.checks.investment]+" · накопленный разрыв: "+f(v.current.investmentGap/1e9)+" млрд долл. в ценах 2015 г.",section);
+      }
      }else node("p","Недостаточно сопоставимых годовых наблюдений.",section);
     }
     const shadow=ex.shadowValidation;
