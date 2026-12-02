@@ -725,3 +725,22 @@ main :where(.table-scroll,.atlas-table){max-width:100%;min-width:0;overflow-x:au
 #arq-page{font-size:.85rem;color:var(--ac-muted)}
 @media(max-width:720px){#arq-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media print{#arq-overview,#arq-pager{display:none!important}}
+
+/* Home terminal: published observations first, task navigation second. */
+.home-terminal{padding:clamp(1rem,3vw,2rem)!important;margin-bottom:1rem}
+.home-terminal-heading{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,240px);align-items:center;gap:1.2rem}
+.home-terminal-heading h1{font-size:clamp(2rem,4.8vw,3.8rem);letter-spacing:-.04em;margin:.45rem 0}
+.home-terminal-heading p{max-width:60ch;margin:.4rem 0}
+.home-terminal-actions{display:grid;gap:.55rem;align-content:center}
+.home-terminal-actions a{display:block;text-align:center;padding:.7rem .85rem;border:1px solid currentColor;border-radius:.55rem;text-decoration:none;font-weight:650;overflow-wrap:anywhere}
+.home-terminal-actions a.command-primary{background:#a2e3d8;color:#12333d;border-color:#a2e3d8}
+.home-terminal-status{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem;margin-top:1.15rem;padding:.75rem 0;border-block:1px solid #7899a288;font-size:.84rem}
+.home-terminal-status p{flex:1 1 270px;margin:0}
+.home-terminal-status a,.home-terminal-status button{font-size:.78rem}
+.home-terminal-nav{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.85rem}
+.home-terminal-nav a{border:1px solid #7899a288;border-radius:.4rem;padding:.38rem .65rem;font-size:.83rem;text-decoration:none}
+.home-terminal-actions a:focus-visible,.home-terminal-nav a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.home-terminal + .pulse-panel{padding:clamp(.85rem,2vw,1.4rem);border:1px solid #7899a255;border-radius:.7rem;margin-top:0}
+.home-terminal + .pulse-panel .pulse-card{border-color:#7899a277;border-radius:.55rem}
+@media(max-width:620px){.home-terminal-heading{grid-template-columns:1fr;gap:.6rem}.home-terminal-actions{grid-template-columns:1fr 1fr}.home-terminal-actions a{font-size:.82rem;padding:.65rem .45rem}.home-terminal-nav a{font-size:.76rem}}
+@media print{.home-terminal-actions,.home-terminal-nav{display:none!important}}
