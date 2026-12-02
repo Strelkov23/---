@@ -226,6 +226,26 @@ def publish(out,previous,excluded,stamp,refresh):
         if provenance.file_info(path)!=manifest["files"].get(FILE):raise ValueError("Discovery archive checksum mismatch")
         data=json.loads(path.read_text(encoding="utf-8"))
     priority=planning_priorities(previous,excluded,stamp) if refresh else ()
+    if refresh:
+        priority=planning_codes(priority+calibration_priorities(previous,excluded,stamp))
     data=advance(data,excluded,stamp,refresh,priority_codes=priority)
     (out/FILE).write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
     return data
+
+def calibration_priorities(previous,excluded,stamp):
+    """Use only recent manifest-verified sensitivity evidence as an acquisition hint."""
+    from development_research_execution import CODES
+    try:
+        p=previous/"calibration-research.json"
+        if not p.is_file() or p.stat().st_size>100000:return ()
+        manifest=json.loads((previous/"data-manifest.json").read_bytes())
+        if provenance.file_info(p)!=manifest["files"].get(p.name):return ()
+        d=json.loads(p.read_bytes())
+        age=dt(stamp)-dt(d["built"])
+        if not timedelta(0)<=age<=timedelta(days=14) or d.get("schema")!=1:return ()
+        rows=d["rows"]
+        if len(rows)!=3 or {r["id"] for r in rows}!={"output","gap","maximin"} or any(r["admission"]!="not_admitted" for r in rows):return ()
+        if not any(r["state"]=="assumption_sensitive" for r in rows):return ()
+        return planning_codes(c for c in CODES["scenario-investment"]+CODES["scenario-capacity"] if c not in excluded)
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError):
+        return ()
