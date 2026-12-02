@@ -25,3 +25,10 @@ def render(d):
     parts=['<section><h2>Исследовательские приоритеты</h2><p>'+e(d["note"])+'</p><p><a href="'+FILE+'">Выгрузить задания и диапазоны</a></p><div class="table-scroll"><table><thead><tr><th>Стратегия</th><th>Размах изменения доли, п.п.</th><th>Следующая проверка</th></tr></thead><tbody>']
     for r in d["rows"]:parts.append('<tr><td>'+e(labels[r["id"]])+'</td><td>'+e(round(r["sensitivity_span_pp"],3))+'</td><td>'+e(r["next_step"])+'</td></tr>')
     return ''.join(parts)+'</tbody></table></div></section>'
+
+def evidence_card(report):
+    if report.get("schema")!=1 or len(report.get("rows",[]))!=3:raise ValueError("Invalid calibration research")
+    sensitive=[r for r in report["rows"] if r["state"]=="assumption_sensitive"]
+    if not sensitive:return None
+    if any(r["admission"]!="not_admitted" for r in report["rows"]):raise ValueError("Unexpected admission")
+    return dict(id="signal-calibration-sensitivity",kind="signal",title="Чувствительность условных сценариев к капиталоёмкости и выбытию мощностей",question="Какие независимые статистические наблюдения нужны для оценки капиталоёмкости и выбытия?",limit="Условная сетка параметров, не эмпирическая оценка. Изменение результата не доказывает реалистичность предпосылок.",url="diagnostics.html")
