@@ -127,6 +127,25 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(x.shadow_method_screen([row(2021,100,0),row(2022,1,2),row(2023,1,2)])["state"],"no_robust_gain")
         self.assertEqual(x.shadow_method_screen([row(y,100,95) for y in range(2021,2024)])["state"],"no_robust_gain")
         with self.assertRaises(ValueError):x.shadow_method_screen([favorable[0]]*3)
+    def test_documented_missing_unit_is_reference_only(self):
+        code="NE.GDI.FTOT.KD"
+        candidate={"status":"ok","title":"Gross fixed capital formation (constant 2015 US$)","unit":"","definition":"This indicator is expressed in constant prices. The reference year for this adjustment is 2015. This indicator is expressed in United States dollars.","success":"2026-12-01T18:06:53+00:00","url":"https://api.worldbank.org/v2/country/RUS/indicator/"+code+"?format=json&per_page=200","values":{str(y):100+y for y in range(1991,2026)}}
+        normalized={"rows":[]}
+        discovered={"rows":{code:candidate}}
+        sources=[{"name":x.OBS,"state":"verified","sha256":"a"*64},{"name":x.WDI,"state":"verified","sha256":"b"*64}]
+        admission=x.observation_admission(normalized,discovered,[code],2025)
+        self.assertEqual(admission["rows"][0]["state"],"candidate_new_series")
+        supplement=x.reference_supplement(normalized,discovered,admission,sources,2025)
+        self.assertEqual(supplement["observationCount"],35)
+        self.assertEqual(supplement["series"][0]["unit"],"constant 2015 US$")
+        self.assertEqual(supplement["series"][0]["unitOrigin"],"provider_title_and_definition")
+        self.assertFalse(supplement["series"][0]["planningEligible"])
+        self.assertEqual(candidate["unit"],"")
+        self.assertEqual(x.discovered_observations(discovered,[code],2025)[0]["unit"],"constant 2015 US$")
+        self.assertEqual(x.reference_unit(code,{**candidate,"definition":"Changed definition"}),("","unavailable"))
+        self.assertEqual(x.reference_unit("NE.GDI.TOTL.ZS",candidate),("","unavailable"))
+        self.assertEqual(x.reference_unit(code,{**candidate,"title":"Gross fixed capital formation (current US$)"}),("","unavailable"))
+        self.assertEqual(x.reference_unit(code,{**candidate,"unit":"USD"}),("USD","provider_field"))
     def test_unrelated_archive(self):
         with self.assertRaises(ValueError):x.execute(".",self.m,{**self.q,"fingerprint":"b"*64})
 
