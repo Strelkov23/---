@@ -201,4 +201,28 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn("Кандидат для проверки",C.render(report))
         data["rows"]["NY.TEST"]["status"]="metadata_missing"
         self.assertEqual(C.collect(data,STAMP)["counts"]["metadata_missing"],1)
+    def test_acquisition_not_starved_by_overdue_catalogue(self):
+        rows={"NY.NEW":dict(status="waiting",checked=None)}
+        rows.update({"NY.OLD"+str(i):dict(status="ok",checked="2025-01-01T00:00:00+00:00") for i in range(40)})
+        rows.update({"NY.ERR"+str(i):dict(status="error",checked="2025-01-01T00:00:00+00:00") for i in range(10)})
+        selected=refresh_queue(rows,STAMP)
+        self.assertIn("NY.NEW",[c for c,_ in selected])
+        self.assertLessEqual(len(selected),MAX_BATCH)
+        self.assertLessEqual(sum(r["status"]=="error" for _,r in selected),2)
+    def test_calibration_feedback_verified_and_bounded(self):
+        import tempfile,json,provenance
+        from pathlib import Path
+        from economic_ai_discovery import calibration_priorities
+        from development_research_execution import CODES
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);p=root/"calibration-research.json"
+            d=dict(schema=1,built=STAMP,rows=[dict(id=i,admission="not_admitted",state="assumption_sensitive") for i in ("output","gap","maximin")])
+            p.write_text(json.dumps(d))
+            (root/"data-manifest.json").write_text(json.dumps({"files":{p.name:provenance.file_info(p)}}))
+            expected=tuple(dict.fromkeys(CODES["scenario-investment"]+CODES["scenario-capacity"]))
+            self.assertEqual(calibration_priorities(root,set(),STAMP),expected)
+            self.assertEqual(calibration_priorities(root,{expected[0]},STAMP),expected[1:])
+            self.assertEqual(calibration_priorities(root,set(),"2027-01-01T00:00:00+00:00"),())
+            p.write_text(json.dumps(dict(d,extra=True)))
+            self.assertEqual(calibration_priorities(root,set(),STAMP),())
 if __name__=="__main__":unittest.main()
