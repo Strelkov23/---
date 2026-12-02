@@ -232,6 +232,41 @@ def shadow_validation(normalized,supplement,closed):
             coverage.append(dict(code=code,state="evaluated" if rows else "no_forward_window" if str(origin+1) not in s["values"] else "numeric_limit",tested=len(rows)))
     return dict(scope=SHADOW_SCOPE,series=out,coverage=coverage,planningEligibleCount=0)
 
+INVESTMENT_SCOPE="fixed_capital_growth_retrospective_only"
+INVESTMENT_CODE="NE.GDI.FTOT.KD"
+
+def investment_experiment(supplement,closed):
+    """Backtest annual growth of real fixed capital formation, not GDP growth.
+    Use only trailing contiguous closed observations; reserve the last five
+    growth rates for a fixed rolling comparison with zero growth and median
+    of the preceding five rates. No use of target-period data in predictions.
+    """
+    from statistics import median
+    result=dict(scope=INVESTMENT_SCOPE,state="unavailable",planningEligible=False,adopted=False)
+    s=next((r for r in supplement["series"] if r["code"]==INVESTMENT_CODE and r["unit"]=="constant 2015 US$" and r["state"]=="candidate_new_series"),None)
+    if s is None:return result
+    levels={int(y):finite_number(v) for y,v in s["values"].items() if 1991<=int(y)<=closed}
+    if not levels:return result
+    end=max(levels)
+    years=[]
+    while levels.get(end-len(years)) is not None and 0<levels[end-len(years)]<=1e100:
+        years.append(end-len(years))
+    years.reverse()
+    if len(years)<11:
+        result["state"]="insufficient_history"
+        return result
+    growth={y:100*(levels[y]/levels[y-1]-1) for y in years[1:]}
+    if any(not math.isfinite(v) or abs(v)>1e6 for v in growth.values()):
+        result["state"]="invalid_growth"
+        return result
+    rows=[]
+    for year in years[-5:]:
+        train=[growth[y] for y in range(year-5,year)]
+        rows.append(dict(year=year,actual=growth[year],zero=0.0,median5=median(train)))
+    mae={k:sum(abs(r[k]-r["actual"]) for r in rows)/len(rows) for k in ("zero","median5")}
+    result.update(state="calculated",code=INVESTMENT_CODE,unit="percentage_points",firstYear=years[0],lastYear=end,observations=len(years),rows=rows,mae=mae,latestGrowth=growth[end])
+    return result
+
 def corporate_candidates(data,closed):
     if not data:return []
     rows=[r for r in data["rows"].values() if data["sources"][r["company"]]["status"]=="ok" and any(y<=closed for y in r["years"])]
@@ -277,7 +312,7 @@ def execute(public,manifest,queue):
     acquisition=wd.get("planning_priority") if wd else None
     admission=observation_admission(normalized,wd,all_codes,closed)
     supplement=reference_supplement(normalized,wd,admission,[x[0] for x in datasets.values()],closed)
-    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,admission=admission,referenceSupplement=supplement,shadowValidation=shadow_validation(normalized,supplement,closed),
+    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,admission=admission,referenceSupplement=supplement,shadowValidation=shadow_validation(normalized,supplement,closed),investmentExperiment=investment_experiment(supplement,closed),
                 sources=[x[0] for x in datasets.values()],rows=rows,
                 counts={k:sum(r["state"]==k for r in rows) for k in ("evidence_found","not_configured","inputs_unavailable","no_match")},note=NOTE)
 
@@ -365,6 +400,8 @@ def validate(result,queue,manifest):
                 code=entry["code"];state=entry.get("state");tested=entry.get("tested")
                 if type(tested) is not int or state not in ("new_series","inputs_unavailable","missing_history","short_history","no_forward_window","numeric_limit","evaluated") or (state=="new_series")!=(source["state"]=="candidate_new_series") or (state=="evaluated")!=(code in by) or tested!=(len(by[code]["rows"]) if code in by else 0):
                     raise ValueError("Invalid shadow coverage state")
+    if "investmentExperiment" in result and result["investmentExperiment"]!=investment_experiment(supplement,result["closedYear"]):
+        raise ValueError("Invalid investment experiment")
     acquisition=result.get("acquisition")
     if acquisition is not None:
         allowed={code for codes in CODES.values() for code in codes}
