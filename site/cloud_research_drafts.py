@@ -2,6 +2,7 @@
 No user history, tools, generated numerical assumptions or autonomous policy decisions.
 """
 import json,html,re
+from datetime import datetime
 from urllib.request import Request,build_opener,HTTPRedirectHandler
 from urllib.parse import urlsplit,quote
 import provenance,economic_abstracts
@@ -190,8 +191,25 @@ def prior_draft(previous):
         validate(json.dumps({"drafts":d["rows"]},ensure_ascii=False),d["evidence"])
         return d
     except (OSError,ValueError,TypeError,KeyError,AttributeError):return None
-def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=cloud_request,literature=None,calibration=None,doaj=None,acquisition=None):
-    result=dict(schema=1,built=stamp,note=NOTE,status="not_scheduled",draft=previous)
+CYCLE_STATES=("generated","no_evidence","endpoint_not_approved","unavailable_or_rejected")
+def valid_cycle(value,stamp):
+    try:
+        if not isinstance(value,dict) or set(value)!={"at","status"} or value["status"] not in CYCLE_STATES:return None
+        dt=datetime.fromisoformat(value["at"]);now=datetime.fromisoformat(stamp)
+        if dt.tzinfo is None or now.tzinfo is None or dt>now:return None
+        return value
+    except (ValueError,TypeError,KeyError):return None
+def prior_cycle(previous,stamp):
+    try:
+        manifest=json.loads((previous/"data-manifest.json").read_bytes())
+        raw=(previous/FILE).read_bytes()
+        if len(raw)>MAX_RESPONSE or manifest["files"][FILE]!={"sha256":provenance.sha(raw),"bytes":len(raw)}:return None
+        old=json.loads(raw)
+        if old.get("schema")!=1:return None
+        return valid_cycle(old.get("last_cycle"),stamp) or valid_cycle({"at":old["built"],"status":old["status"]},stamp)
+    except (OSError,ValueError,TypeError,KeyError,AttributeError):return None
+def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=cloud_request,literature=None,calibration=None,doaj=None,acquisition=None,last_cycle=None):
+    result=dict(schema=1,built=stamp,note=NOTE,status="not_scheduled",draft=previous,last_cycle=valid_cycle(last_cycle,stamp))
     if not enabled:return result
     card=None
     if calibration is not None:
@@ -207,14 +225,17 @@ def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=clo
         papers=[r for r in cards if r["kind"]=="paper"]
         others=[r for r in cards if r["kind"]!="paper"]
         cards=additional+others[:12-len(additional)-len(papers)]+papers
-    if not cards:result["status"]="no_evidence";return result
-    if endpoint!=ENDPOINT:result["status"]="endpoint_not_approved";return result
+    if not cards:
+        result.update(status="no_evidence",last_cycle={"at":stamp,"status":"no_evidence"});return result
+    if endpoint!=ENDPOINT:
+        result.update(status="endpoint_not_approved",last_cycle={"at":stamp,"status":"endpoint_not_approved"});return result
     try:
         rows=validate(requester(cards,endpoint),cards)
         result.update(status="generated",draft=dict(generated=stamp,hashes=hashes,evidence=cards,rows=rows))
     except Exception:
         # Optional cloud work cannot interrupt economic monitoring. No raw error or response is published.
         result["status"]="unavailable_or_rejected"
+    result["last_cycle"]={"at":stamp,"status":result["status"]}
     return result
 def publish(out,previous,stamp,enabled,endpoint):
     names=("economic-ai-agents.json","research-synthesis.json","literature.json")
@@ -231,13 +252,15 @@ def publish(out,previous,stamp,enabled,endpoint):
     if (out/"calibration-research.json").exists():
         raw["calibration-research.json"]=(out/"calibration-research.json").read_bytes()
         calibration=json.loads(raw["calibration-research.json"])
-    report=build(*(json.loads(raw[n]) for n in names[:2]),stamp,{n:provenance.sha(b) for n,b in raw.items()},enabled,endpoint,prior_draft(previous),literature=json.loads(raw[names[2]]),calibration=calibration,doaj=doaj,acquisition=acquisition)
+    report=build(*(json.loads(raw[n]) for n in names[:2]),stamp,{n:provenance.sha(b) for n,b in raw.items()},enabled,endpoint,prior_draft(previous),literature=json.loads(raw[names[2]]),calibration=calibration,doaj=doaj,acquisition=acquisition,last_cycle=prior_cycle(previous,stamp))
     (out/FILE).write_text(json.dumps(report,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     return report
 def render(data):
     e=lambda v:html.escape(str(v),quote=True)
     labels={"generated":"Сформирован новый черновик","not_scheduled":"В этой сборке облачный запрос не запланирован","no_evidence":"Нет подходящих новых материалов или сигналов","endpoint_not_approved":"Облачный адрес не разрешён","unavailable_or_rejected":"Облачный ответ недоступен или не прошёл контроль"}
     parts=['<section class="mast"><h1>Облачные исследовательские черновики</h1><p>'+e(data["note"])+'</p><p>'+e(labels[data["status"]])+' · '+e(data["built"])+'</p><p><a href="cloud-research-drafts.json">Отчёт JSON</a> · <a href="analyst-cockpit.html">Кабинет аналитика</a></p></section>']
+    cycle=valid_cycle(data.get("last_cycle"),data["built"])
+    parts.append("<section><h2>Последний запланированный цикл</h2><p>"+(e(labels[cycle["status"]])+" · "+e(cycle["at"]) if cycle else "Нет сохранённого результата запланированного цикла.")+"</p><p>Обычные сборки архива не заменяют результат последней попытки.</p></section>")
     d=data["draft"]
     if not d:return ''.join(parts)+'<section><p>Проверенный по формату черновик пока отсутствует.</p></section>'
     parts.append('<section><h2>'+("Последний сохранённый черновик" if data["status"]!="generated" else "Новые вопросы для исследования")+'</h2><p>Дата генерации: '+e(d["generated"])+'; материал может относиться к предыдущему архиву.</p>')
