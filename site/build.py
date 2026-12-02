@@ -314,6 +314,9 @@ page('capacity-calibration-review.html',capacity_calibration_review.render(capac
 import labor_productivity_review
 labor_review=labor_productivity_review.publish(out,m.now())
 page('labor-productivity-review.html',labor_productivity_review.render(labor_review))
+import material_cost_review
+material_review=material_cost_review.publish(out,m.now())
+page('material-cost-review.html',material_cost_review.render(material_review))
 page('machinery.html',Path('machinery.html').read_text())
 
 import bulletin
