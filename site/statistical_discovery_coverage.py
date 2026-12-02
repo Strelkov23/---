@@ -26,13 +26,18 @@ def collect(data,stamp):
     priority=data.get("planning_priority",{"requested":[],"attempted":[],"populated":[]})
     requested=priority["requested"]
     next_batch=D.refresh_queue(data["rows"],stamp,requested)
-    eligible=[code for code,r in data["rows"].items() if r["status"]!="metadata_missing" and D.due(r["checked"],stamp,(D.PRIORITY_REFRESH_DAYS if code in requested else D.REFRESH_DAYS) if r["status"] in ("ok","empty") else 2)]
+    eligible={code for code,_ in D.eligible_rows(data["rows"],stamp,requested)}
+    selected={code for code,_ in next_batch}
+    def earliest(code):
+        r=data["rows"].get(code)
+        value=D.next_check(code,r,requested) if r else None
+        return value.isoformat() if value else None
     queue=dict(catalog_status=data["catalog_status"],catalog_success=data["catalog_success"],
         pending=len(eligible),next_batch=[code for code,_ in next_batch],
         priority=[dict(code=code,title=data["rows"].get(code,{}).get("title",code),
             status=data["rows"].get(code,{}).get("status","not_registered"),
             attempted=code in priority["attempted"],populated=code in priority["populated"],
-            pending=code in eligible) for code in requested])
+            pending=code in eligible,selected=code in selected,earliest_check=earliest(code)) for code in requested])
     return dict(schema=1,built=stamp,closed_year=closed,note=NOTE,queue=queue,limits=dict(general=D.GENERAL_LIMIT,planning=D.PLANNING_SLOTS,max_requests=D.MAX_BATCH,expansion_step=D.EXPANSION_STEP),counts=counts(rows),groups=[dict(prefix=p,**counts([r for r in rows if r["prefix"]==p])) for p in D.PREFIXES],rows=rows)
 def render(d):
     e=lambda v:html.escape(str(v if v is not None else "—"),quote=True)
@@ -44,14 +49,14 @@ def render(d):
     catalog_labels={"waiting":"Ожидает загрузки","ok":"Обновлён","error":"Ошибка обновления"}
     status_labels={"waiting":"Ожидает загрузки","ok":"Есть наблюдения","empty":"Нет наблюдений","error":"Ошибка обновления","metadata_missing":"Нет методики","not_registered":"Не включён в каталог"}
     parts.append('</div></section><section><h2>Работа автономного сбора</h2><p>Каталог: '+e(catalog_labels[q["catalog_status"]])+' · Последний успех: '+e(q["catalog_success"])+'</p><div class="metrics">')
-    for value,label in ((q["pending"],"Рядов готовы к запросу"),(len(q["priority"]),"Запрошено для моделей"),(sum(r["attempted"] for r in q["priority"]),"Проверено в этом цикле"),(sum(r["populated"] for r in q["priority"]),"Получены наблюдения в этом цикле")):
+    for value,label in ((q["pending"],"Рядов готово к запросу"),(len(q["priority"]),"Запрошено для моделей"),(sum(r["attempted"] for r in q["priority"]),"Проверено в этом цикле"),(sum(r["populated"] for r in q["priority"]),"Получены наблюдения в этом цикле")):
         parts.append('<div class="metric"><b>'+e(value)+'</b><span>'+e(label)+'</span></div>')
     parts.append('</div><p>Получение наблюдений не означает их допуск в модель. Очередь рассчитана на момент среза; состав следующего запуска может измениться.</p>')
     if q["priority"]:
         parts.append('<details open><summary>Показатели, необходимые для планирования</summary><div class="table-scroll"><table><thead><tr><th>Показатель</th><th>Состояние</th><th>Запрос в этом цикле</th><th>Следующая проверка</th></tr></thead><tbody>')
         for r in q["priority"]:
-            attempt="Получены наблюдения" if r["populated"] else "Выполнен без новых наблюдений" if r["attempted"] else "Не выполнялся"
-            pending="Готов к запросу" if r["pending"] else "Ожидает включения" if r["status"]=="not_registered" else "Нет методики" if r["status"]=="metadata_missing" else "Ожидает срока обновления"
+            attempt="Получены наблюдения" if r["populated"] else "Ошибка или нет наблюдений" if r["attempted"] else "Не выполнялся"
+            pending="В предварительной очереди" if r["selected"] else "Готов, ожидает свободного места" if r["pending"] else "Ожидает включения" if r["status"]=="not_registered" else "Нет методики" if r["status"]=="metadata_missing" else "Не ранее "+str(r["earliest_check"] or "следующего цикла")
             parts.append('<tr>'+''.join('<td>'+e(v)+'</td>' for v in (r["code"]+" · "+r["title"],status_labels[r["status"]],attempt,pending))+'</tr>')
         parts.append('</tbody></table></div></details>')
     else:parts.append('<p>На момент среза нет активных приоритетов планирования.</p>')
