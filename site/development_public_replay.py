@@ -174,6 +174,54 @@ def append(versions,new):
         return versions
     return (versions+[new])[-8:]
 
+SHADOW_HISTORY_LIMIT=8
+SHADOW_HISTORY_SCOPE="retrospective_experiment_history_only"
+
+def shadow_snapshot(receipt):
+    ex=receipt.get("researchExecution",{})
+    shadow=ex.get("shadowValidation",{})
+    if shadow.get("scope")!=execution.SHADOW_SCOPE or shadow.get("planningEligibleCount")!=0:return None
+    rows=[]
+    for t in shadow.get("series",[]):
+        # Retain enough identity to distinguish revisions even when MAEs coincide.
+        digest=hashlib.sha256(json.dumps(t,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
+        rows.append({"code":t["code"],"unit":t["unit"],"origin":t["origin"],"tested":len(t["rows"]),"mae":t["mae"],"digest":digest})
+    return {"fingerprint":receipt["fingerprint"],"built":receipt["built"],"rows":rows}
+
+def shadow_history_valid(versions):
+    import re
+    from datetime import datetime
+    allowed={code for group in execution.CODES.values() for code in group}
+    def hash_ok(v):return isinstance(v,str) and re.fullmatch("[a-f0-9]{64}",v) is not None
+    if not isinstance(versions,list) or len(versions)>SHADOW_HISTORY_LIMIT:return False
+    last_time=None
+    try:
+        for v in versions:
+            if set(v)!={"fingerprint","built","rows"} or not hash_ok(v["fingerprint"]) or not isinstance(v["rows"],list) or not 1<=len(v["rows"])<=len(allowed):return False
+            stamp=datetime.fromisoformat(v["built"])
+            if stamp.tzinfo is None or last_time is not None and stamp<=last_time:return False
+            last_time=stamp
+            seen=set()
+            for row in v["rows"]:
+                if set(row)!={"code","unit","origin","tested","mae","digest"} or row["code"] not in allowed or row["code"] in seen or not isinstance(row["unit"],str) or not 0<len(row["unit"])<=300 or not hash_ok(row["digest"]):return False
+                if type(row["origin"]) is not int or type(row["tested"]) is not int or not 1<=row["tested"]<=execution.SHADOW_MAX_YEARS or not 1995<=row["origin"]<=stamp.year-1-row["tested"]:return False
+                if set(row["mae"])!={"last","drift"} or not all(finite(x) and 0<=x<=2e100 for x in row["mae"].values()):return False
+                seen.add(row["code"])
+        return True
+    except (ValueError,TypeError,AttributeError,KeyError,OverflowError):return False
+
+def shadow_history(previous,receipt):
+    # Archived summaries are diagnostic history, never inputs to a model.
+    old=(previous or {}).get("shadowHistory",{})
+    versions=old.get("versions",[]) if isinstance(old,dict) and old.get("scope")==SHADOW_HISTORY_SCOPE and old.get("adopted") is False else []
+    if not shadow_history_valid(versions):versions=[]
+    current=shadow_snapshot(receipt)
+    if current and current["rows"] and shadow_history_valid([current]):
+        if not versions or versions[-1]["rows"]!=current["rows"]:
+            candidate=(versions+[current])[-SHADOW_HISTORY_LIMIT:]
+            if shadow_history_valid(candidate):versions=candidate
+    return {"scope":SHADOW_HISTORY_SCOPE,"adopted":False,"versions":versions}
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--public",type=Path,default=Path("."))
@@ -222,6 +270,7 @@ def main():
     queue.validate(receipt["researchQueue"],receipt,manifest)
     receipt["researchExecution"]=execution.execute(args.public,manifest,receipt["researchQueue"])
     execution.validate(receipt["researchExecution"],receipt["researchQueue"],manifest)
+    receipt["shadowHistory"]=shadow_history(previous,receipt)
     if args.require_calculated:
         assert all(x["state"]=="calculated" for x in receipt["cases"]),receipt
         assert receipt["researchQueue"]["agentBaseline"]=="verified",receipt["researchQueue"]

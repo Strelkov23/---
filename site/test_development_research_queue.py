@@ -97,5 +97,30 @@ class AutonomousReplayTests(unittest.TestCase):
         self.report["adaptiveForecast"]={"state":"calculated","adopted":True}
         with self.assertRaises(AssertionError):self.audit()
 
+class ShadowHistoryTests(unittest.TestCase):
+    def receipt(self,day,actual=20):
+        import development_research_execution as x
+        return {"fingerprint":"a"*64,"built":f"2026-12-{day:02d}T00:00:00+00:00","researchExecution":{"shadowValidation":{"scope":x.SHADOW_SCOPE,"planningEligibleCount":0,"series":[{"code":"SL.TLF.TOTL.IN","unit":"persons","origin":2023,"rows":[{"year":2024,"actual":actual,"last":18,"drift":20}],"mae":{"last":abs(actual-18),"drift":abs(actual-20)}}]}}}
+    def test_history_dedup_bounds_and_unavailable(self):
+        from development_public_replay import shadow_history
+        h=shadow_history(None,self.receipt(1))
+        self.assertEqual(len(h["versions"]),1)
+        self.assertFalse(h["adopted"])
+        self.assertEqual(shadow_history({"shadowHistory":h},self.receipt(2)),h)
+        self.assertEqual(shadow_history({"shadowHistory":h},{"researchExecution":{}}),h)
+        for day in range(2,12):
+            h=shadow_history({"shadowHistory":h},self.receipt(day,20+day))
+        self.assertEqual(len(h["versions"]),8)
+        self.assertEqual(h["versions"][0]["built"],self.receipt(4)["built"])
+        self.assertEqual(h["versions"][-1]["rows"][0]["mae"]["drift"],11)
+    def test_invalid_prior_history_and_clock(self):
+        from development_public_replay import shadow_history
+        h=shadow_history(None,self.receipt(2))
+        self.assertEqual(shadow_history({"shadowHistory":h},self.receipt(1,25)),h)
+        h["versions"][0]["rows"][0]["mae"]["drift"]=-1
+        clean=shadow_history({"shadowHistory":h},self.receipt(3))
+        self.assertEqual(len(clean["versions"]),1)
+        self.assertEqual(clean["versions"][0]["built"],self.receipt(3)["built"])
+
 if __name__=="__main__":
     unittest.main()
