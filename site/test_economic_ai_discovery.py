@@ -172,4 +172,33 @@ class DiscoveryTests(unittest.TestCase):
         from pathlib import Path
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(planning_priorities(Path(d),set(),STAMP),())
+
+    def test_expansion_is_gradual_and_bounded(self):
+        def large(page):
+            codes=["NY.SAMPLE"+str(i).zfill(3) for i in range(250)]
+            return [{"page":1,"pages":1,"total":len(codes)},[{"id":code,"source":{"id":"2"},"name":code,"unit":"%","sourceNote":"Definition"} for code in codes]]
+        data=advance(blank(),set(),STAMP,True,large,observation)
+        self.assertEqual(len(data["rows"]),INITIAL_LIMIT)
+        data=advance(data,set(),"2026-12-05T03:17:00+00:00",True,large,observation)
+        self.assertEqual(len(data["rows"]),INITIAL_LIMIT)
+        for r in data["rows"].values():
+            r.update(checked=STAMP,success=STAMP,status="ok",values={"2025":1})
+        previous=set(data["rows"])
+        data=advance(data,set(),"2026-12-13T03:17:00+00:00",True,large,observation)
+        self.assertEqual(len(data["rows"]),INITIAL_LIMIT+EXPANSION_STEP)
+        self.assertTrue(previous<=set(data["rows"]))
+        self.assertLessEqual(len([r for r in data["rows"].values() if r["checked"]=="2026-12-13T03:17:00+00:00"]),MAX_BATCH)
+    def test_research_coverage_distinguishes_periods_and_gaps(self):
+        import statistical_discovery_coverage as C
+        data=advance(blank(),set(),STAMP,True,metadata,observation)
+        data["rows"]["NY.TEST"]["values"]={str(y):1 for y in range(2019,2027)}
+        data["rows"]["SL.TEST"]["values"]={"2019":1,"2020":1,"2022":1,"2023":1,"2024":1}
+        report=C.collect(data,STAMP)
+        self.assertEqual(report["counts"]["review_candidate"],1)
+        self.assertEqual(report["counts"]["gaps"],1)
+        self.assertEqual(report["rows"][0]["last"],2025)
+        self.assertEqual(report["counts"]["observations"],12)
+        self.assertIn("Кандидат для проверки",C.render(report))
+        data["rows"]["NY.TEST"]["status"]="metadata_missing"
+        self.assertEqual(C.collect(data,STAMP)["counts"]["metadata_missing"],1)
 if __name__=="__main__":unittest.main()
