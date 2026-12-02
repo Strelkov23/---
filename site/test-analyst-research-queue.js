@@ -17,3 +17,23 @@ assert.throws(()=>Q.collect('cloud',{}));
 const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'analyst-cockpit.html'),'utf8');
 for(const id of ['arq-rows','arq-status','arq-kind','arq-state','arq-query','arq-count','arq-reload'])assert.equal(html.split('id="'+id+'"').length,2,id);
 console.log('Research worklist: separate states, verified source contracts, safe routes and filters OK');
+
+{
+ const row={id:'manufacturing-2025',rule:'manufacturing',year:2025,hypothesis:'Изменение промышленного выпуска',state:'no_longer_signal',original_value:12,current_value:1,unit:'п.п.',causal_test:'not_run'};
+ const d={schema:1,rows:[row,{...row,id:'manufacturing-2024',year:2024,state:'retained'}]};
+ const r=Q.collect('premises',d);
+ assert.equal(r.length,2);
+ assert.equal(r[0].href,'research-hypotheses.html#premise-recheck-manufacturing-2025');
+ assert.equal(r[0].priority,1);assert.equal(r[1].priority,3);
+ assert.match(r[0].detail,/Причинная гипотеза не проверена/);
+ assert.equal(Q.filter(r,'premises','no_longer_signal','2025').length,1);
+ assert.throws(()=>Q.collect('premises',{...d,rows:[{...row,causal_test:'proved'}]}));
+ assert.throws(()=>Q.collect('premises',{...d,rows:[{...row,id:'bad'}]}));
+ const names=['research-hypotheses.json','economic-ai-diagnostics.json','compare.json','catalog.json'];
+ const hashes=Object.fromEntries(names.map(n=>[n,'a'.repeat(64)]));
+ const manifest={files:Object.fromEntries(names.map(n=>[n,{sha256:hashes[n]}]))};
+ Q.verifyInputs('premises',{...d,hashes},manifest);
+ assert.throws(()=>Q.verifyInputs('premises',{...d,hashes:{...hashes,'compare.json':'b'.repeat(64)}},manifest));
+ assert.match(html,/<option value="premises">/);
+ console.log('Historical premise worklist: priority, evidence identity and provenance OK');
+}
