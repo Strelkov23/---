@@ -111,7 +111,15 @@ with sync_playwright() as p:
         page.wait_for_function("document.querySelectorAll('#diag-overview-cards article').length===6",timeout=45000)
         assert page.locator("#diag-overview-export").is_enabled()
         page.wait_for_function("document.querySelectorAll('#dep-diag-table tbody tr').length===19",timeout=45000)
-        assert page.locator(".diag-jumps a").count()==8
+        assert page.locator(".diag-jumps a").count()==9
+        assert page.locator('.diag-jumps a[href="research-hypotheses.html"]').count()==1
+        hypothesis_page=page.context.new_page()
+        try:
+            hypothesis_page.goto("http://localhost:8765/research-hypotheses.html",wait_until="load")
+            assert hypothesis_page.locator("h1").inner_text()=="Автоматические исследовательские гипотезы"
+            assert hypothesis_page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
+        finally:
+            hypothesis_page.close()
         assert page.locator("#dep-diag-detail tbody tr").count()==19
         assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2"), page.evaluate("Array.from(document.querySelectorAll('main *')).filter(e=>e.getBoundingClientRect().right>innerWidth+2&&!e.closest('.table-scroll')).slice(0,15).map(e=>[e.tagName,e.id,e.className,e.getBoundingClientRect().right])")
         page.locator("#dep-diag-self").uncheck()
