@@ -201,4 +201,12 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIn("Кандидат для проверки",C.render(report))
         data["rows"]["NY.TEST"]["status"]="metadata_missing"
         self.assertEqual(C.collect(data,STAMP)["counts"]["metadata_missing"],1)
+    def test_acquisition_not_starved_by_overdue_catalogue(self):
+        rows={"NY.NEW":dict(status="waiting",checked=None)}
+        rows.update({"NY.OLD"+str(i):dict(status="ok",checked="2025-01-01T00:00:00+00:00") for i in range(40)})
+        rows.update({"NY.ERR"+str(i):dict(status="error",checked="2025-01-01T00:00:00+00:00") for i in range(10)})
+        selected=refresh_queue(rows,STAMP)
+        self.assertIn("NY.NEW",[c for c,_ in selected])
+        self.assertLessEqual(len(selected),MAX_BATCH)
+        self.assertLessEqual(sum(r["status"]=="error" for _,r in selected),2)
 if __name__=="__main__":unittest.main()
