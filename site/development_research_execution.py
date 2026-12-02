@@ -167,18 +167,23 @@ def shadow_validation(normalized,supplement,closed):
     Not historical vintages, not a prospective forecast, and never adoption.
     Only contiguous forward extensions of a matched registered series qualify.
     """
-    out=[]
-    if normalized is not None:
-        for s in supplement["series"]:
-            if s["state"]!="candidate_extension":continue
-            code=s["code"]
+    out=[];coverage=[]
+    for s in supplement["series"]:
+        code=s["code"]
+        if s["state"]!="candidate_extension":
+            coverage.append(dict(code=code,state="new_series",tested=0));continue
+        if normalized is None:
+            coverage.append(dict(code=code,state="inputs_unavailable",tested=0));continue
+        if normalized is not None:
             known={int(r["period"]):finite_number(r["value"]) for r in normalized["rows"] if r.get("series")==code and isinstance(r.get("period"),str) and len(r["period"])==4 and r["period"].isascii() and r["period"].isdecimal() and 1991<=int(r["period"])<=closed}
-            if not known:continue
+            if not known:
+                coverage.append(dict(code=code,state="missing_history",tested=0));continue
             origin=max(known)
             history=[]
             while known.get(origin-len(history)) is not None:history.append(known[origin-len(history)])
             history.reverse()
-            if len(history)<SHADOW_MIN_TRAIN:continue
+            if len(history)<SHADOW_MIN_TRAIN:
+                coverage.append(dict(code=code,state="short_history",tested=0));continue
             train_count=len(history)
             first,last_initial=history[0],history[-1]
             rows=[]
@@ -192,7 +197,8 @@ def shadow_validation(normalized,supplement,closed):
                 history.append(actual)
             if rows:
                 out.append(dict(code=code,origin=origin,unit=s["unit"],trainCount=train_count,first=first,lastInitial=last_initial,rows=rows,mae=shadow_metrics(rows),planningEligible=False))
-    return dict(scope=SHADOW_SCOPE,series=out,planningEligibleCount=0)
+            coverage.append(dict(code=code,state="evaluated" if rows else "no_forward_window" if str(origin+1) not in s["values"] else "numeric_limit",tested=len(rows)))
+    return dict(scope=SHADOW_SCOPE,series=out,coverage=coverage,planningEligibleCount=0)
 
 def corporate_candidates(data,closed):
     if not data:return []
@@ -313,6 +319,15 @@ def validate(result,queue,manifest):
                     raise ValueError("Invalid shadow forecast")
                 last=row["actual"]
             if trial.get("mae")!=shadow_metrics(rows):raise ValueError("Invalid shadow score")
+        coverage=shadow.get("coverage")
+        if coverage is not None:
+            if not isinstance(coverage,list) or [r.get("code") for r in coverage]!=[r["code"] for r in supplement["series"]]:
+                raise ValueError("Invalid shadow coverage")
+            by={r["code"]:r for r in shadow["series"]}
+            for entry,source in zip(coverage,supplement["series"]):
+                code=entry["code"];state=entry.get("state");tested=entry.get("tested")
+                if type(tested) is not int or state not in ("new_series","inputs_unavailable","missing_history","short_history","no_forward_window","numeric_limit","evaluated") or (state=="new_series")!=(source["state"]=="candidate_new_series") or (state=="evaluated")!=(code in by) or tested!=(len(by[code]["rows"]) if code in by else 0):
+                    raise ValueError("Invalid shadow coverage state")
     acquisition=result.get("acquisition")
     if acquisition is not None:
         allowed={code for codes in CODES.values() for code in codes}
