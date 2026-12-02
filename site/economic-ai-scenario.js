@@ -1861,6 +1861,21 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
       node("p",s.code+" · проверено лет: "+s.rows.length+" · MAE последнего значения: "+f(s.mae.last)+" · MAE дрейфа: "+f(s.mae.drift)+" "+s.unit,trial);
      }
     }
+    const history=d.shadowHistory;
+    if(history?.scope==="retrospective_experiment_history_only"&&history.adopted===false&&Array.isArray(history.versions)&&history.versions.length<=8){
+     const ledger=node("details","",detail);ledger.id="dev-plan-shadow-history";node("summary","История экспериментальных проверок",ledger);
+     node("p","До восьми различающихся снимков. Повторные проверки одних и тех же лет не являются независимыми испытаниями. Методы основного расчёта не заменены.",ledger);
+     if(!history.versions.length)node("p","Пока нет пригодных результатов для накопления.",ledger);
+     for(const v of [...history.versions].reverse()){
+      if(typeof v.built!=="string"||!/^\d{4}-\d{2}-\d{2}T/.test(v.built)||!Array.isArray(v.rows)||v.rows.length>16)continue;
+      const version=node("details","",ledger);node("summary",v.built.slice(0,10)+" · рядов: "+v.rows.length,version);
+      for(const r of v.rows){
+       if(typeof r.code!=="string"||typeof r.unit!=="string"||!Number.isInteger(r.origin)||!Number.isInteger(r.tested)||r.tested<1||r.tested>5||![r.mae?.last,r.mae?.drift].every(x=>Number.isFinite(x)&&x>=0))continue;
+       const f=x=>x.toLocaleString("ru-RU",{maximumSignificantDigits:6});
+       node("p",r.code+" · "+(r.origin+1)+"–"+(r.origin+r.tested)+" · MAE: последнее "+f(r.mae.last)+", дрейф "+f(r.mae.drift)+" "+r.unit,version);
+      }
+     }
+    }
     const labels={evidence_found:"Найдены материалы",not_configured:"Нет поискового маршрута",inputs_unavailable:"Каталог недоступен",no_match:"Совпадений нет"};
     for(const x of ex.rows){
      const t=rq.tasks.find(t=>t.id===x.id);if(!t||!Object.hasOwn(labels,x.state)||!Array.isArray(x.findings)||x.findings.length>7)continue;
