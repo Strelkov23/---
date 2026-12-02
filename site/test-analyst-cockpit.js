@@ -25,12 +25,33 @@ console.log('Analyst workspace: combined text/status filters, missing observatio
  const built='2026-12-02T09:00:00Z',base={schema:1,built};
  const reports={agents:{...base,agents:[{id:'one',state:'ok'},{id:'two',state:'attention'}]},statistics:{...base,rows:{X:{values:{2025:1}},Y:{values:{}}}},literature:{...base,rows:{}},scenarios:{...base,mode:'deterministic_sensitivity',rows:[{variants:[{},{}]}]},cloud:{...base,status:'not_scheduled',draft:{generated:'2026-12-01T09:00:00Z',rows:[{}]}}};
  const cards=A.autonomy(reports);
- assert.deepEqual(cards.map(x=>x.metric),['1 / 2','1','0','2','1']);
- assert.deepEqual(cards.map(x=>x.state),['review','ready','waiting','ready','waiting']);
+ assert.deepEqual(cards.map(x=>x.metric),['1 / 2','1','0','2','1','—']);
+ assert.deepEqual(cards.map(x=>x.state),['review','ready','waiting','ready','waiting','waiting']);
  assert.ok(cards[4].detail.includes('2026-12-01'));
  assert.ok(A.autonomy({}).every(x=>x.metric==='—'&&x.state==='waiting'));
  reports.cloud.status='unavailable_or_rejected';assert.equal(A.autonomy(reports)[4].state,'review');
  reports.cloud.status='generated';assert.equal(A.autonomy(reports)[4].state,'ready');
  reports.agents.agents.push(reports.agents.agents[0]);assert.equal(A.autonomy(reports)[0].metric,'—');
- for(const id of ['ac-autonomy','ac-autonomy-status','ac-autonomy-cards','ac-autonomy-reload'])assert.equal(html.split('id="'+id+'"').length,2,id);
+ for(const id of ['ac-autonomy','ac-autonomy-status','ac-autonomy-cards','ac-autonomy-reload','ac-autonomy-filter','ac-autonomy-count'])assert.equal(html.split('id="'+id+'"').length,2,id);
+}
+
+{
+ const base={schema:1,built:'2026-12-02T09:00:00Z'};
+ const rows=['output','gap','maximin'].map((id,i)=>({id,state:i===0?'assumption_sensitive':'no_variation_in_grid',admission:'not_admitted',sensitivity_span_pp:i===0?2:0}));
+ const reports={calibration:{...base,rows}};
+ let cards=A.autonomy(reports);
+ assert.equal(cards.length,6);
+ assert.equal(cards[5].metric,'1 / 3');
+ assert.equal(cards[5].state,'review');
+ assert.deepEqual(A.filterAutonomy(cards,'review').map(r=>r.id),['calibration']);
+ assert.equal(A.filterAutonomy(cards,'waiting').length,5);
+ assert.equal(A.filterAutonomy(cards,'ready').length,0);
+ assert.equal(A.filterAutonomy(cards).length,6);
+ assert.throws(()=>A.filterAutonomy(cards,'bad'));
+ rows[0].state='no_variation_in_grid';rows[0].sensitivity_span_pp=0;
+ assert.equal(A.autonomy(reports)[5].state,'ready');
+ rows[0].admission='admitted';assert.equal(A.autonomy(reports)[5].metric,'—');
+ rows[0].admission='not_admitted';rows[1].id='output';
+ assert.equal(A.autonomy(reports)[5].state,'waiting');
+ console.log('Autonomy: calibration admission boundary, verified module states and filters OK');
 }
