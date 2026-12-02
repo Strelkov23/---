@@ -1,0 +1,1087 @@
+{
+  "schema": 1,
+  "built": "2026-12-02T09:33:57+00:00",
+  "mode": "deterministic_sensitivity",
+  "balanceYear": 2021,
+  "hashes": {
+    "sectors.json": "e7844b2c8c1a9db43c83ffa85b26469e8b20dd06582aa30d4015526b54966ca2",
+    "economic-ai-planning.json": "91c1b27644862cbf59cf17afe7c1a980d459a3567eaae793db8a60b2651fa37d",
+    "agent-coordination.json": "11566ae5043b681b8d07c3be82c3ea85367db3ae29b1ac7c0ee12b56a60583e6"
+  },
+  "note": "Условный эксперимент на межотраслевом балансе 2021 года, а не прогноз ВВП, рекомендация политики или подтверждение общего плана. Численные допущения фиксированы для сравнения и не выводятся из новостей или статистического сигнала. Базовое производство предполагается обеспеченным. Трудовые, финансовые и физические ограничения не проверены.",
+  "tasks": [
+    {
+      "id": "age-dependency",
+      "title": "Демографическая нагрузка старшими возрастами",
+      "year": 2025,
+      "routes": [
+        {
+          "model": "capital",
+          "state": "prepare_assumptions",
+          "blockers": []
+        }
+      ],
+      "state": "related_experiment"
+    }
+  ],
+  "rows": [
+    {
+      "id": "base",
+      "title": "Базовый эксперимент",
+      "params": {
+        "years": 5,
+        "spare": 5,
+        "investment": 1000,
+        "capitalRatio": 3,
+        "depreciation": 5,
+        "importLimit": 500,
+        "growth": 3
+      },
+      "variants": [
+        {
+          "id": "output",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 4107.996000000003,
+              "share": 1,
+              "imports": 430.69245171564035,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": false
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 4769.059666167842,
+              "share": 0.5718823669606182,
+              "imports": 500,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 4769.059666167843,
+              "share": 0.37559325922225056,
+              "imports": 499.99999999999994,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 4769.059666167843,
+              "share": 0.27749156531642355,
+              "imports": 500,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 4769.059666167843,
+              "share": 0.2186648159844406,
+              "imports": 500,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.2186648159844406,
+          "cumulativeDemand": 23184.234664671374,
+          "deltaPP": 0,
+          "deltaDemand": 0
+        },
+        {
+          "id": "gap",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 4107.996000000003,
+              "share": 1,
+              "imports": 430.69245171564035,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": false
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 4769.059666167842,
+              "share": 0.5718823669606182,
+              "imports": 500,
+              "investment": 999.9999999999998,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 4769.059666167843,
+              "share": 0.37559325922225056,
+              "imports": 499.99999999999994,
+              "investment": 999.9999999999999,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 4769.059666167843,
+              "share": 0.27749156531642355,
+              "imports": 500,
+              "investment": 1000,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 4769.059666167843,
+              "share": 0.2186648159844406,
+              "imports": 500,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.2186648159844406,
+          "cumulativeDemand": 23184.234664671374,
+          "deltaPP": 0,
+          "deltaDemand": 0
+        },
+        {
+          "id": "maximin",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 4107.996000000003,
+              "share": 1,
+              "imports": 430.69245171564035,
+              "investment": 0,
+              "binding": [],
+              "importBinding": false
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 4769.059666167842,
+              "share": 0.5718823669606182,
+              "imports": 500,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 4769.059666167843,
+              "share": 0.37559325922225056,
+              "imports": 499.99999999999994,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 4769.059666167843,
+              "share": 0.27749156531642355,
+              "imports": 500,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 4769.059666167843,
+              "share": 0.2186648159844406,
+              "imports": 500,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.2186648159844406,
+          "cumulativeDemand": 23184.234664671374,
+          "deltaPP": 0,
+          "deltaDemand": 0
+        }
+      ]
+    },
+    {
+      "id": "investment",
+      "title": "Дополнительные инвестиции +50%",
+      "params": {
+        "years": 5,
+        "spare": 5,
+        "investment": 1500,
+        "capitalRatio": 3,
+        "depreciation": 5,
+        "importLimit": 500,
+        "growth": 3
+      },
+      "variants": [
+        {
+          "id": "output",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 4107.996000000003,
+              "share": 1,
+              "imports": 430.69245171564035,
+              "investment": 1500.0000000000005,
+              "binding": [],
+              "importBinding": false
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 4769.059666167842,
+              "share": 0.5718823669606182,
+              "imports": 500,
+              "investment": 1500.0000000000005,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 4769.059666167843,
+              "share": 0.37559325922225056,
+              "imports": 499.99999999999994,
+              "investment": 1500.0000000000005,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 4769.059666167843,
+              "share": 0.27749156531642355,
+              "imports": 500,
+              "investment": 1500.0000000000005,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 4769.059666167843,
+              "share": 0.2186648159844406,
+              "imports": 500,
+              "investment": 1500.0000000000005,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.2186648159844406,
+          "cumulativeDemand": 23184.234664671374,
+          "deltaPP": 0,
+          "deltaDemand": 0
+        },
+        {
+          "id": "gap",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 4107.996000000003,
+              "share": 1,
+              "imports": 430.69245171564035,
+              "investment": 1500,
+              "binding": [],
+              "importBinding": false
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 4769.059666167842,
+              "share": 0.5718823669606182,
+              "imports": 500,
+              "investment": 1500.0000000000005,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 4769.059666167843,
+              "share": 0.37559325922225056,
+              "imports": 499.99999999999994,
+              "investment": 1500.0000000000002,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 4769.059666167843,
+              "share": 0.27749156531642355,
+              "imports": 500,
+              "investment": 1500.0000000000002,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 4769.059666167843,
+              "share": 0.2186648159844406,
+              "imports": 500,
+              "investment": 1500,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.2186648159844406,
+          "cumulativeDemand": 23184.234664671374,
+          "deltaPP": 0,
+          "deltaDemand": 0
+        },
+        {
+          "id": "maximin",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 4107.996000000003,
+              "share": 1,
+              "imports": 430.69245171564035,
+              "investment": 0,
+              "binding": [],
+              "importBinding": false
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 4769.059666167842,
+              "share": 0.5718823669606182,
+              "imports": 500,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 4769.059666167843,
+              "share": 0.37559325922225056,
+              "imports": 499.99999999999994,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 4769.059666167843,
+              "share": 0.27749156531642355,
+              "imports": 500,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 4769.059666167843,
+              "share": 0.2186648159844406,
+              "imports": 500,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.2186648159844406,
+          "cumulativeDemand": 23184.234664671374,
+          "deltaPP": 0,
+          "deltaDemand": 0
+        }
+      ]
+    },
+    {
+      "id": "import",
+      "title": "Сокращение импортного лимита на 50%",
+      "params": {
+        "years": 5,
+        "spare": 5,
+        "investment": 1000,
+        "capitalRatio": 3,
+        "depreciation": 5,
+        "importLimit": 250,
+        "growth": 3
+      },
+      "variants": [
+        {
+          "id": "output",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 2384.5298330839214,
+              "share": 0.5804606024650266,
+              "imports": 249.99999999999997,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 2384.529833083921,
+              "share": 0.2859411834803091,
+              "imports": 250,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 2384.5298330839214,
+              "share": 0.18779662961112528,
+              "imports": 249.99999999999997,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 2384.5298330839214,
+              "share": 0.13874578265821177,
+              "imports": 250,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 2384.5298330839214,
+              "share": 0.1093324079922203,
+              "imports": 250,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.1093324079922203,
+          "cumulativeDemand": 11922.649165419607,
+          "deltaPP": -10.93324079922203,
+          "deltaDemand": -11261.585499251767
+        },
+        {
+          "id": "gap",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 2384.5298330839214,
+              "share": 0.5804606024650266,
+              "imports": 249.99999999999997,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 2384.529833083921,
+              "share": 0.2859411834803091,
+              "imports": 250,
+              "investment": 999.9999999999998,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 2384.5298330839214,
+              "share": 0.18779662961112528,
+              "imports": 249.99999999999997,
+              "investment": 999.9999999999999,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 2384.5298330839214,
+              "share": 0.13874578265821177,
+              "imports": 250,
+              "investment": 1000,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 2384.5298330839214,
+              "share": 0.1093324079922203,
+              "imports": 250,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.1093324079922203,
+          "cumulativeDemand": 11922.649165419607,
+          "deltaPP": -10.93324079922203,
+          "deltaDemand": -11261.585499251767
+        },
+        {
+          "id": "maximin",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 2384.5298330839214,
+              "share": 0.5804606024650266,
+              "imports": 249.99999999999997,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 2384.529833083921,
+              "share": 0.2859411834803091,
+              "imports": 250,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 2384.5298330839214,
+              "share": 0.18779662961112528,
+              "imports": 249.99999999999997,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 2384.5298330839214,
+              "share": 0.13874578265821177,
+              "imports": 250,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 2384.5298330839214,
+              "share": 0.1093324079922203,
+              "imports": 250,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.1093324079922203,
+          "cumulativeDemand": 11922.649165419607,
+          "deltaPP": -10.93324079922203,
+          "deltaDemand": -11261.585499251767
+        }
+      ]
+    },
+    {
+      "id": "capacity",
+      "title": "Сокращение резерва мощностей на 40%",
+      "params": {
+        "years": 5,
+        "spare": 3,
+        "investment": 1000,
+        "capitalRatio": 3,
+        "depreciation": 5,
+        "importLimit": 500,
+        "growth": 3
+      },
+      "variants": [
+        {
+          "id": "output",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 4107.990821813932,
+              "share": 0.999998739486097,
+              "imports": 430.69190882181704,
+              "investment": 1000.0000000000001,
+              "binding": [
+                "Гостиницы и общественное питание"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 4292.890800177343,
+              "share": 0.514782519775352,
+              "imports": 450.0772794510744,
+              "investment": 1000.0000000000001,
+              "binding": [
+                "Гостиницы и общественное питание"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 4468.545779622581,
+              "share": 0.35192591219998576,
+              "imports": 468.4933815488684,
+              "investment": 1000.0000000000001,
+              "binding": [
+                "Гостиницы и общественное питание"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 4635.41801009556,
+              "share": 0.2697155182692336,
+              "imports": 485.98867854177314,
+              "investment": 1000.0000000000001,
+              "binding": [
+                "Гостиницы и общественное питание"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 4769.059666167843,
+              "share": 0.2186648159844406,
+              "imports": 500,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.2186648159844406,
+          "cumulativeDemand": 22273.905077877258,
+          "deltaPP": 0,
+          "deltaDemand": -910.329586794116
+        },
+        {
+          "id": "gap",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 4107.990821813932,
+              "share": 0.999998739486097,
+              "imports": 430.69190882181704,
+              "investment": 1000.0000000000001,
+              "binding": [
+                "Гостиницы и общественное питание"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 4292.891406916117,
+              "share": 0.5147825925325057,
+              "imports": 450.07734306306685,
+              "investment": 999.9999999999999,
+              "binding": [
+                "Гостиницы и общественное питание"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 4468.54680794548,
+              "share": 0.3519259931868419,
+              "imports": 468.4934893607822,
+              "investment": 1000,
+              "binding": [
+                "Гостиницы и общественное питание"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 4635.419388251089,
+              "share": 0.26971559845831944,
+              "imports": 485.98882303100424,
+              "investment": 999.9999999999999,
+              "binding": [
+                "Гостиницы и общественное питание"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 4769.059666167843,
+              "share": 0.2186648159844406,
+              "imports": 500,
+              "investment": 999.9999999999998,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.2186648159844406,
+          "cumulativeDemand": 22273.90809109446,
+          "deltaPP": 0,
+          "deltaDemand": -910.3265735769128
+        },
+        {
+          "id": "maximin",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 4107.990821813932,
+              "share": 0.999998739486097,
+              "imports": 430.69190882181704,
+              "investment": 1000,
+              "binding": [
+                "Гостиницы и общественное питание"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 4292.897947703408,
+              "share": 0.514783376871805,
+              "imports": 450.0780288153689,
+              "investment": 999.9999999999985,
+              "binding": [
+                "Сельское, лесное хозяйство, рыболовство",
+                "Добыча полезных ископаемых",
+                "Пищевые продукты, напитки, табак",
+                "Лёгкая, деревообрабатывающая и бумажная промышленность, печать",
+                "Кокс и нефтепродукты",
+                "Химия, фармацевтика, резиновые и пластмассовые изделия",
+                "Прочая неметаллическая минеральная продукция",
+                "Металлургия и готовые металлические изделия",
+                "Машиностроение (ОКПД 2 26–30)",
+                "Прочие производства, ремонт и монтаж машин",
+                "Электроэнергия, газ, пар, водоснабжение, отходы",
+                "Строительство",
+                "Торговля",
+                "Транспорт, складирование, почта",
+                "Гостиницы и общественное питание",
+                "Информация и связь",
+                "Финансы, страхование, недвижимость",
+                "Профессиональные, научные и административные услуги",
+                "Государственные, социальные и прочие услуги"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 4468.553219608578,
+              "share": 0.35192649814538896,
+              "imports": 468.49416157538485,
+              "investment": 999.9999999999976,
+              "binding": [
+                "Сельское, лесное хозяйство, рыболовство",
+                "Добыча полезных ископаемых",
+                "Пищевые продукты, напитки, табак",
+                "Лёгкая, деревообрабатывающая и бумажная промышленность, печать",
+                "Кокс и нефтепродукты",
+                "Химия, фармацевтика, резиновые и пластмассовые изделия",
+                "Прочая неметаллическая минеральная продукция",
+                "Металлургия и готовые металлические изделия",
+                "Машиностроение (ОКПД 2 26–30)",
+                "Прочие производства, ремонт и монтаж машин",
+                "Электроэнергия, газ, пар, водоснабжение, отходы",
+                "Строительство",
+                "Торговля",
+                "Транспорт, складирование, почта",
+                "Гостиницы и общественное питание",
+                "Информация и связь",
+                "Финансы, страхование, недвижимость",
+                "Профессиональные, научные и административные услуги",
+                "Государственные, социальные и прочие услуги"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 4635.425727918488,
+              "share": 0.2697159673369566,
+              "imports": 485.98948769739997,
+              "investment": 865.3601616604175,
+              "binding": [
+                "Сельское, лесное хозяйство, рыболовство",
+                "Добыча полезных ископаемых",
+                "Пищевые продукты, напитки, табак",
+                "Лёгкая, деревообрабатывающая и бумажная промышленность, печать",
+                "Кокс и нефтепродукты",
+                "Химия, фармацевтика, резиновые и пластмассовые изделия",
+                "Прочая неметаллическая минеральная продукция",
+                "Металлургия и готовые металлические изделия",
+                "Машиностроение (ОКПД 2 26–30)",
+                "Прочие производства, ремонт и монтаж машин",
+                "Электроэнергия, газ, пар, водоснабжение, отходы",
+                "Строительство",
+                "Торговля",
+                "Транспорт, складирование, почта",
+                "Гостиницы и общественное питание",
+                "Информация и связь",
+                "Финансы, страхование, недвижимость",
+                "Профессиональные, научные и административные услуги",
+                "Государственные, социальные и прочие услуги"
+              ],
+              "importBinding": false
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 4769.059666167843,
+              "share": 0.2186648159844406,
+              "imports": 500,
+              "investment": 178.76175808301235,
+              "binding": [
+                "Сельское, лесное хозяйство, рыболовство",
+                "Добыча полезных ископаемых",
+                "Пищевые продукты, напитки, табак",
+                "Лёгкая, деревообрабатывающая и бумажная промышленность, печать",
+                "Кокс и нефтепродукты",
+                "Химия, фармацевтика, резиновые и пластмассовые изделия",
+                "Прочая неметаллическая минеральная продукция",
+                "Металлургия и готовые металлические изделия",
+                "Машиностроение (ОКПД 2 26–30)",
+                "Прочие производства, ремонт и монтаж машин",
+                "Электроэнергия, газ, пар, водоснабжение, отходы",
+                "Строительство",
+                "Торговля",
+                "Транспорт, складирование, почта",
+                "Гостиницы и общественное питание",
+                "Информация и связь",
+                "Финансы, страхование, недвижимость",
+                "Профессиональные, научные и административные услуги",
+                "Государственные, социальные и прочие услуги"
+              ],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.2186648159844406,
+          "cumulativeDemand": 22273.92738321225,
+          "deltaPP": 0,
+          "deltaDemand": -910.3072814591251
+        }
+      ]
+    },
+    {
+      "id": "joint",
+      "title": "Совместный стресс импорта и мощностей",
+      "params": {
+        "years": 5,
+        "spare": 3,
+        "investment": 1000,
+        "capitalRatio": 3,
+        "depreciation": 5,
+        "importLimit": 250,
+        "growth": 3
+      },
+      "variants": [
+        {
+          "id": "output",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 2384.5298330839214,
+              "share": 0.5804606024650266,
+              "imports": 249.99999999999997,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 2384.529833083921,
+              "share": 0.2859411834803091,
+              "imports": 250,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 2384.5298330839214,
+              "share": 0.18779662961112528,
+              "imports": 249.99999999999997,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 2384.5298330839214,
+              "share": 0.13874578265821177,
+              "imports": 250,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 2384.5298330839214,
+              "share": 0.1093324079922203,
+              "imports": 250,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.1093324079922203,
+          "cumulativeDemand": 11922.649165419607,
+          "deltaPP": -10.93324079922203,
+          "deltaDemand": -11261.585499251767
+        },
+        {
+          "id": "gap",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 2384.5298330839214,
+              "share": 0.5804606024650266,
+              "imports": 249.99999999999997,
+              "investment": 1000.0000000000001,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 2384.529833083921,
+              "share": 0.2859411834803091,
+              "imports": 250,
+              "investment": 999.9999999999999,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 2384.5298330839214,
+              "share": 0.18779662961112528,
+              "imports": 249.99999999999997,
+              "investment": 1000,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 2384.5298330839214,
+              "share": 0.13874578265821177,
+              "imports": 250,
+              "investment": 999.9999999999999,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 2384.5298330839214,
+              "share": 0.1093324079922203,
+              "imports": 250,
+              "investment": 999.9999999999998,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.1093324079922203,
+          "cumulativeDemand": 11922.649165419607,
+          "deltaPP": -10.93324079922203,
+          "deltaDemand": -11261.585499251767
+        },
+        {
+          "id": "maximin",
+          "periods": [
+            {
+              "period": 1,
+              "target": 4107.996000000003,
+              "realized": 2384.5298330839214,
+              "share": 0.5804606024650266,
+              "imports": 249.99999999999997,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 2,
+              "target": 8339.231879999994,
+              "realized": 2384.529833083921,
+              "share": 0.2859411834803091,
+              "imports": 250,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 3,
+              "target": 12697.4048364,
+              "realized": 2384.5298330839214,
+              "share": 0.18779662961112528,
+              "imports": 249.99999999999997,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 4,
+              "target": 17186.32298149202,
+              "realized": 2384.5298330839214,
+              "share": 0.13874578265821177,
+              "imports": 250,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            },
+            {
+              "period": 5,
+              "target": 21809.90867093677,
+              "realized": 2384.5298330839214,
+              "share": 0.1093324079922203,
+              "imports": 250,
+              "investment": 0,
+              "binding": [],
+              "importBinding": true
+            }
+          ],
+          "terminalShare": 0.1093324079922203,
+          "cumulativeDemand": 11922.649165419607,
+          "deltaPP": -10.93324079922203,
+          "deltaDemand": -11261.585499251767
+        }
+      ]
+    }
+  ]
+}
