@@ -18,8 +18,19 @@ def science_cards(literature,context,stamp):
     stop={"экономика","экономический","экономические","экономической","исследование","россии","российской","economic","economics","research","study","analysis","russia","russian","российский"}
     def terms(value):
         return {w for w in re.findall(r"[a-zа-яё]{5,}",str(value).lower()) if w not in stop}
-    query=set()
-    for c in context:query.update(terms(c.get("title","")+" "+c.get("question","")))
+    # Controlled bilingual concept vocabulary, not inferred semantic equivalence.
+    concepts=(("капитал","инвестиц","фонд","capital","investment","depreciation","амортизац"),
+              ("производительност","занятост","трудов","productivity","employment","labor","labour"),
+              ("межотрасл","затрат","input-output","interindustry","material cost"),
+              ("импорт","экспорт","торгов","import","export","trade"),
+              ("мощност","capacity","utilization","загрузк"))
+    def tags(value):
+        value=value.lower()
+        return {i for i,words in enumerate(concepts) if any(w in value for w in words)}
+    query=set();query_tags=set()
+    for c in context:
+        value=c.get("title","")+" "+c.get("question","")
+        query.update(terms(value));query_tags.update(tags(value))
     candidates=[]
     for p in literature["articles"]:
         if not isinstance(p,dict):continue
@@ -34,7 +45,7 @@ def science_cards(literature,context,stamp):
             licensed=bool(authors and economic_abstracts.eligible(p,stamp))
         except (ValueError,TypeError,AttributeError,KeyError):
             licensed=False
-        hits=len(query & terms(title+" "+topics))
+        hits=len(query & terms(title+" "+topics))+2*len(query_tags & tags(title+" "+topics))
         card=dict(id="paper-"+provenance.sha(doi.encode("utf-8"))[:16],kind="paper",title=title,authors=authors,source=journal,date=date,topics=topics,doi=doi,url="https://doi.org/"+quote(doi,safe="/"),scope="metadata_only")
         if licensed:
             raw=clean(p["licensed_abstract"]["text"],4000)
@@ -127,10 +138,16 @@ def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=clo
     result=dict(schema=1,built=stamp,note=NOTE,status="not_scheduled",draft=previous)
     if not enabled:return result
     cards=evidence(agents,brief,literature,stamp)
+    if calibration is not None and literature is not None:
+        import calibration_research
+        focus=calibration_research.evidence_card(calibration)
+        if focus:
+            papers=science_cards(literature,[focus]+[c for c in cards if c["kind"]=="signal"],stamp)
+            cards=[c for c in cards if c["kind"]!="paper"][:12-len(papers)]+papers
     if calibration is not None:
         import calibration_research
         card=calibration_research.evidence_card(calibration)
-        if card:cards=[card]+cards[:11]
+        if card:cards=[card]+[c for c in cards if c["kind"]!="paper"][:11-sum(c["kind"]=="paper" for c in cards)]+[c for c in cards if c["kind"]=="paper"]
     if not cards:result["status"]="no_evidence";return result
     if endpoint!=ENDPOINT:result["status"]="endpoint_not_approved";return result
     try:
