@@ -546,8 +546,11 @@ function chatModeRoute(question,history,follow){
    rows.push({title:"Повторная проверка: "+r.hypothesis,description:premiseTerms[r.rule],record:r});
   }
   if(!premiseQuestion(question))return [];
-  const matched=rank(rows,question,2);
-  const selected=matched.length?matched:rows.slice(0,2);
+  const topical=String(question).replace(/(?:гипотез\p{L}*|перепроверк\p{L}*|повторн\p{L}*|проверк\p{L}*|статистическ\p{L}*|сигнал\p{L}*|исследовательск\p{L}*|памят\p{L}*|истори\p{L}*|результат\p{L}*|покажи|какие|были|систем\p{L}*|экономическ\p{L}*)/giu," ");
+  const years=String(question).match(/\b(?:19|20)\d{2}\b/g)||[];
+  const eligible=rows.filter(x=>!years.length||years.includes(String(x.record.year)));
+  const query=topical.replace(/\b(?:19|20)\d{2}\b/g," ");
+  const selected=words(query).length?rank(eligible,query,2):eligible.slice(0,2);
   return selected.map(({record:r,title},i)=>({id:"knowledge-"+(i+1),title:title.slice(0,240),description:"Год "+r.year+". "+labels[r.state]+". Исходное значение: "+r.original_value+" "+r.unit+". Текущая редакция: "+(r.current_value===null?"нет сопоставимого значения":r.current_value+" "+r.unit)+".",href:"research-hypotheses.html#premise-recheck-"+r.id,limit:"Повторная проверка статистического основания, не причинная проверка. Гипотеза не доказана и не опровергнута."}));
  }
  function localKnowledgeQuestion(question){
