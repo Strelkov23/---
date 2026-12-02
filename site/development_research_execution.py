@@ -267,6 +267,49 @@ def investment_experiment(supplement,closed):
     result.update(state="calculated",code=INVESTMENT_CODE,unit="percentage_points",firstYear=years[0],lastYear=end,observations=len(years),rows=rows,mae=mae,latestGrowth=growth[end])
     return result
 
+GDP_GROWTH_CODE="NY.GDP.MKTP.KD.ZG"
+INVESTMENT_LINK_SCOPE="investment_gdp_paired_history_only"
+
+def gdp_growth_observations(normalized,closed):
+    """Accept only a single exact registered annual Russian GDP growth series."""
+    rows=(normalized or {}).get("rows",[])
+    found={};identity=set()
+    for r in rows:
+        if r.get("series")!=GDP_GROWTH_CODE:continue
+        y=r.get("period")
+        if not isinstance(y,str) or len(y)!=4 or not y.isascii() or not y.isdecimal() or not 1991<=int(y)<=closed:continue
+        value=finite_number(r.get("value"))
+        if r.get("unit")!="% за год" or r.get("title")!="Реальный прирост ВВП" or not isinstance(r.get("source"),str) or not r["source"] or y in found or value is None or abs(value)>1e6:return {}
+        identity.add(r["source"]);found[y]=value
+    return found if len(identity)==1 else {}
+
+def investment_gdp_link(supplement,gdp,closed):
+    """Descriptive matched annual rates; no causal or planning coefficient."""
+    result=dict(scope=INVESTMENT_LINK_SCOPE,state="unavailable",adopted=False,planningEligible=False)
+    s=next((r for r in supplement["series"] if r["code"]==INVESTMENT_CODE and r["unit"]=="constant 2015 US$" and r["state"]=="candidate_new_series"),None)
+    if s is None:return result
+    levels={int(y):finite_number(v) for y,v in s["values"].items() if 1991<=int(y)<=closed}
+    pairs=[]
+    for y in sorted(levels):
+        a,b=levels.get(y-1),levels[y]
+        g=gdp.get(str(y))
+        if a is None or b is None or not 0<a<=1e100 or not 0<b<=1e100 or type(g) not in (int,float) or not math.isfinite(g) or abs(g)>1e6:continue
+        growth=100*(b/a-1)
+        if not math.isfinite(growth) or abs(growth)>1e6:continue
+        pairs.append(dict(year=y,investment=growth,gdp=g))
+    if len(pairs)<10:
+        result.update(state="insufficient_pairs",count=len(pairs));return result
+    def stats(rows):
+        n=len(rows)
+        x=sum(r["investment"] for r in rows)/n
+        y=sum(r["gdp"] for r in rows)/n
+        xx=sum((r["investment"]-x)**2 for r in rows)
+        yy=sum((r["gdp"]-y)**2 for r in rows)
+        xy=sum((r["investment"]-x)*(r["gdp"]-y) for r in rows)
+        return dict(count=n,correlation=max(-1.0,min(1.0,xy/math.sqrt(xx*yy))) if xx>0 and yy>0 else None)
+    result.update(state="calculated",rows=pairs,full=stats(pairs),recent=stats(pairs[-10:]),firstYear=pairs[0]["year"],lastYear=pairs[-1]["year"])
+    return result
+
 def corporate_candidates(data,closed):
     if not data:return []
     rows=[r for r in data["rows"].values() if data["sources"][r["company"]]["status"]=="ok" and any(y<=closed for y in r["years"])]
@@ -294,7 +337,7 @@ def execute(public,manifest,queue):
     if any(t["id"] in CORPORATE_TASKS for t in tasks):required.add(CORP)
     datasets={name:read_verified(public,manifest,name) for name in sorted(required)}
     all_codes={code for t in tasks for code in CODES.get(t["id"],())}
-    normalized=planning_observation_subset(datasets.get(OBS,(None,None))[1],all_codes)
+    normalized=planning_observation_subset(datasets.get(OBS,(None,None))[1],all_codes|{GDP_GROWTH_CODE})
     rows=[]
     for t in tasks:
         key=t["id"];codes=CODES.get(key,())
@@ -312,7 +355,7 @@ def execute(public,manifest,queue):
     acquisition=wd.get("planning_priority") if wd else None
     admission=observation_admission(normalized,wd,all_codes,closed)
     supplement=reference_supplement(normalized,wd,admission,[x[0] for x in datasets.values()],closed)
-    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,admission=admission,referenceSupplement=supplement,shadowValidation=shadow_validation(normalized,supplement,closed),investmentExperiment=investment_experiment(supplement,closed),
+    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,admission=admission,referenceSupplement=supplement,shadowValidation=shadow_validation(normalized,supplement,closed),investmentExperiment=investment_experiment(supplement,closed),investmentGDPLink=investment_gdp_link(supplement,gdp_growth_observations(normalized,closed),closed),
                 sources=[x[0] for x in datasets.values()],rows=rows,
                 counts={k:sum(r["state"]==k for r in rows) for k in ("evidence_found","not_configured","inputs_unavailable","no_match")},note=NOTE)
 
@@ -402,6 +445,16 @@ def validate(result,queue,manifest):
                     raise ValueError("Invalid shadow coverage state")
     if "investmentExperiment" in result and result["investmentExperiment"]!=investment_experiment(supplement,result["closedYear"]):
         raise ValueError("Invalid investment experiment")
+    link=result.get("investmentGDPLink")
+    if link is not None:
+        if not isinstance(link,dict) or link.get("scope")!=INVESTMENT_LINK_SCOPE or link.get("adopted") is not False or link.get("planningEligible") is not False or link.get("state") not in ("unavailable","insufficient_pairs","calculated"):
+            raise ValueError("Invalid investment GDP link")
+        if link["state"]=="calculated":
+            rows=link.get("rows")
+            if sources.get(OBS,{}).get("state")!="verified" or not isinstance(rows,list) or not 10<=len(rows)<=110 or any(type(r.get("year")) is not int or not 1992<=r["year"]<=result["closedYear"] or type(r.get("gdp")) not in (int,float) or not math.isfinite(r["gdp"]) or abs(r["gdp"])>1e6 for r in rows):
+                raise ValueError("Invalid paired observations")
+            if link!=investment_gdp_link(supplement,{str(r["year"]):r["gdp"] for r in rows},result["closedYear"]):raise ValueError("Invalid investment GDP calculation")
+        elif link["state"]=="insufficient_pairs" and (type(link.get("count")) is not int or not 0<=link["count"]<10):raise ValueError("Invalid pair count")
     acquisition=result.get("acquisition")
     if acquisition is not None:
         allowed={code for codes in CODES.values() for code in codes}
