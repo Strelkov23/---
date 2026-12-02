@@ -16,3 +16,16 @@ const resource={name:'Энергия',unit:'МВт·ч',source:'Эталон',in
 r=H.calculate(m,{...p,spare:100,resources:[resource]},R.solve);near(r.beta,10/42);near(r.rows[1].resources[0].used,10);
 r=H.calculate(m,{...p,spare:100,resources:[{...resource,annualProductivity:20}]},R.solve);near(r.beta,10*1.2**2/42);
 assert.throws(()=>H.calculate(m,{...p,resources:[{...resource,intensity:[null]}]},R.solve));assert.throws(()=>H.calculate(m,{...p,resources:[{...resource,limits:[1]}]},R.solve));
+
+const constrained=H.calculate(m,{...p,spare:100,resources:[resource]},R.solve);
+const bottleneck=constrained.bottlenecks.find(v=>v.period===2&&v.kind==='resource');
+assert.equal(bottleneck.state,'binding');near(bottleneck.used,10);near(bottleneck.slack,0);near(bottleneck.fullTargetGap,32);
+assert.equal(constrained.bottlenecks.length,12);
+const noImport=H.calculate(m,{...p,spare:100,importLimits:[0,100,100]},R.solve);
+const importGap=noImport.bottlenecks.find(v=>v.period===1&&v.kind==='imports');
+assert.equal(importGap.utilization,null);assert.equal(importGap.state,'binding');near(importGap.fullTargetGap,1);
+assert.ok(noImport.bottlenecks.filter(v=>v.kind==='investment').every(v=>v.fullTargetGap===null));
+assert.ok(constrained.bottlenecks.every(v=>v.slack>=-1e-6*Math.max(1,v.limit)));
+const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'horizon-feasibility.html'),'utf8');
+for(const id of ['hf-bottleneck-kind','hf-bottleneck-state','hf-bottleneck-status','hf-bottleneck-table','hf-bottleneck-export'])assert.equal(html.split('id="'+id+'"').length,2,id);
+console.log('Horizon constraint diagnostics: fixed-calendar gaps, zero limits, units and filter controls OK');

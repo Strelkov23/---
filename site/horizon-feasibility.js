@@ -43,13 +43,29 @@ const HorizonFeasibility=(()=>{
    const resourceUse=resources.map((r,i)=>({name:r.name,unit:r.unit,source:r.source,required:q.resources[i],used:beta*q.resources[i],limit:r.limits[t]}));
    if(resourceUse.some(r=>!near(r.used,r.limit)))throw Error('Нарушено натуральное или трудовое ограничение');
    if(!near(investment,p.budgets[t])||!near(imports,p.importLimits[t])||groups.some(g=>!near(g.realized,g.available)))throw Error('Восстановленный календарь нарушает ограничения');
-   return {period:t+1,target:q.demand,actual:beta*q.demand,imports,importLimit:p.importLimits[t],investment,budget:p.budgets[t],commissioned:sum(groups.map(g=>g.commissioned)),groups,resources:resourceUse};
+   return {period:t+1,target:q.demand,actual:beta*q.demand,imports,requiredImports:q.imports,importLimit:p.importLimits[t],investment,budget:p.budgets[t],commissioned:sum(groups.map(g=>g.commissioned)),groups,resources:resourceUse};
   });
   if(!finite(beta)||Math.abs(beta-lp.objective)>1e-6||lp.dualObjective<beta-1e-6||lp.gap>1e-6)throw Error('Оптимальность не подтверждена');
   const full=beta>=1-1e-7;
-  return {beta,full,rows,upper:lp.dualObjective,gap:lp.gap,variables:size,constraints:b.length,iterations:lp.iterations,labels};
+  return {beta,full,rows,upper:lp.dualObjective,gap:lp.gap,variables:size,constraints:b.length,iterations:lp.iterations,labels,bottlenecks:constraintsReport(rows)};
  }
- return {calculate};
+ // Slack in the reconstructed feasible calendar, not a causal ranking or shadow price.
+ // A full-target gap uses this calendar unchanged; reoptimization can alter it.
+ function constraintsReport(rows){
+  const report=[];
+  function add(period,kind,name,unit,used,limit,required=null){
+   const tolerance=1e-6*Math.max(1,Math.abs(limit)),slack=limit-used;
+   report.push({period,kind,name,unit,used,limit,slack,utilization:limit>0?100*used/limit:null,state:Math.abs(slack)<=tolerance?'binding':'reserve',fullTargetGap:required===null?null:Math.max(0,required-limit)});
+  }
+  for(const r of rows){
+   add(r.period,'investment','Инвестиции','млрд ₽',r.investment,r.budget);
+   add(r.period,'imports','Импорт','млрд ₽',r.imports,r.importLimit,r.requiredImports);
+   for(const g of r.groups)add(r.period,'capacity',g.name,'млрд ₽ выпуска',g.realized,g.available,g.required);
+   for(const v of r.resources)add(r.period,'resource',v.name,v.unit,v.used,v.limit,v.required);
+  }
+  return report;
+ }
+ return {calculate,constraintsReport};
 })();
 if(typeof module!=='undefined')module.exports=HorizonFeasibility;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -63,7 +79,18 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   table($('hf-growth'),['Группа','Рост конечного спроса, % за период'],m.names.map((n,i)=>[n,growth[i]]));
   const keys=['years','lag','spare','capital','depreciation'],fields=keys.map(k=>$('hf-'+k)),exp=$('hf-export'),periodPick=$('hf-period'),run=$('hf-run');let periodFields=[],answer=null,params=null,imported=[],readSerial=0;
   const valid=x=>x.value&&x.validity.valid&&Number.isFinite(x.valueAsNumber);
-  function clear(){answer=null;params=null;exp.disabled=true;periodPick.disabled=true;$('hf-results').replaceChildren();$('hf-detail').replaceChildren();$('hf-resource-results').replaceChildren();$('hf-resource-export').disabled=true;status.textContent='Параметры изменены. Выполните расчёт.';}
+  const bottleneckKind=$('hf-bottleneck-kind'),bottleneckState=$('hf-bottleneck-state'),bottleneckExport=$('hf-bottleneck-export'),bottleneckTable=$('hf-bottleneck-table'),bottleneckStatus=$('hf-bottleneck-status');
+  function drawBottlenecks(){
+   if(!answer||!bottleneckTable)return;
+   const rows=answer.bottlenecks.filter(r=>(bottleneckKind.value==='all'||r.kind===bottleneckKind.value)&&(bottleneckState.value==='all'||r.state===bottleneckState.value));
+   const names={investment:'Инвестиции',imports:'Импорт',capacity:'Мощности',resource:'Дополнительный ресурс'};
+   table(bottleneckTable,['Период','Тип','Ограничение','Единица','Использовано','Лимит','Резерв','Дефицит полной цели*'],rows.map(r=>[r.period,names[r.kind],r.name,r.unit,f(r.used),f(r.limit),f(r.slack),f(r.fullTargetGap)]));
+   bottleneckStatus.textContent='Показано '+rows.length+' из '+answer.bottlenecks.length+' ограничений; активных по численной точности: '+answer.bottlenecks.filter(r=>r.state==='binding').length+'.';
+   bottleneckExport.disabled=!rows.length;
+   bottleneckExport.onclick=()=>csv('horizon-constraints-2021.csv',[['Период','Тип','Ограничение','Единица','Использовано','Лимит','Резерв','Использование, %','Состояние','Дефицит полной цели при фиксированном календаре','Доля выполнения','SHA-256','Манифест'],...rows.map(r=>[r.period,names[r.kind],r.name,r.unit,r.used,r.limit,r.slack,r.utilization,r.state,r.fullTargetGap,answer.beta,entry.sha256,manifest.data_fingerprint])]);
+  }
+  if(bottleneckKind&&bottleneckState){bottleneckKind.onchange=drawBottlenecks;bottleneckState.onchange=drawBottlenecks;}
+  function clear(){answer=null;params=null;if(bottleneckTable){bottleneckTable.replaceChildren();bottleneckExport.disabled=true;bottleneckStatus.textContent='Выполните расчёт.';}exp.disabled=true;periodPick.disabled=true;$('hf-results').replaceChildren();$('hf-detail').replaceChildren();$('hf-resource-results').replaceChildren();$('hf-resource-export').disabled=true;status.textContent='Параметры изменены. Выполните расчёт.';}
   function periods(){
    clear();if(!valid(fields[0]))return;
    const n=fields[0].valueAsNumber,prior=periodFields;periodFields=Array.from({length:n},(_,i)=>({floor:input(prior[i]?.floor.value??100,0,100,'Обязательная доля '+(i+1)),budget:input(prior[i]?.budget.value??1000,0,100000,'Инвестиции '+(i+1)),imports:input(prior[i]?.imports.value??500,0,100000,'Импорт '+(i+1))}));
@@ -93,7 +120,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    try{const r=HorizonFeasibility.calculate(m,p,ResourcePlan.solve);answer=r;params=p;
     status.textContent=(r.full?'Все обязательные цели допустимы в модели.':'Исходные обязательные цели недопустимы. Максимальная общая доля: '+f(r.beta*100)+'%.')+' Двойственная граница: '+f(r.upper*100)+'%; невязка '+r.gap.toExponential(2)+'.';
     table($('hf-results'),['Период','Целевой спрос','Реализуемый спрос','Импорт','Лимит импорта','Инвестиции','Лимит инвестиций','Введённая мощность'],r.rows.map(v=>[v.period,f(v.target),f(v.actual),f(v.imports),f(v.importLimit),f(v.investment),f(v.budget),f(v.commissioned)]));
-    periodPick.replaceChildren(...r.rows.map((v,i)=>new Option(String(v.period),String(i))));periodPick.disabled=false;detail();exp.disabled=false;
+    periodPick.replaceChildren(...r.rows.map((v,i)=>new Option(String(v.period),String(i))));periodPick.disabled=false;detail();exp.disabled=false;drawBottlenecks();
     if(p.resources.length){table($('hf-resource-results'),['Период','Ресурс','Единица','Потребность цели','Использовано','Лимит'],r.rows.flatMap(v=>v.resources.map(a=>[v.period,a.name,a.unit,f(a.required),f(a.used),f(a.limit)])));const e=$('hf-resource-export');e.disabled=false;e.onclick=()=>csv('horizon-resources-2021.csv',[['Период','Ресурс','Единица','Источник','Целевая потребность','Использовано','Лимит','Годовая производительность, %','Группа','Прямой коэффициент','SHA-256','Манифест'],...r.rows.flatMap((v,t)=>v.resources.map((a,i)=>[v.period,a.name,a.unit,a.source,a.required,a.used,a.limit,p.resources[i].annualProductivity,'','',entry.sha256,manifest.data_fingerprint])),...p.resources.flatMap(a=>m.names.map((name,i)=>['',a.name,a.unit,a.source,'','','',a.annualProductivity,name,a.intensity[i],entry.sha256,manifest.data_fingerprint]))]);}
     exp.onclick=()=>csv('horizon-feasibility-2021.csv',[['База','Период','Группа','Рост спроса, %','Обязательная доля, %','Лимит инвестиций','Лимит импорта','Лаг','Капиталоёмкость','Выбытие, %','Резерв, %','Доля выполнения','Двойственная граница','Целевой выпуск','Реализуемый выпуск','Доступный выпуск','Ввод мощности','Инвестиции','SHA-256','Манифест'],...r.rows.flatMap((v,t)=>v.groups.map((g,i)=>[2021,v.period,g.name,p.growth[i],p.floors[t],v.budget,v.importLimit,p.lag,p.capitalRatio,p.depreciation,p.spare,r.beta,r.upper,g.required,g.realized,g.available,g.commissioned,g.investment,entry.sha256,manifest.data_fingerprint]))]);
    }catch(e){console.error(e);status.textContent='Расчёт не подтверждён: '+String(e.message||e)}
