@@ -26,7 +26,7 @@ def check_draft(d):
     if not isinstance(d,dict) or set(d)!={"generated","hashes","evidence","rows"}:raise ValueError("Invalid draft")
     stamp(d["generated"])
     keys=set(d["hashes"])
-    if keys not in ({"economic-ai-agents.json","research-synthesis.json"},{"economic-ai-agents.json","research-synthesis.json","literature.json"}) or any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v) for v in d["hashes"].values()):raise ValueError("Missing source provenance")
+    if keys not in ({"economic-ai-agents.json","research-synthesis.json"},{"economic-ai-agents.json","research-synthesis.json","literature.json"},{"economic-ai-agents.json","research-synthesis.json","literature.json","calibration-research.json"}) or any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v) for v in d["hashes"].values()):raise ValueError("Missing source provenance")
     cards=d["evidence"]
     if not isinstance(cards,list) or not 1<=len(cards)<=12:raise ValueError("Invalid evidence count")
     ids=set()

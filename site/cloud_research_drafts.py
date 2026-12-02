@@ -110,7 +110,7 @@ def prior_draft(previous):
         if len(raw)>MAX_RESPONSE or manifest["files"][FILE]!={"sha256":provenance.sha(raw),"bytes":len(raw)}:return None
         old=json.loads(raw);d=old["draft"]
         if old.get("schema")!=1 or not d or not isinstance(d["generated"],str) or not 1<=len(d["evidence"])<=12:return None
-        if set(d["hashes"]) not in ({"economic-ai-agents.json","research-synthesis.json"},{"economic-ai-agents.json","research-synthesis.json","literature.json"}) or any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v) for v in d["hashes"].values()):return None
+        if set(d["hashes"]) not in ({"economic-ai-agents.json","research-synthesis.json"},{"economic-ai-agents.json","research-synthesis.json","literature.json"},{"economic-ai-agents.json","research-synthesis.json","literature.json","calibration-research.json"}) or any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v) for v in d["hashes"].values()):return None
         ids=set()
         for c in d["evidence"]:
             if not isinstance(c,dict) or not isinstance(c["id"],str) or c["id"] in ids or not isinstance(c["title"],str) or not isinstance(c["url"],str):return None
@@ -123,10 +123,14 @@ def prior_draft(previous):
         validate(json.dumps({"drafts":d["rows"]},ensure_ascii=False),d["evidence"])
         return d
     except (OSError,ValueError,TypeError,KeyError,AttributeError):return None
-def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=cloud_request,literature=None):
+def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=cloud_request,literature=None,calibration=None):
     result=dict(schema=1,built=stamp,note=NOTE,status="not_scheduled",draft=previous)
     if not enabled:return result
     cards=evidence(agents,brief,literature,stamp)
+    if calibration is not None:
+        import calibration_research
+        card=calibration_research.evidence_card(calibration)
+        if card:cards=[card]+cards[:11]
     if not cards:result["status"]="no_evidence";return result
     if endpoint!=ENDPOINT:result["status"]="endpoint_not_approved";return result
     try:
@@ -139,7 +143,11 @@ def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=clo
 def publish(out,previous,stamp,enabled,endpoint):
     names=("economic-ai-agents.json","research-synthesis.json","literature.json")
     raw={n:(out/n).read_bytes() for n in names}
-    report=build(*(json.loads(raw[n]) for n in names[:2]),stamp,{n:provenance.sha(raw[n]) for n in names},enabled,endpoint,prior_draft(previous),literature=json.loads(raw[names[2]]))
+    calibration=None
+    if (out/"calibration-research.json").exists():
+        raw["calibration-research.json"]=(out/"calibration-research.json").read_bytes()
+        calibration=json.loads(raw["calibration-research.json"])
+    report=build(*(json.loads(raw[n]) for n in names[:2]),stamp,{n:provenance.sha(raw[n]) for n in names},enabled,endpoint,prior_draft(previous),literature=json.loads(raw[names[2]]),calibration=calibration)
     (out/FILE).write_text(json.dumps(report,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     return report
 def render(data):

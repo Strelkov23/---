@@ -24,7 +24,9 @@ def collect(history,coord,stamp,hashes):
         for q in draft["rows"]:
             c=cards[q["ref"]]
             r=dict(id=entry["id"]+"-"+q["ref"],generated=draft["generated"],question=q["question"],test=q["test"],source_title=c["title"],source_url=c["url"],kind=c["kind"],routes=[],current_year=None)
-            if c["kind"]=="signal":
+            if c["id"]=="signal-calibration-sensitivity" and c["kind"]=="signal":
+                r.update(state="review_diagnostic",href="calibration-centre.html")
+            elif c["kind"]=="signal":
                 ident=c["id"].removeprefix("signal-");t=by.get(ident) if c["id"].startswith("signal-") else None
                 if t is None:
                     r.update(state="review_route_missing",href="diagnostics.html")

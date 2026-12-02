@@ -19,7 +19,17 @@ const CalibrationExperiment=(()=>{
   });
   return {base:p,alternative:q,rows};
  }
- return {compare};
+ function screen(matrix,base,ratios,rates){
+  const p=A.parameters(base);
+  if(!Array.isArray(ratios)||!Array.isArray(rates)||!ratios.length||!rates.length||ratios.length*rates.length>25||new Set(ratios).size!==ratios.length||new Set(rates).size!==rates.length)throw Error('Invalid experiment grid');
+  const cases=[];
+  for(const capitalRatio of ratios)for(const depreciation of rates){
+   const r=compare(matrix,p,{capitalRatio,depreciation});
+   cases.push({capitalRatio,depreciation,rows:r.rows.map(v=>({id:v.id,deltaPP:v.deltaPP,deltaDemand:v.deltaDemand})),assumptionOnly:true});
+  }
+  return {base:p,cases};
+ }
+ return {compare,screen};
 })();
 if(typeof module!=='undefined')module.exports=CalibrationExperiment;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -47,6 +57,20 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
     for(const v of r.rows){const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent=labels[v.id]+' — по годам';details.append(summary);for(const p of v.periods){const a=document.createElement('p');a.textContent='Год '+p.year+': '+fmt(p.baseShare)+'% → '+fmt(p.testShare)+'%; разница '+fmt(p.deltaPP)+' п.п.';details.append(a);}host.append(details);}
     exporter.disabled=false;status.textContent='Сравнение выполнено. Изменены только два экспериментальных коэффициента; исходный баланс и опубликованная модель не изменены.';
    }catch{clear();status.textContent='Не удалось выполнить сопоставимый расчёт. Проверьте параметры.';}
+  };
+  const grid=$('cal-exp-grid'),gridHost=$('cal-exp-grid-result');
+  grid.disabled=false;
+  grid.onclick=()=>{
+   gridHost.replaceChildren();
+   try{
+    const result=CalibrationExperiment.screen(entry.data,AnalystScenario.defaults,[2,3,4],[2,5,8]);
+    const t=document.createElement('table'),h=t.createTHead().insertRow();
+    for(const n of ['Капиталоёмкость','Выбытие, %','Стратегия','Разница доли, п.п.','Разница спроса, млрд ₽']){const th=document.createElement('th');th.textContent=n;th.scope='col';h.append(th);}
+    const b=t.createTBody();
+    for(const c of result.cases)for(const v of c.rows){const tr=b.insertRow();for(const x of [fmt(c.capitalRatio),fmt(c.depreciation),labels[v.id],fmt(v.deltaPP),fmt(v.deltaDemand)])tr.insertCell().textContent=x;}
+    gridHost.append(t);
+    $('cal-exp-grid-status').textContent='9 условных комбинаций, 27 сравнений стратегий. Улучшение результата при более выгодном допущении не доказывает его реалистичность.';
+   }catch{$('cal-exp-grid-status').textContent='Не удалось выполнить серию расчётов.';}
   };
   exporter.onclick=()=>{if(!latest)return;csv('calibration-experiment.csv',[['Баланс SHA-256',entry.sha256],['Снимок',manifest.data_fingerprint],['Тип','Условный эксперимент'],['Параметр','База','Эксперимент'],...Object.keys(latest.base).map(k=>[k,latest.base[k],latest.alternative[k]]),['Стратегия','Год','Цель, млрд ₽','Доля базы, %','Доля эксперимента, %','Разница, п.п.','Спрос базы, млрд ₽','Спрос эксперимента, млрд ₽'],...latest.rows.flatMap(v=>v.periods.map(p=>[v.id,p.year,p.target,p.baseShare,p.testShare,p.deltaPP,p.baseDemand,p.testDemand]))]);};
  }catch{status.textContent='Не удалось подтвердить исходный баланс.';}

@@ -233,3 +233,29 @@ console.log('Model evidence: bounded cards, provenance and checked results verif
  assert.throws(()=>E.compare(m,p,{capitalRatio:0,depreciation:10}));
  console.log('Calibration experiment: paired targets, identical control, solver parity and parameter isolation verified');
 }
+
+{
+ const E=require('./calibration-experiment.js'),A=require('./analyst-scenario.js');
+ const p={...A.defaults,years:3};
+ const grid=E.screen(m,p,[2,3,4],[2,5,8]);
+ assert.equal(grid.cases.length,9);
+ assert.ok(grid.cases.every(c=>c.assumptionOnly&&c.rows.length===3));
+ const control=grid.cases.find(c=>c.capitalRatio===3&&c.depreciation===5);
+ assert.ok(control.rows.every(r=>r.deltaPP===0&&r.deltaDemand===0));
+ for(const c of grid.cases){
+  const direct=E.compare(m,p,{capitalRatio:c.capitalRatio,depreciation:c.depreciation});
+  assert.deepEqual(c.rows,direct.rows.map(v=>({id:v.id,deltaPP:v.deltaPP,deltaDemand:v.deltaDemand})));
+ }
+ assert.throws(()=>E.screen(m,p,[2,2],[5]));
+ assert.throws(()=>E.screen(m,p,[1,2,3,4,5,6],[1,2,3,4,5]));
+ assert.throws(()=>E.screen(m,p,[0],[5]));
+ assert.throws(()=>E.screen(m,p,[],[5]));
+ console.log('Calibration grid: bounded combinations, control and solver parity verified');
+}
+
+{
+ const P=require('./calibration-grid-publish.js');
+ assert.throws(()=>P.build(Buffer.from(JSON.stringify(m)),'invalid'));
+ assert.throws(()=>P.build(Buffer.from(JSON.stringify({names:Array(19).fill('duplicate')})),'2026-12-02T09:00:00Z'));
+ console.log('Scheduled calibration artifact rejects invalid timestamps and duplicate balance groups');
+}

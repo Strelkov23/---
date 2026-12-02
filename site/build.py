@@ -395,6 +395,14 @@ research_synthesis.publish(out,m.now())
 import automatic_scenario_page
 subprocess.run(['node','automatic-scenario-screen.js',str(out),m.now()],check=True)
 automatic_scenario_page.publish(page,out)
+subprocess.run(['node','calibration-grid-publish.js',str(out),m.now()],check=True)
+import calibration_centre
+calibration_report=calibration_centre.publish(out,m.now(),dict(forecast=adaptive_review,capacity=capacity_review,labor=labor_review,material=material_review,capital=capital_review))
+import calibration_history
+calibration_memory=calibration_history.publish(out,Path('../history/published'),m.now())
+import calibration_research
+calibration_tasks=calibration_research.publish(out,m.now())
+page('calibration-centre.html',calibration_centre.render(calibration_report)+calibration_history.render(calibration_memory)+calibration_research.render(calibration_tasks))
 import cloud_research_drafts
 cloud_report=cloud_research_drafts.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv and os.environ.get('ECONOMIC_AI_AUTONOMOUS')=='1',os.environ.get('ECONOMIC_AI_SERVER_URL',''))
 import cloud_research_history
@@ -404,9 +412,6 @@ cloud_followup=cloud_research_followup.publish(out,m.now())
 page('cloud-research-followup.html',cloud_research_followup.render(cloud_followup))
 page('cloud-research-history.html',cloud_research_history.render(cloud_history)+'<section><p><a href="cloud-research-followup.html">Открыть очередь проверки исследований</a></p></section>')
 page('cloud-research-drafts.html',cloud_research_drafts.render(cloud_report)+'<section><p><a href="cloud-research-history.html">История облачных исследований</a></p></section>')
-import calibration_centre
-calibration_report=calibration_centre.publish(out,m.now(),dict(forecast=adaptive_review,capacity=capacity_review,labor=labor_review,material=material_review,capital=capital_review))
-page('calibration-centre.html',calibration_centre.render(calibration_report))
 provenance.publish(page,out,m.now())
 import agent_release
 print('Research agent release gate: tasks',agent_release.validate(out))
