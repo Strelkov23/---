@@ -63,6 +63,22 @@ class NavTests(unittest.TestCase):
                 self.assertIn(title,result)
             self.assertIn('href="'+row[4]+'"',result)
         self.assertEqual(n.task_guide("unknown.html"),"")
+    def test_featured_routes(self):
+        for g in n.GROUPS:
+            ordered=n.ordered_items(g)
+            self.assertEqual(len(ordered),len(g[3]))
+            self.assertEqual(set(ordered),set(g[3]))
+            self.assertEqual(tuple(x[0] for x in ordered[:3]),n.QUICK[g[0]])
+        p=n.primary("analyst-cockpit.html")
+        self.assertIn('aria-current="page">Кабинет аналитика',p)
+        self.assertEqual(p.count('aria-current="page"'),1)
+        self.assertIn('href="analyst-cockpit.html"',n.secondary("diagnostics.html").split('<details')[0])
+        pages={}
+        n.publish(lambda name,body:pages.update({name:body}))
+        body=pages["analysis-centre.html"]
+        self.assertEqual(body.count("Быстрый старт"),3)
+        self.assertIn('data-task-terms="как изменение спроса повлияет на выпуск',body)
+        self.assertLess(body.index('href="analyst-cockpit.html"'),body.index('href="iv-lab.html"'))
     def test_hubs(self):
         pages={}
         n.publish(lambda name,body:pages.update({name:body}))

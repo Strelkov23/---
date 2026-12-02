@@ -20,3 +20,7 @@ assert.equal(I.disclosure('analytical',true),true);
 assert.equal(I.disclosure('analytical',false),false);
 assert.equal(I.disclosure('professional',false),true);
 assert.equal(new Set(['simple','analytical','professional'].map(I.description)).size,3);
+
+assert.deepEqual(I.filterTools([{text:'Сценарии',terms:'как проверить выполнимость плана'},{text:'Банки',terms:'кредит'}],'выполнимость плана'),[true,false]);
+assert.deepEqual(I.filterTools([{text:'Сценарии',terms:'проверка ресурсов'},'Статистика'],'сценарии ресур'),[true,false]);
+console.log('Task-oriented section search preserves existing title matching');
