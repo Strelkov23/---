@@ -252,3 +252,10 @@ console.log('Model evidence: bounded cards, provenance and checked results verif
  assert.throws(()=>E.screen(m,p,[],[5]));
  console.log('Calibration grid: bounded combinations, control and solver parity verified');
 }
+
+{
+ const P=require('./calibration-grid-publish.js');
+ assert.throws(()=>P.build(Buffer.from(JSON.stringify(m)),'invalid'));
+ assert.throws(()=>P.build(Buffer.from(JSON.stringify({names:Array(19).fill('duplicate')})),'2026-12-02T09:00:00Z'));
+ console.log('Scheduled calibration artifact rejects invalid timestamps and duplicate balance groups');
+}
