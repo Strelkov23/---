@@ -218,3 +218,18 @@ console.log('Model evidence: bounded cards, provenance and checked results verif
  for(const id of ['asc-name','asc-save','asc-history-left','asc-history-right','asc-restore','asc-compare','asc-remove','asc-history-status','asc-history-result'])assert.equal(html.split('id="'+id+'"').length,2);
  console.log('Analyst scenario history: limits, validation, provenance compatibility and recomputation checked');
 }
+
+{
+ const E=require('./calibration-experiment.js'),A=require('./analyst-scenario.js');
+ const p={...A.defaults,years:3,spare:0,investment:10,capitalRatio:1,depreciation:0,importLimit:100,growth:5};
+ const identical=E.compare(m,p,{capitalRatio:1,depreciation:0});
+ assert.equal(identical.rows.length,3);
+ assert.ok(identical.rows.every(v=>v.deltaDemand===0&&v.deltaPP===0&&v.periods.length===3&&v.periods.every(t=>t.deltaPP===0)));
+ const alternate=E.compare(m,p,{capitalRatio:2,depreciation:10});
+ const direct=A.run(m,{...p,capitalRatio:2,depreciation:10});
+ alternate.rows.forEach(v=>{const x=direct.variants.find(w=>w.id===v.id);assert.equal(v.testDemand,x.cumulativeDemand);assert.equal(v.periods.at(-1).testShare,100*x.terminal.alpha);});
+ assert.equal(p.capitalRatio,1);assert.equal(p.depreciation,0);
+ assert.throws(()=>E.compare(m,p,{capitalRatio:2,depreciation:10,investment:100}));
+ assert.throws(()=>E.compare(m,p,{capitalRatio:0,depreciation:10}));
+ console.log('Calibration experiment: paired targets, identical control, solver parity and parameter isolation verified');
+}
