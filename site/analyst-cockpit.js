@@ -49,9 +49,18 @@ const AnalystCockpit=(()=>{
    const n=c.draft?.rows.length??0,latest=c.status==='generated'&&n>0;
    item('cloud','Облачные исследования','cloud-research-drafts.html',String(n),labels[c.status]+(c.draft?'. Дата черновика: '+c.draft.generated.slice(0,10)+'. Не проверенный научный вывод.':'. Сохранённого черновика нет.'),latest?'ready':c.status==='unavailable_or_rejected'||c.status==='endpoint_not_approved'?'review':'waiting',c.built);
   }else missing('cloud','Облачные исследования','cloud-research-drafts.html');
+  const k=reports.calibration;
+  if(valid(k)&&Array.isArray(k.rows)&&k.rows.length===3&&new Set(k.rows.map(r=>r.id)).size===3&&k.rows.every(r=>['output','gap','maximin'].includes(r.id)&&['assumption_sensitive','no_variation_in_grid'].includes(r.state)&&r.admission==='not_admitted'&&Number.isFinite(r.sensitivity_span_pp)&&r.sensitivity_span_pp>=0)){
+   const n=k.rows.filter(r=>r.state==='assumption_sensitive').length;
+   item('calibration','Калибровка моделей','calibration-centre.html',n+' / 3','Стратегий чувствительны к допущениям в проверенной сетке. Коэффициенты не допущены автоматически.',n?'review':'ready',k.built);
+  }else missing('calibration','Калибровка моделей','calibration-centre.html');
   return result;
  }
- return {summarize,filterRows,statusKey,autonomy};
+ function filterAutonomy(cards,mode='all'){
+  if(!['all','review','waiting','ready'].includes(mode))throw Error('Некорректный фильтр');
+  return cards.filter(r=>mode==='all'||r.state===mode);
+ }
+ return {summarize,filterRows,statusKey,autonomy,filterAutonomy};
 })();
 if(typeof module!=='undefined')module.exports=AnalystCockpit;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -100,26 +109,35 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
  const host=document.getElementById('ac-autonomy-cards'),status=document.getElementById('ac-autonomy-status'),reload=document.getElementById('ac-autonomy-reload');if(!host||!status||!reload)return;
  const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
- let seq=0;
- const read=async()=>{
-  const token=++seq;reload.disabled=true;status.textContent='Проверяем отчёты опубликованного снимка…';
-  let reports={},manifest=null;
-  try{
-   manifest=await Provenance.validateManifest(await load('data-manifest.json'));
-   const sources={agents:'economic-ai-agents.json',statistics:'economic-ai-discovery.json',literature:'economic-doaj-discovery.json',scenarios:'automatic-scenarios.json',cloud:'cloud-research-drafts.json'};
-   const settled=await Promise.allSettled(Object.entries(sources).map(async([key,name])=>[key,(await Provenance.get(manifest,name,root)).data]));
-   reports=Object.fromEntries(settled.filter(x=>x.status==='fulfilled').map(x=>x.value));
-  }catch{}
-  if(token!==seq)return;
+ const filter=document.getElementById('ac-autonomy-filter'),count=document.getElementById('ac-autonomy-count');
+ let seq=0,cards=[];
+ const draw=()=>{
   host.replaceChildren();
-  for(const r of AnalystCockpit.autonomy(reports)){
+  const shown=AnalystCockpit.filterAutonomy(cards,filter?.value||'all');
+  if(count)count.textContent='Показано '+shown.length+' из '+cards.length+' · требуют проверки: '+cards.filter(r=>r.state==='review').length+' · ожидание: '+cards.filter(r=>r.state==='waiting').length;
+  if(!shown.length)add(host,'p','Нет модулей с выбранным статусом.');
+  for(const r of shown){
    const card=add(host,'article','');card.className='ac-auto-card';card.dataset.state=r.state;
    const head=add(card,'div','');head.className='ac-auto-head';add(head,'h3',r.title);add(head,'span',({ready:'Получено',review:'Проверить',waiting:'Ожидание'})[r.state]);
    add(card,'strong',r.metric);add(card,'p',r.detail);
    if(r.built)add(card,'small','Срез: '+r.built.slice(0,10)+' UTC');
    const a=add(card,'a','Открыть отчёт');const url=new URL(r.href,location.href);if(typeof pinned!=='undefined'&&pinned)url.searchParams.set('snapshot',pinned);a.href=url.href;
   }
-  status.textContent=manifest?'Проверено отчётов: '+Object.keys(reports).length+' из 5. Данные архива, не состояние процессов в реальном времени.':'Архив не удалось проверить. Результаты не подтверждены.';
+ };
+ if(filter)filter.onchange=draw;
+ const read=async()=>{
+  const token=++seq;reload.disabled=true;status.textContent='Проверяем отчёты опубликованного снимка…';
+  let reports={},manifest=null;
+  try{
+   manifest=await Provenance.validateManifest(await load('data-manifest.json'));
+   const sources={agents:'economic-ai-agents.json',statistics:'economic-ai-discovery.json',literature:'economic-doaj-discovery.json',scenarios:'automatic-scenarios.json',cloud:'cloud-research-drafts.json',calibration:'calibration-research.json'};
+   const settled=await Promise.allSettled(Object.entries(sources).map(async([key,name])=>[key,(await Provenance.get(manifest,name,root)).data]));
+   reports=Object.fromEntries(settled.filter(x=>x.status==='fulfilled').map(x=>x.value));
+  }catch{}
+  if(token!==seq)return;
+  cards=AnalystCockpit.autonomy(reports);draw();
+  if(filter)filter.disabled=false;
+  status.textContent=manifest?'Проверено отчётов: '+Object.keys(reports).length+' из '+cards.length+'. Данные архива, не состояние процессов в реальном времени.':'Архив не удалось проверить. Результаты не подтверждены.';
   reload.disabled=false;
  };
  reload.onclick=read;read();
