@@ -100,6 +100,19 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(x.shadow_validation(normalized,{"series":[{**series,"state":"candidate_new_series"}]},2025)["series"],[])
         self.assertEqual(x.shadow_validation(normalized,{"series":[{**series,"values":{"2024":"25"}}]},2025)["series"],[])
         self.assertEqual(x.shadow_validation({"rows":normalized["rows"][1:]},{"series":[series]},2025)["series"],[])
+    def test_shadow_coverage_accounts_for_every_candidate(self):
+        code=self.r["series"]
+        normalized={"rows":[{**self.r,"period":str(y),"value":str(v)} for y,v in zip(range(2018,2023),(10,12,14,16,18))]}
+        series={"code":code,"unit":"persons","state":"candidate_extension","values":{"2023":"20","2024":"25"}}
+        def coverage(history,s):
+            return x.shadow_validation(history,{"series":[s]},2025)["coverage"]
+        self.assertEqual(coverage(normalized,series),[{"code":code,"state":"evaluated","tested":2}])
+        self.assertEqual(coverage(normalized,{**series,"state":"candidate_new_series"})[0]["state"],"new_series")
+        self.assertEqual(coverage(None,series)[0]["state"],"inputs_unavailable")
+        self.assertEqual(coverage({"rows":[]},series)[0]["state"],"missing_history")
+        self.assertEqual(coverage({"rows":normalized["rows"][1:]},series)[0]["state"],"short_history")
+        self.assertEqual(coverage(normalized,{**series,"values":{"2024":"25"}})[0]["state"],"no_forward_window")
+        self.assertEqual(coverage(normalized,{**series,"values":{"2023":"1e101"}})[0]["state"],"numeric_limit")
     def test_unrelated_archive(self):
         with self.assertRaises(ValueError):x.execute(".",self.m,{**self.q,"fingerprint":"b"*64})
 
