@@ -202,3 +202,19 @@ console.log('Model evidence: bounded cards, provenance and checked results verif
  for(const id of ['asc-form','asc-run','asc-reset','asc-export','asc-status','asc-graph','asc-result'])assert.equal(html.split('id="'+id+'"').length,2);
  console.log('Analyst scenario console: verified solver parity, constraints, validation and controls');
 }
+
+
+{
+ const A=require('./analyst-scenario.js'),balance='a'.repeat(64),manifest='b'.repeat(64),record={id:'a',name:'  Базовый  ',created:'2026-12-02T09:00:00Z',model:'dynamic-2021-v1',balance,manifest,params:{...A.defaults,years:3}};
+ const a=A.record(record),b=A.record({...record,id:'b',name:'Инвестиции',params:{...a.params,investment:2000}});
+ assert.equal(a.name,'Базовый');assert.deepEqual(A.add([a],b),[b,a]);assert.throws(()=>A.add([a],a));assert.throws(()=>A.history([a,a]));
+ assert.throws(()=>A.record({...a,balance:'unknown'}));assert.throws(()=>A.record({...a,params:{...a.params,years:0}}));assert.throws(()=>A.record({...a,model:'other'}));
+ assert.throws(()=>A.add(Array.from({length:30},(_,i)=>({...a,id:'x'+i})),b));
+ const c=A.compareSaved(m,a,b,balance),ar=A.run(m,a.params),br=A.run(m,b.params);
+ c.forEach((v,i)=>{assert.equal(v.id,ar.variants[i].id);assert.equal(v.deltaPP,100*(br.variants[i].terminal.alpha-ar.variants[i].terminal.alpha));assert.equal(v.deltaDemand,br.variants[i].cumulativeDemand-ar.variants[i].cumulativeDemand);});
+ assert.throws(()=>A.compareSaved(m,a,{...b,params:{...b.params,years:5}},balance));
+ assert.throws(()=>A.compareSaved(m,a,b,'c'.repeat(64)));
+ const html=fs.readFileSync(path.join(__dirname,'analyst-scenario-panel.html'),'utf8');
+ for(const id of ['asc-name','asc-save','asc-history-left','asc-history-right','asc-restore','asc-compare','asc-remove','asc-history-status','asc-history-result'])assert.equal(html.split('id="'+id+'"').length,2);
+ console.log('Analyst scenario history: limits, validation, provenance compatibility and recomputation checked');
+}
