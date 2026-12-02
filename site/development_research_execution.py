@@ -155,6 +155,43 @@ def reference_supplement(normalized,discovered,admission,source_info,closed):
             series.append(dict(code=code,title=candidate["title"],unit=candidate["unit"],definition=candidate["definition"],source=candidate["url"],success=candidate["success"],territory="Россия",frequency="annual",kind="fact",values=values,state=screen["state"],planningEligible=False))
     return dict(scope="reference_supplement_only",sourceHashes=hashes,series=series,seriesCount=len(series),observationCount=sum(len(r["values"]) for r in series),planningEligibleCount=0)
 
+SHADOW_SCOPE="retrospective_extension_check_only"
+SHADOW_MIN_TRAIN=5
+SHADOW_MAX_YEARS=5
+
+def shadow_metrics(rows):
+    return {method:sum(abs(r[method]-r["actual"]) for r in rows)/len(rows) for method in ("last","drift")} if rows else {}
+
+def shadow_validation(normalized,supplement,closed):
+    """One-year rolling-origin check on newly found closed observations.
+    Not historical vintages, not a prospective forecast, and never adoption.
+    Only contiguous forward extensions of a matched registered series qualify.
+    """
+    out=[]
+    if normalized is not None:
+        for s in supplement["series"]:
+            if s["state"]!="candidate_extension":continue
+            code=s["code"]
+            known={int(r["period"]):finite_number(r["value"]) for r in normalized["rows"] if r.get("series")==code and isinstance(r.get("period"),str) and len(r["period"])==4 and r["period"].isascii() and r["period"].isdecimal() and 1991<=int(r["period"])<=closed}
+            if not known:continue
+            origin=max(known)
+            history=[]
+            while known.get(origin-len(history)) is not None:history.append(known[origin-len(history)])
+            history.reverse()
+            if len(history)<SHADOW_MIN_TRAIN:continue
+            rows=[]
+            for year in range(origin+1,min(closed,origin+SHADOW_MAX_YEARS)+1):
+                if str(year) not in s["values"]:break
+                actual=finite_number(s["values"][str(year)])
+                last=history[-1]
+                drift=last+(last-history[0])/(len(history)-1)
+                if actual is None or not all(math.isfinite(v) and abs(v)<=1e100 for v in (actual,last,drift)):break
+                rows.append(dict(year=year,actual=actual,last=last,drift=drift))
+                history.append(actual)
+            if rows:
+                out.append(dict(code=code,origin=origin,unit=s["unit"],rows=rows,mae=shadow_metrics(rows),planningEligible=False))
+    return dict(scope=SHADOW_SCOPE,series=out,planningEligibleCount=0)
+
 def corporate_candidates(data,closed):
     if not data:return []
     rows=[r for r in data["rows"].values() if data["sources"][r["company"]]["status"]=="ok" and any(y<=closed for y in r["years"])]
@@ -200,7 +237,7 @@ def execute(public,manifest,queue):
     acquisition=wd.get("planning_priority") if wd else None
     admission=observation_admission(normalized,wd,all_codes,closed)
     supplement=reference_supplement(normalized,wd,admission,[x[0] for x in datasets.values()],closed)
-    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,admission=admission,referenceSupplement=supplement,
+    return dict(schema=1,fingerprint=manifest["data_fingerprint"],closedYear=closed,mode="verified_catalogue_search",acquisition=acquisition,admission=admission,referenceSupplement=supplement,shadowValidation=shadow_validation(normalized,supplement,closed),
                 sources=[x[0] for x in datasets.values()],rows=rows,
                 counts={k:sum(r["state"]==k for r in rows) for k in ("evidence_found","not_configured","inputs_unavailable","no_match")},note=NOTE)
 
@@ -248,6 +285,25 @@ def validate(result,queue,manifest):
             raise ValueError("Invalid supplemental observations")
         seen.add(code);n+=len(values)
     if supplement.get("observationCount")!=n:raise ValueError("Invalid supplement count")
+    shadow=result.get("shadowValidation")
+    if shadow is not None:
+        if not isinstance(shadow,dict) or shadow.get("scope")!=SHADOW_SCOPE or shadow.get("planningEligibleCount")!=0 or not isinstance(shadow.get("series"),list) or len(shadow["series"])>len(supplement["series"]):
+            raise ValueError("Invalid shadow evaluation")
+        extensions={r["code"]:r for r in supplement["series"] if r["state"]=="candidate_extension"}
+        codes=set()
+        for trial in shadow["series"]:
+            code=trial.get("code")
+            source=extensions.get(code)
+            origin=trial.get("origin")
+            rows=trial.get("rows")
+            if not source or code in codes or trial.get("planningEligible") is not False or trial.get("unit")!=source["unit"] or type(origin) is not int or not 1995<=origin<result["closedYear"] or not isinstance(rows,list) or not 1<=len(rows)<=SHADOW_MAX_YEARS:
+                raise ValueError("Invalid shadow trial")
+            codes.add(code)
+            for i,row in enumerate(rows,1):
+                year=origin+i
+                if row.get("year")!=year or year>result["closedYear"] or str(year) not in source["values"] or any(type(row.get(k)) not in (int,float) or not math.isfinite(row[k]) or abs(row[k])>1e100 for k in ("actual","last","drift")) or row["actual"]!=finite_number(source["values"][str(year)]) or i>1 and row["last"]!=rows[i-2]["actual"]:
+                    raise ValueError("Invalid shadow observation")
+            if trial.get("mae")!=shadow_metrics(rows):raise ValueError("Invalid shadow score")
     acquisition=result.get("acquisition")
     if acquisition is not None:
         allowed={code for codes in CODES.values() for code in codes}
