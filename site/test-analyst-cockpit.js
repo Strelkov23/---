@@ -55,3 +55,5 @@ console.log('Analyst workspace: combined text/status filters, missing observatio
  assert.equal(A.autonomy(reports)[5].state,'waiting');
  console.log('Autonomy: calibration admission boundary, verified module states and filters OK');
 }
+
+require('./test-analyst-research-queue.js');
