@@ -7,6 +7,32 @@ class ResearchQueueTests(unittest.TestCase):
         self.m={"data_fingerprint":"a"*64,"files":{n:{"sha256":"b"*64} for n in names}}
         self.agent={"baseline":"verified","sha256":"b"*64,"states":{x:"ok" for x in q.AGENTS}}
         self.report={"fingerprint":"a"*64,"cases":[{"id":"a","title":"A","state":"calculated","current":{"verified":list(names),"checks":{k:"within" for k in q.RULES}}}]}
+    def test_constraint_matrix_does_not_infer_joint_feasibility(self):
+        c=self.report["cases"][0]
+        c["endYear"]=2030
+        c["current"]["fingerprint"]=self.report["fingerprint"]
+        c["current"]["checks"]["investment"]="constraint"
+        c["current"]["verified"].remove("regional-mining-energy.json")
+        self.report["cases"].append({"id":"b","state":"unavailable","current":None,"endYear":2035})
+        result=q.constraint_matrix(self.report,self.m)
+        rows={r["id"]:r for r in result["rows"]}
+        self.assertEqual(len(rows),8)
+        self.assertEqual(rows["investment"]["blocked"],1)
+        self.assertEqual(rows["regional"]["cells"][0],{"case":"a","state":"unknown","inputVerified":False})
+        self.assertEqual(result["cases"][0]["screen"],"constraint")
+        self.assertEqual(result["cases"][1]["counts"]["unknown"],8)
+        self.assertFalse(result["jointFeasibilityEstablished"])
+        self.assertFalse(result["financingEstablished"])
+        c["current"]["fingerprint"]="c"*64
+        self.assertEqual(q.constraint_matrix(self.report,self.m)["cases"][0]["counts"]["unknown"],8)
+    def test_constraint_matrix_all_within_still_not_joint_plan(self):
+        c=self.report["cases"][0]
+        c["current"]["fingerprint"]=self.report["fingerprint"]
+        result=q.constraint_matrix(self.report,self.m)
+        self.assertEqual(result["cases"][0]["screen"],"within_separate_screens")
+        self.assertFalse(result["jointFeasibilityEstablished"])
+        self.report["cases"].append(c)
+        with self.assertRaises(ValueError):q.constraint_matrix(self.report,self.m)
     def test_constraints_and_unknown(self):
         self.report["cases"][0]["current"]["checks"].update(sector="constraint",enterprises="unknown")
         r=q.build(self.report,self.agent,self.m)
