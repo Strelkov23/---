@@ -3362,6 +3362,10 @@ console.log("16 agent coordination checks passed");}
 {
  const rows=[{id:"knowledge-1",title:"Выпуск",description:"100 млн руб.",limit:"Сценарий",href:"scenario.html"},{id:"knowledge-2",title:"Другой показатель",description:"200 млн руб.",limit:"Сценарий",href:"scenario.html"}];
  A.equal(core.modelEvidenceAudit("Выпуск 100 млн руб. [knowledge-1]",rows).passed,true);
+ A.equal(core.modelEvidenceAudit("1. Выпуск 100 млн руб. [knowledge-1]\n2) Другой показатель 200 млн руб. [knowledge-2]",rows).passed,true);
+ A.equal(core.modelEvidenceAudit("1. Выпуск 999 млн руб. [knowledge-1]",rows).passed,false);
+ A.equal(core.modelEvidenceAudit("999 млн руб. [knowledge-1]",rows).passed,false);
+ A.equal(core.modelEvidenceAudit("12.5 млн руб. [knowledge-1]",rows).passed,false);
  A.equal(core.modelEvidenceAudit("Выпуск 200 млн руб. [knowledge-1]",rows).passed,false);
  A.equal(core.modelEvidenceAudit("Выпуск 100 млн долл. [knowledge-1]",rows).passed,false);
  A.equal(core.modelEvidenceAudit("Выпуск 999 млн руб. [knowledge-1]",rows).passed,false);
@@ -3399,6 +3403,7 @@ console.log("16 agent coordination checks passed");}
  const cards=Array.from({length:5},(_,i)=>({id:"knowledge-"+(i+1),title:"Сценарий "+i,description:"Развитие экономики, условный расчёт. ".repeat(9),limit:"Ограничение модели, не прогноз.",href:"scenario.html#development-planner"}));
  const plan=C.serverKnowledgePlan("Интерпретируй только переданные результаты расчётной модели.",cards,[],false,true);
  A.equal(plan.sources.length,5);A.ok(C.utf8Size(JSON.stringify(plan.messages))<=11000);
+ A.ok(plan.messages[0].content.includes("без округления")&&plan.messages[0].content.includes("перед точкой каждого числового утверждения")&&plan.messages[0].content.includes("При нехватке данных"));
  console.log("Development chat route, strict context capacity and parser parity checks passed");
 }
 
