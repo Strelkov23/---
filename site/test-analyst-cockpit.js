@@ -34,3 +34,5 @@ console.log('Analyst workspace: combined text/status filters, missing observatio
  reports.agents.agents.push(reports.agents.agents[0]);assert.equal(A.autonomy(reports)[0].metric,'—');
  for(const id of ['ac-autonomy','ac-autonomy-status','ac-autonomy-cards','ac-autonomy-reload'])assert.equal(html.split('id="'+id+'"').length,2,id);
 }
+
+require('./test-analyst-research-queue.js');
