@@ -96,7 +96,7 @@ def discovered_observations(data,codes,closed):
 
 # Compare the two verified WDI snapshots by exact identity and closed year.
 # This is an admission screen, not automatic calibration or a write to the archive.
-ADMISSION_STATES=("already_registered","candidate_extension","candidate_new_series","conflict","insufficient_metadata","no_candidate","inputs_unavailable")
+ADMISSION_STATES=("already_registered","candidate_extension","candidate_new_series","conflict","unverified_overlap","insufficient_metadata","no_candidate","inputs_unavailable")
 def observation_admission(normalized,discovered,codes,closed):
     out=[]
     def numeric(v):
@@ -135,7 +135,7 @@ def observation_admission(normalized,discovered,codes,closed):
                 row["matchingYears"]=sum(known[y]==incoming[y] for y in shared)
                 row["conflictingYears"]=len(shared)-row["matchingYears"]
                 row["newYears"]=len(set(incoming)-set(known))
-                row["state"]="conflict" if row["conflictingYears"] else "candidate_extension" if known and row["newYears"] else "already_registered" if known else "candidate_new_series"
+                row["state"]="conflict" if row["conflictingYears"] else "unverified_overlap" if known and not shared else "candidate_extension" if known and row["newYears"] else "already_registered" if known else "candidate_new_series"
         except (KeyError,TypeError,ValueError,InvalidOperation,OverflowError):
             row["state"]="conflict"
         out.append(row)
@@ -227,6 +227,10 @@ def validate(result,queue,manifest):
             raise ValueError("Invalid admission counts")
         if row["state"] in ("candidate_extension","candidate_new_series","already_registered") and (row["conflictingYears"] or not row["candidateYears"] or row["matchingYears"]+row["newYears"]!=row["candidateYears"]):
             raise ValueError("Invalid candidate state")
+        if row["state"] in ("candidate_extension","already_registered") and not row["matchingYears"]:
+            raise ValueError("No verified overlapping observations")
+        if row["state"]=="unverified_overlap" and (not row["registeredYears"] or not row["candidateYears"] or row["matchingYears"] or row["conflictingYears"] or row["newYears"]!=row["candidateYears"]):
+            raise ValueError("Invalid overlap state")
     if admission.get("counts")!={k:sum(r["state"]==k for r in admission["rows"]) for k in ADMISSION_STATES}:
         raise ValueError("Invalid admission summary")
     supplement=result.get("referenceSupplement")
