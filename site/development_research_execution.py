@@ -162,6 +162,23 @@ SHADOW_MAX_YEARS=5
 def shadow_metrics(rows):
     return {method:sum(abs(r[method]-r["actual"]) for r in rows)/len(rows) for method in ("last","drift")} if rows else {}
 
+SHADOW_MIN_COMPARISON=3
+SHADOW_MIN_GAIN=0.10
+
+def shadow_method_screen(rows):
+    """A conservative retrospective shortlist, never a method change.
+    Count distinct paired target years, not snapshots of the same experiment.
+    The thresholds are operational heuristics, not a significance test.
+    """
+    if len({r["year"] for r in rows})!=len(rows):
+        raise ValueError("Duplicate comparison year")
+    mae=shadow_metrics(rows)
+    wins=sum(abs(r["drift"]-r["actual"])<abs(r["last"]-r["actual"]) for r in rows)
+    gain=(mae["last"]-mae["drift"])/mae["last"] if mae and mae["last"]>0 else None
+    if gain is not None and (not math.isfinite(gain) or abs(gain)>1e100):gain=None
+    state="insufficient_targets" if len(rows)<SHADOW_MIN_COMPARISON else "baseline_exact" if mae["last"]==0 else "candidate_for_review" if gain is not None and gain>=SHADOW_MIN_GAIN and wins*2>len(rows) else "no_robust_gain"
+    return dict(state=state,targets=len(rows),wins=wins,relativeGain=gain,adopted=False)
+
 def shadow_validation(normalized,supplement,closed):
     """One-year rolling-origin check on newly found closed observations.
     Not historical vintages, not a prospective forecast, and never adoption.
@@ -196,7 +213,7 @@ def shadow_validation(normalized,supplement,closed):
                 rows.append(dict(year=year,actual=actual,last=last,drift=drift))
                 history.append(actual)
             if rows:
-                out.append(dict(code=code,origin=origin,unit=s["unit"],trainCount=train_count,first=first,lastInitial=last_initial,rows=rows,mae=shadow_metrics(rows),planningEligible=False))
+                out.append(dict(code=code,origin=origin,unit=s["unit"],trainCount=train_count,first=first,lastInitial=last_initial,rows=rows,mae=shadow_metrics(rows),methodScreen=shadow_method_screen(rows),planningEligible=False))
             coverage.append(dict(code=code,state="evaluated" if rows else "no_forward_window" if str(origin+1) not in s["values"] else "numeric_limit",tested=len(rows)))
     return dict(scope=SHADOW_SCOPE,series=out,coverage=coverage,planningEligibleCount=0)
 
@@ -319,6 +336,7 @@ def validate(result,queue,manifest):
                     raise ValueError("Invalid shadow forecast")
                 last=row["actual"]
             if trial.get("mae")!=shadow_metrics(rows):raise ValueError("Invalid shadow score")
+            if "methodScreen" in trial and trial["methodScreen"]!=shadow_method_screen(rows):raise ValueError("Invalid shadow method screen")
         coverage=shadow.get("coverage")
         if coverage is not None:
             if not isinstance(coverage,list) or [r.get("code") for r in coverage]!=[r["code"] for r in supplement["series"]]:

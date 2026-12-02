@@ -1848,7 +1848,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     const shadow=ex.shadowValidation;
     if(shadow?.scope==="retrospective_extension_check_only"&&shadow.planningEligibleCount===0&&Array.isArray(shadow.series)&&shadow.series.length<=16){
      const trial=node("details","",detail);trial.id="dev-plan-shadow-validation";node("summary","Пробная оценка прогноза на новых данных",trial);
-     node("p","Ретроспективная проверка по новым закрытым годам, не прогноз из исторического архива. Сравниваются последнее значение и линейный дрейф; методы не меняются автоматически.",trial);
+     node("p","Ретроспективная проверка по новым закрытым годам, не прогноз из исторического архива. Сравниваются последнее значение и линейный дрейф; методы не меняются автоматически. Для предварительного отбора нужны минимум три разных года, снижение MAE минимум на 10% и преимущество в большинстве лет. Это эвристика, не статистическая значимость.",trial);
      if(!shadow.series.length)node("p","Нет сопоставимого непрерывного расширения ряда с достаточной историей.",trial);
      if(Array.isArray(shadow.coverage)&&shadow.coverage.length<=16){
       const reasons={new_series:"Новый ряд: нет зарегистрированной базы сравнения",inputs_unavailable:"База недоступна",missing_history:"Нет исходной истории",short_history:"Менее пяти последовательных лет",no_forward_window:"Нет следующего последовательного года",numeric_limit:"Числа вне границ пробного расчёта",evaluated:"Пробный расчёт выполнен"};
@@ -1859,6 +1859,10 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
       if(typeof s.code!=="string"||typeof s.unit!=="string"||s.planningEligible!==false||!Array.isArray(s.rows)||s.rows.length<1||s.rows.length>5||![s.mae?.last,s.mae?.drift].every(Number.isFinite))continue;
       const f=v=>v.toLocaleString("ru-RU",{maximumSignificantDigits:6});
       node("p",s.code+" · проверено лет: "+s.rows.length+" · MAE последнего значения: "+f(s.mae.last)+" · MAE дрейфа: "+f(s.mae.drift)+" "+s.unit,trial);
+      const screen=s.methodScreen,labels={insufficient_targets:"Недостаточно отдельных лет",baseline_exact:"Базовый метод без ошибок на выборке",candidate_for_review:"Кандидат для дальнейшей проверки",no_robust_gain:"Устойчивое улучшение не показано"};
+      if(screen?.adopted===false&&Object.hasOwn(labels,screen.state)&&screen.targets===s.rows.length&&Number.isInteger(screen.wins)&&screen.wins>=0&&screen.wins<=screen.targets&&(screen.relativeGain===null||Number.isFinite(screen.relativeGain))){
+       node("p",labels[screen.state]+" · выигрышей дрейфа: "+screen.wins+" из "+screen.targets+(screen.relativeGain===null?"":" · изменение MAE: "+f(screen.relativeGain*100)+"%")+". Основная модель не изменена.",trial);
+      }
      }
     }
     const history=d.shadowHistory;

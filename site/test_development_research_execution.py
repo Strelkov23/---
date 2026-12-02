@@ -113,6 +113,20 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(coverage({"rows":normalized["rows"][1:]},series)[0]["state"],"short_history")
         self.assertEqual(coverage(normalized,{**series,"values":{"2024":"25"}})[0]["state"],"no_forward_window")
         self.assertEqual(coverage(normalized,{**series,"values":{"2023":"1e101"}})[0]["state"],"numeric_limit")
+    def test_shadow_method_screen_distinct_targets_and_robust_gain(self):
+        def row(year,last,drift):
+            return {"year":year,"actual":100,"last":100+last,"drift":100+drift}
+        favorable=[row(y,10,5) for y in range(2021,2024)]
+        result=x.shadow_method_screen(favorable)
+        self.assertEqual(result["state"],"candidate_for_review")
+        self.assertEqual(result["relativeGain"],.5)
+        self.assertEqual(result["wins"],3)
+        self.assertFalse(result["adopted"])
+        self.assertEqual(x.shadow_method_screen(favorable[:2])["state"],"insufficient_targets")
+        self.assertEqual(x.shadow_method_screen([row(y,0,0) for y in range(2021,2024)])["state"],"baseline_exact")
+        self.assertEqual(x.shadow_method_screen([row(2021,100,0),row(2022,1,2),row(2023,1,2)])["state"],"no_robust_gain")
+        self.assertEqual(x.shadow_method_screen([row(y,100,95) for y in range(2021,2024)])["state"],"no_robust_gain")
+        with self.assertRaises(ValueError):x.shadow_method_screen([favorable[0]]*3)
     def test_unrelated_archive(self):
         with self.assertRaises(ValueError):x.execute(".",self.m,{**self.q,"fingerprint":"b"*64})
 
