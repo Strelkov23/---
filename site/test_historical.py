@@ -452,4 +452,45 @@ class HistoricalTests(unittest.TestCase):
             self.assertEqual(len(result),len(h.REGIONAL_VERIFIED[section]))
             self.assertTrue(all(r["verified_regional"] for r in result))
 
+class RegionalAccessTests(unittest.TestCase):
+    def test_archive_access_and_invalid_series(self):
+        import json,tempfile
+        import regional_statistics_access as A
+        stamp="2026-12-02T00:00:00+00:00"
+        spec=A.SPECS[1]
+        ident,title,unit,code,kind,source,channel=spec
+        data=dict(title=title,unit=unit,kind=kind,source=source,values=[
+            dict(region="Москва",year=2023,value=1),
+            dict(region="Москва",year=2024,value=2),
+            dict(region="Алтайский край",year=2024,value=3)])
+        meta=dict(title=title,unit=unit,kind=kind,source=source,code=code,file="regional-data/"+code+".json",count=3,regions=2,first=2023,last=2024)
+        with tempfile.TemporaryDirectory() as t:
+            out=Path(t);(out/"regional-data").mkdir()
+            (out/"historical.json").write_text(json.dumps({"sources":[{"code":channel,"status":"Ошибка: 404","success":None}],"series":[meta]}))
+            path=out/meta["file"];path.write_text(json.dumps(data))
+            result=A.build(out,stamp)
+            r=result["rows"][1]
+            self.assertEqual(r["state"],"processed_archive")
+            self.assertEqual(r["latest_territories"],2)
+            self.assertEqual(r["primary_status"],"Ошибка: 404")
+            self.assertEqual(result["rows"][0]["state"],"unavailable")
+            self.assertEqual(set(result["hashes"]),{"historical.json",meta["file"]})
+            self.assertIn("hist-series="+code,A.render(result))
+            data["values"].append(dict(region="Москва",year=2024,value=2))
+            path.write_text(json.dumps(data))
+            self.assertEqual(A.build(out,stamp)["rows"][1]["state"],"unavailable")
+            data["values"].pop()
+            data["unit"]="руб."
+            path.write_text(json.dumps(data))
+            self.assertEqual(A.build(out,stamp)["rows"][1]["state"],"unavailable")
+    def test_reject_future_and_mismatched_metadata(self):
+        import regional_statistics_access as A
+        spec=A.SPECS[0]
+        ident,title,unit,code,kind,source,channel=spec
+        data=dict(title=title,unit=unit,kind=kind,source=source,values=[dict(region="Москва",year=2026,value=1)])
+        meta=dict(title=title,unit=unit,kind=kind,source=source,code=code,file="regional-data/"+code+".json",count=1,regions=1,first=2026,last=2026)
+        with self.assertRaises(ValueError):A.verify_series(meta,data,spec,2025)
+        data["values"][0]["year"]=2024
+        with self.assertRaises(ValueError):A.verify_series(meta,data,spec,2025)
+
 if __name__=="__main__":unittest.main()
