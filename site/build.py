@@ -407,7 +407,9 @@ page('cloud-research-drafts.html',cloud_research_drafts.render(cloud_report)+'<s
 subprocess.run(['node','calibration-grid-publish.js',str(out),m.now()],check=True)
 import calibration_centre
 calibration_report=calibration_centre.publish(out,m.now(),dict(forecast=adaptive_review,capacity=capacity_review,labor=labor_review,material=material_review,capital=capital_review))
-page('calibration-centre.html',calibration_centre.render(calibration_report))
+import calibration_history
+calibration_memory=calibration_history.publish(out,Path('../history/published'),m.now())
+page('calibration-centre.html',calibration_centre.render(calibration_report)+calibration_history.render(calibration_memory))
 provenance.publish(page,out,m.now())
 import agent_release
 print('Research agent release gate: tasks',agent_release.validate(out))
