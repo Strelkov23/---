@@ -119,4 +119,29 @@ class CloudResearchTests(unittest.TestCase):
         self.assertTrue(C.valid_hashes(dict(HASHES,**{C.DOAJ_FILE:"c"*64,"calibration-research.json":"d"*64})))
         self.assertFalse(C.valid_hashes(dict(HASHES,**{"arbitrary.json":"c"*64})))
         self.assertFalse(C.valid_hashes({C.DOAJ_FILE:"c"*64}))
+    def test_acquisition_context_history_and_followup(self):
+        import calibration_acquisition as A
+        import cloud_research_history as H
+        import cloud_research_followup as F
+        report=dict(schema=1,built=STAMP,rows=[dict(id=i,title=t,source=file,state="needs_structural_data",required=need,admission="not_admitted") for i,t,file,sources,need,codes in A.SPECS])
+        cards=C.acquisition_cards(report,STAMP)
+        self.assertEqual(len(cards),2)
+        hashes=dict(HASHES,**{C.ACQUISITION_FILE:"c"*64})
+        chosen=cards[0]["id"]
+        result=C.build(AGENTS,BRIEF,STAMP,hashes,True,C.ENDPOINT,requester=lambda *_:answer(dict(ROW,ref=chosen)),acquisition=report)
+        self.assertEqual(result["status"],"generated")
+        draft=result["draft"]
+        H.check_draft(draft)
+        self.assertNotIn(chosen,[c["id"] for c in C.acquisition_cards(report,STAMP,draft)])
+        history=H.advance(H.blank(),result,STAMP)
+        follow=F.collect(history,{"schema":1,"rows":[]},STAMP,{})
+        self.assertEqual(follow["rows"][0]["href"],"calibration-centre.html")
+        with self.assertRaises(ValueError):H.check_draft(dict(draft,hashes=HASHES))
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/C.FILE).write_text(json.dumps(result),encoding="utf-8")
+            (root/"data-manifest.json").write_text(json.dumps({"files":{C.FILE:provenance.file_info(root/C.FILE)}}))
+            self.assertEqual(C.prior_draft(root),draft)
+        report["rows"][0]["admission"]="admitted"
+        with self.assertRaises(ValueError):C.acquisition_cards(report,STAMP)
 if __name__=="__main__":unittest.main()
