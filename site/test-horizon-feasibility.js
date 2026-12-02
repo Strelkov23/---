@@ -16,3 +16,24 @@ const resource={name:'Энергия',unit:'МВт·ч',source:'Эталон',in
 r=H.calculate(m,{...p,spare:100,resources:[resource]},R.solve);near(r.beta,10/42);near(r.rows[1].resources[0].used,10);
 r=H.calculate(m,{...p,spare:100,resources:[{...resource,annualProductivity:20}]},R.solve);near(r.beta,10*1.2**2/42);
 assert.throws(()=>H.calculate(m,{...p,resources:[{...resource,intensity:[null]}]},R.solve));assert.throws(()=>H.calculate(m,{...p,resources:[{...resource,limits:[1]}]},R.solve));
+
+{
+ const C=require('./horizon-calendar.js'),p2={...p,spare:0,floors:[0,0,100],budgets:[20,0,7],depreciation:100};
+ const result=C.compare(m,p2,R.solve,H.calculate);
+ assert.equal(result.total,27);assert.equal(result.eligiblePeriods,2);assert.equal(result.automaticSelection,false);
+ assert.equal(result.rows.length,4);assert.ok(result.rows.every(v=>v.state==='calculated'));
+ assert.deepEqual(result.rows.map(v=>v.budgets),[[20,0,7],[10,10,7],[20,0,7],[0,20,7]]);
+ near(result.rows[0].beta,0);near(result.rows[3].beta,20/33.1);near(result.rows[3].deltaPP,100*20/33.1);
+ assert.ok(result.rows.every(v=>v.calendar[2].investment===0));
+ const variants=C.envelopes({years:4,lag:1,budgets:[80000,90000,0,123]});
+ assert.deepEqual(variants[2].budgets,[100000,70000,0,123]);
+ assert.deepEqual(variants[3].budgets,[0,70000,100000,123]);
+ assert.ok(variants.every(v=>v.budgets.reduce((a,b)=>a+b,0)===170123));
+ assert.deepEqual(C.envelopes({years:1,lag:2,budgets:[42]}).map(v=>v.budgets),[[42],[42],[42],[42]]);
+ const bad=C.compare(m,p2,R.solve,()=>{throw Error('test')});
+ assert.ok(bad.rows.every(v=>v.state==='unavailable'&&v.beta===null&&v.deltaPP===null));
+ assert.throws(()=>C.envelopes({years:1,lag:1,budgets:[-1]}));
+ const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'horizon-feasibility.html'),'utf8');
+ for(const id of ['hf-calendar-compare','hf-calendar-status','hf-calendar-results','hf-calendar-export'])assert.equal(html.split('id="'+id+'"').length,2,id);
+ console.log('Calendar comparison: equal budgets, lag, depreciation, annual cap, unavailable calculation and UI controls OK');
+}
