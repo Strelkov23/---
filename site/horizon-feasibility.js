@@ -17,6 +17,7 @@ const HorizonFeasibility=(()=>{
    const required=m.effects.map(row=>dot(row,shock)/1000);
    return {demand:sum(m.demand.map((v,i)=>v*shock[i]/1000)),required,imports:dot(m.imports,shock)/1000,resources:resources.map(r=>dot(r.intensity,required)/(1+(r.annualProductivity??0)/100)**(t+1))};
   });
+  if(p.totalBudget!==undefined&&!range(p.totalBudget,0,100000*T))throw Error('Некорректный общий инвестиционный лимит');
   const A=[],b=[],labels=[],add=(row,rhs,label)=>{const scale=Math.max(1,Math.abs(rhs),...row.map(Math.abs));A.push(row.map(v=>v/scale));b.push(rhs/scale);labels.push(label)},row=()=>Array(size).fill(0);
   const bound=row();bound[0]=1;add(bound,1,'Доля цели');
   for(let t=0;t<T;t++){
@@ -28,6 +29,11 @@ const HorizonFeasibility=(()=>{
     add(a,spare[i],'Мощность: '+(t+1)+' / '+m.names[i]);
    }
    if(t<S){const a=row();for(let i=0;i<n;i++)a[idx(t,i)]=1;add(a,p.budgets[t]>0?1:0,'Инвестиции: '+(t+1));}
+  }
+  if(p.totalBudget!==undefined){
+   const a=row();
+   for(let s=0;s<S;s++)for(let i=0;i<n;i++)a[idx(s,i)]=p.budgets[s];
+   add(a,p.totalBudget,'Общий инвестиционный лимит');
   }
   const c=row();c[0]=1;const lp=solve(A,b,c,{signed:true,fast:true});
   const beta=Math.max(0,Math.min(1,lp.x[0])),schedule=Array.from({length:T},(_,s)=>m.names.map((_,i)=>s<S?lp.x[idx(s,i)]*p.budgets[s]:0));
@@ -45,9 +51,10 @@ const HorizonFeasibility=(()=>{
    if(!near(investment,p.budgets[t])||!near(imports,p.importLimits[t])||groups.some(g=>!near(g.realized,g.available)))throw Error('Восстановленный календарь нарушает ограничения');
    return {period:t+1,target:q.demand,actual:beta*q.demand,imports,requiredImports:q.imports,importLimit:p.importLimits[t],investment,budget:p.budgets[t],commissioned:sum(groups.map(g=>g.commissioned)),groups,resources:resourceUse};
   });
+  if(p.totalBudget!==undefined&&!near(sum(rows.map(r=>r.investment)),p.totalBudget))throw Error('Нарушен общий инвестиционный лимит');
   if(!finite(beta)||Math.abs(beta-lp.objective)>1e-6||lp.dualObjective<beta-1e-6||lp.gap>1e-6)throw Error('Оптимальность не подтверждена');
   const full=beta>=1-1e-7;
-  return {beta,full,rows,upper:lp.dualObjective,gap:lp.gap,variables:size,constraints:b.length,iterations:lp.iterations,labels,bottlenecks:constraintsReport(rows)};
+  return {beta,full,rows,upper:lp.dualObjective,gap:lp.gap,variables:size,constraints:b.length,iterations:lp.iterations,labels,bottlenecks:constraintsReport(rows),totalBudget:p.totalBudget??null};
  }
  // Slack in the reconstructed feasible calendar, not a causal ranking or shadow price.
  // A full-target gap uses this calendar unchanged; reoptimization can alter it.
@@ -79,6 +86,33 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   table($('hf-growth'),['Группа','Рост конечного спроса, % за период'],m.names.map((n,i)=>[n,growth[i]]));
   const keys=['years','lag','spare','capital','depreciation'],fields=keys.map(k=>$('hf-'+k)),exp=$('hf-export'),periodPick=$('hf-period'),run=$('hf-run');let periodFields=[],answer=null,params=null,imported=[],readSerial=0;
   const valid=x=>x.value&&x.validity.valid&&Number.isFinite(x.valueAsNumber);
+  const calButton=$('hf-calendar-compare'),calStatus=$('hf-calendar-status'),calHost=$('hf-calendar-results'),calExport=$('hf-calendar-export');
+  function resetCalendar(){
+   if(!calButton)return;
+   calButton.disabled=true;calExport.disabled=true;calExport.onclick=null;calHost.replaceChildren();calStatus.textContent='Сначала выполните основной расчёт.';
+  }
+  if(calButton){
+   // Parameter controls are all in this section. Clear comparisons before
+   // handlers change the inputs or start a new calculation.
+   const section=run.closest('section');
+   const invalidate=e=>{if(e.target.id!=='hf-period'&&!e.target.id.startsWith('hf-bottleneck-'))resetCalendar();};
+   section.addEventListener('input',invalidate,true);section.addEventListener('change',invalidate,true);
+   run.addEventListener('click',resetCalendar,true);$('hf-resource-remove').addEventListener('click',resetCalendar,true);
+   calButton.onclick=()=>{
+    if(!params||!answer){resetCalendar();return;}
+    calButton.disabled=true;calExport.disabled=true;calExport.onclick=null;calHost.replaceChildren();
+    try{
+     const report=HorizonCalendar.compare(m,params,ResourcePlan.solve,HorizonFeasibility.calculate);
+     table(calHost,['Календарь','Доля цели, %','Разница, п. п.','Лимит, млрд ₽','Использовано, млрд ₽','Лимиты по периодам, млрд ₽'],report.rows.map(r=>[r.title,r.state==='calculated'?f(100*r.beta):'Расчёт недоступен',f(r.deltaPP),f(report.total),f(r.spent),r.id==='optimized'?'Свободное распределение в пределах общего лимита':r.budgets.map(f).join(' / ')]));
+     const complete=report.rows.filter(r=>r.state==='calculated').length;
+     calStatus.textContent='Рассчитано '+complete+' из '+report.rows.length+' вариантов. Общий лимит: '+f(report.total)+' млрд ₽. Периодов перераспределения: '+report.eligiblePeriods+'.';
+     calExport.disabled=!complete;
+     calExport.onclick=()=>csv('horizon-calendar-comparison-2021.csv',[['Вариант','Состояние','Общий лимит','Доля цели','Разница, п. п.','Период','Лимит','Инвестиции','Ввод мощности','Целевой спрос','Реализуемый спрос','Верхняя граница','Невязка','SHA-256','Манифест'],...report.rows.flatMap(r=>r.budgets.map((b,i)=>[r.title,r.state,report.total,r.beta,r.deltaPP,i+1,b,r.calendar[i]?.investment??null,r.calendar[i]?.commissioned??null,r.calendar[i]?.target??null,r.calendar[i]?.actual??null,r.upper,r.gap,entry.sha256,manifest.data_fingerprint]))]);
+    }catch{calStatus.textContent='Сравнение недоступно для заданных параметров.';}
+    finally{calButton.disabled=false;}
+   };
+  }
+
   const bottleneckKind=$('hf-bottleneck-kind'),bottleneckState=$('hf-bottleneck-state'),bottleneckExport=$('hf-bottleneck-export'),bottleneckTable=$('hf-bottleneck-table'),bottleneckStatus=$('hf-bottleneck-status');
   function drawBottlenecks(){
    if(!answer||!bottleneckTable)return;
@@ -90,7 +124,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    bottleneckExport.onclick=()=>csv('horizon-constraints-2021.csv',[['Период','Тип','Ограничение','Единица','Использовано','Лимит','Резерв','Использование, %','Состояние','Дефицит полной цели при фиксированном календаре','Доля выполнения','SHA-256','Манифест'],...rows.map(r=>[r.period,names[r.kind],r.name,r.unit,r.used,r.limit,r.slack,r.utilization,r.state,r.fullTargetGap,answer.beta,entry.sha256,manifest.data_fingerprint])]);
   }
   if(bottleneckKind&&bottleneckState){bottleneckKind.onchange=drawBottlenecks;bottleneckState.onchange=drawBottlenecks;}
-  function clear(){answer=null;params=null;if(bottleneckTable){bottleneckTable.replaceChildren();bottleneckExport.disabled=true;bottleneckStatus.textContent='Выполните расчёт.';}exp.disabled=true;periodPick.disabled=true;$('hf-results').replaceChildren();$('hf-detail').replaceChildren();$('hf-resource-results').replaceChildren();$('hf-resource-export').disabled=true;status.textContent='Параметры изменены. Выполните расчёт.';}
+  function clear(){answer=null;params=null;resetCalendar();if(bottleneckTable){bottleneckTable.replaceChildren();bottleneckExport.disabled=true;bottleneckStatus.textContent='Выполните расчёт.';}exp.disabled=true;periodPick.disabled=true;$('hf-results').replaceChildren();$('hf-detail').replaceChildren();$('hf-resource-results').replaceChildren();$('hf-resource-export').disabled=true;status.textContent='Параметры изменены. Выполните расчёт.';}
   function periods(){
    clear();if(!valid(fields[0]))return;
    const n=fields[0].valueAsNumber,prior=periodFields;periodFields=Array.from({length:n},(_,i)=>({floor:input(prior[i]?.floor.value??100,0,100,'Обязательная доля '+(i+1)),budget:input(prior[i]?.budget.value??1000,0,100000,'Инвестиции '+(i+1)),imports:input(prior[i]?.imports.value??500,0,100000,'Импорт '+(i+1))}));
@@ -118,6 +152,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    if(resourceFields.some(v=>[...v.limits,v.prod].some(x=>!valid(x)))){status.textContent='Заполните все годовые лимиты ресурсов.';return}
    p.resources=resourceFields.map(v=>({...v.r,limits:v.limits.map(x=>x.valueAsNumber),annualProductivity:v.r.labor?v.prod.valueAsNumber:0}));
    try{const r=HorizonFeasibility.calculate(m,p,ResourcePlan.solve);answer=r;params=p;
+    if(calButton){calButton.disabled=false;calStatus.textContent='Основной расчёт готов. Можно сравнить календари.';}
     status.textContent=(r.full?'Все обязательные цели допустимы в модели.':'Исходные обязательные цели недопустимы. Максимальная общая доля: '+f(r.beta*100)+'%.')+' Двойственная граница: '+f(r.upper*100)+'%; невязка '+r.gap.toExponential(2)+'.';
     table($('hf-results'),['Период','Целевой спрос','Реализуемый спрос','Импорт','Лимит импорта','Инвестиции','Лимит инвестиций','Введённая мощность'],r.rows.map(v=>[v.period,f(v.target),f(v.actual),f(v.imports),f(v.importLimit),f(v.investment),f(v.budget),f(v.commissioned)]));
     periodPick.replaceChildren(...r.rows.map((v,i)=>new Option(String(v.period),String(i))));periodPick.disabled=false;detail();exp.disabled=false;drawBottlenecks();
