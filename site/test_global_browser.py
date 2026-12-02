@@ -215,7 +215,16 @@ with sync_playwright() as p:
         page.wait_for_function("document.querySelector('#ac-versions').textContent==='2'",timeout=45000)
         page.locator("#ac-year").select_option(str(year+1))
         assert page.locator("#ac-table tbody tr").count()==1
-        assert page.locator(".ac-route a").count()==5
+        assert page.locator("#analyst-cockpit .ac-route a").count()==5
+        page.wait_for_function("document.querySelectorAll('#eaia-control .ac-route a').length===8",timeout=45000)
+        page.locator("#eaia-control .ac-route a").first.click()
+        assert page.locator("#eaia-agent-coverage").evaluate("(el)=>el.open")
+        page.locator("#eaia-control-filter").select_option("blocked")
+        page.locator("#eaia-control-owner").select_option("coverage")
+        assert "Показано" in page.locator("#eaia-control-count").inner_text()
+        page.locator("#eaia-control-reset").click()
+        assert page.locator("#eaia-control-filter").input_value()=="all"
+        assert page.locator("#eaia-control-owner").input_value()=="all"
         assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
         page.goto("http://localhost:8765/plan-diagnostics.html",wait_until="load")
         page.wait_for_function("document.querySelectorAll('#pd-result tbody tr').length===1",timeout=45000)
