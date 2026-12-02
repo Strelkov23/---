@@ -994,7 +994,9 @@ const EconomicAIScenario=(function scenarioCore(){
    // Counterfactual availability, not domestic substitution or a production plan.
    const relief=reliefLimit>c.importLimit?optimize(c.caps,reliefLimit):null;
    const sectors=matrix.names.map((name,j)=>({name,target:demand[j],proportional:proportional[j],allocated:r.x[j],unmet:Math.max(0,demand[j]-r.x[j]),requiredOutput:need[j],output:output[j],capacity:c.caps[j],shadow:r.dual[j]}));
-   return {id:c.id,title:c.title,affected:c.affected,importLimit:c.importLimit,proportional:proportionalTotal,allocated:realized,gain:Math.max(0,realized-proportionalTotal),imports,laborUsed:labor?dot(laborCoeff,r.x):null,laborLimit:labor?labor.cap:null,unmet:Math.max(0,target-realized),dualGap:r.gap,importShadow:r.dual[n],relief:relief?{limit:reliefLimit,allocated:sum(relief.x),gain:Math.max(0,sum(relief.x)-realized),laborUsed:labor?dot(laborCoeff,relief.x):null}:null,sectors};
+   const resource=(used,cap,shadow)=>({used,cap,remaining:Math.max(0,cap-used),atLimit:Math.abs(cap-used)<=1e-6*Math.max(1,cap),shadow});
+   const resourceDiagnostics={capacity:sectors.map((z,j)=>({name:z.name,...resource(z.output,z.capacity,r.dual[j])})),imports:resource(imports,c.importLimit,r.dual[n]),labor:labor?resource(dot(laborCoeff,r.x),labor.cap,r.dual[n+1]):null};
+   return {id:c.id,title:c.title,affected:c.affected,importLimit:c.importLimit,proportional:proportionalTotal,allocated:realized,gain:Math.max(0,realized-proportionalTotal),imports,laborUsed:labor?dot(laborCoeff,r.x):null,laborLimit:labor?labor.cap:null,unmet:Math.max(0,target-realized),dualGap:r.gap,importShadow:r.dual[n],resourceDiagnostics,relief:relief?{limit:reliefLimit,allocated:sum(relief.x),gain:Math.max(0,sum(relief.x)-realized),laborUsed:labor?dot(laborCoeff,relief.x):null}:null,sectors};
   });
   return {state:"calculated",target,reference:"uniform",period:last.year,laborConstrained:labor!==null,suppliers,results,objective:"maximum_terminal_additional_final_demand",note:"Распределение дополнительного конечного спроса последнего периода при фиксированном ранее рассчитанном календаре мощностей. Верхняя граница спроса каждой группы неизменна. Проверка прямой и двойственной задач подтверждает оптимальность только данной линейной задачи. Стрессы условны; частичное восстановление импортного лимита — контрфактическая проверка доступности, а не технологическое импортозамещение. Баланс в стоимостных единицах базового года, не физические поставки и не договоры предприятий. При наличии трудового ограничения оно сохраняется во всех стрессах, включая частичное восстановление импорта. Не прогноз ВВП и не оптимизация всего горизонта."};
  }
@@ -2496,6 +2498,17 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      const w=node("div","",chainHost);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();
      for(const label of ["Условие","Равномерное сокращение, млрд руб.","Оптимизированный спрос, млрд руб.","Выигрыш, млрд руб.","Дополнительный спрос при частичном восстановлении импорта, млрд руб."]){const th=node("th",label,h);th.scope="col";}
      const body=t.createTBody();for(const x of a.results){const row=body.insertRow();for(const value of [x.title,fmt(x.proportional),fmt(x.allocated),fmt(x.gain),x.relief?fmt(x.relief.gain):"—"])row.insertCell().textContent=value;}
+     const diagnostics=node("details","",chainHost);diagnostics.id="dev-plan-chain-resource-diagnostics";node("summary","Какие ресурсы ограничивают сценарий",diagnostics);
+     node("p","Исчерпание лимита означает близость к границе допустимого решения, а не обязательно причину дефицита. Двойственная оценка локальна для данной задачи; не является прогнозом или ценой ресурса.",diagnostics);
+     if(!a.laborConstrained)node("p","Трудовые ресурсы не оценены: нет включённого трудового ограничения с коэффициентами.",diagnostics);
+     for(const x of a.results){
+      const d=node("details","",diagnostics);node("summary",x.title,d);
+      const q=x.resourceDiagnostics,rows=[["Импорт (млрд руб.)",q.imports],...(q.labor?[["Труд (человеко-лет)",q.labor]]:[]),...q.capacity.map(z=>[z.name+" (млрд руб.)",z])];
+      const dw=node("div","",d);dw.className="table-scroll";const dt=node("table","",dw),dh=dt.createTHead().insertRow();
+      for(const label of ["Ресурс","Использовано","Лимит","Остаток","На границе"]){const th=node("th",label,dh);th.scope="col";}
+      const db=dt.createTBody();for(const [name,z] of rows){const row=db.insertRow();for(const value of [name,fmt(z.used),fmt(z.cap),fmt(z.remaining),z.atLimit?"Да":"Нет"])row.insertCell().textContent=value;}
+      if(q.labor&&x.relief)node("p","При частичном восстановлении импорта: "+fmt(x.relief.laborUsed)+" из "+fmt(q.labor.cap)+" дополнительных человеко-лет.",d);
+     }
      const detail=node("details","",chainHost);node("summary","Отраслевые приоритеты и ограничения",detail);
      for(const x of a.results){const d=node("details","",detail);node("summary",x.title,d);const dw=node("div","",d);dw.className="table-scroll";const dt=node("table","",dw),dh=dt.createTHead().insertRow();
       for(const label of ["Группа","Цель","Распределено","Не удовлетворено","Выпуск","Предел выпуска","Предельная ценность ресурса"]){const th=node("th",label,dh);th.scope="col";}
