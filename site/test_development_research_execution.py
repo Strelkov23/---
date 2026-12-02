@@ -164,6 +164,24 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(x.investment_experiment({"series":[{**s,"unit":"current US$"}]},2025)["state"],"unavailable")
         gap={**s,"values":{k:v for k,v in values.items() if k!="2020"}}
         self.assertEqual(x.investment_experiment({"series":[gap]},2025)["state"],"insufficient_history")
+    def test_investment_gdp_link_matches_closed_years(self):
+        levels={str(y):str(100+y-2000+(y-2000)**2) for y in range(2000,2027)}
+        s={"code":x.INVESTMENT_CODE,"unit":"constant 2015 US$","state":"candidate_new_series","values":levels}
+        gdp={str(y):100*(float(levels[str(y)])/float(levels[str(y-1)])-1) for y in range(2001,2027)}
+        result=x.investment_gdp_link({"series":[s]},gdp,2025)
+        self.assertEqual(result["state"],"calculated")
+        self.assertEqual(result["full"]["count"],25)
+        self.assertAlmostEqual(result["full"]["correlation"],1)
+        self.assertEqual(result["recent"]["count"],10)
+        self.assertEqual(result["lastYear"],2025)
+        self.assertFalse(result["adopted"])
+        self.assertFalse(result["planningEligible"])
+        self.assertEqual(x.investment_gdp_link({"series":[s]},{},2025)["state"],"insufficient_pairs")
+        self.assertIsNone(x.investment_gdp_link({"series":[s]},{y:0 for y in gdp},2025)["full"]["correlation"])
+        row={**self.r,"series":x.GDP_GROWTH_CODE,"title":"Реальный прирост ВВП","unit":"% за год","period":"2025","value":"2"}
+        self.assertEqual(x.gdp_growth_observations({"rows":[row,{**row,"period":"2026"}]},2025),{"2025":2.0})
+        self.assertEqual(x.gdp_growth_observations({"rows":[row,row]},2025),{})
+        self.assertEqual(x.gdp_growth_observations({"rows":[{**row,"unit":"руб."}]},2025),{})
     def test_unrelated_archive(self):
         with self.assertRaises(ValueError):x.execute(".",self.m,{**self.q,"fingerprint":"b"*64})
 
