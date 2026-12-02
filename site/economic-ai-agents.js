@@ -8,7 +8,7 @@ const AgentConsole=(()=>{
   const q=d.research_queue;
   let tasks=null;
   if(q?.schema===1&&q.mode==='recommendations_only'&&Array.isArray(q.tasks)){
-   const seen=new Set();tasks=q.tasks.map(t=>{if(typeof t.id!=='string'||seen.has(t.id)||!ids.has(t.owner)||!taskStates.includes(t.state)||!Number.isInteger(t.priority)||t.priority<1||typeof t.title!=='string'||!t.title||!Array.isArray(t.blockers)||t.blockers.some(k=>!ids.has(k)))throw Error('Invalid task');seen.add(t.id);return {id:t.id,owner:t.owner,state:t.state,priority:t.priority,title:t.title,href:/^[a-z0-9-]+\.html(?:#[a-z0-9-]+)?$/.test(t.href)?t.href:null,blockers:t.blockers};}).sort((a,b)=>a.priority-b.priority||a.id.localeCompare(b.id));
+   const seen=new Set();tasks=q.tasks.map(t=>{if(typeof t.id!=='string'||seen.has(t.id)||!ids.has(t.owner)||!taskStates.includes(t.state)||!Number.isInteger(t.priority)||t.priority<1||typeof t.title!=='string'||!t.title||!Array.isArray(t.blockers)||t.blockers.some(k=>!ids.has(k)))throw Error('Invalid task');seen.add(t.id);return {id:t.id,owner:t.owner,state:t.state,priority:t.priority,title:t.title,href:typeof t.href==='string'&&/^[a-z0-9-]+\.(?:html(?:#[a-z0-9-]+)?|json)$/.test(t.href)?t.href:null,blockers:t.blockers};}).sort((a,b)=>a.priority-b.priority||a.id.localeCompare(b.id));
   }
   return {agents,counts,tasks,built:d.built,mode:d.mode};
  }
@@ -43,7 +43,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
  filter.add(new Option("Все статусы","all"));for(const [k,v] of Object.entries(taskLabels))filter.add(new Option(v,k));
  const reset=add(controls,"button","Сбросить");reset.type="button";reset.id="eaia-control-reset";
  const cards=add(consolePanel,"div","");cards.className="ac-route";cards.style.gridTemplateColumns="repeat(auto-fit,minmax(min(180px,100%),1fr))";
- const queueTitle=add(consolePanel,"h3","Приоритетные задачи");const queueResults=add(consolePanel,"div","");queueResults.id="eaia-control-tasks";queueResults.setAttribute("aria-live","polite");
+ add(consolePanel,"h3","Приоритетные задачи");const queueResults=add(consolePanel,"div","");queueResults.id="eaia-control-tasks";queueResults.setAttribute("aria-live","polite");
  const count=add(consolePanel,"p","");count.id="eaia-control-count";count.setAttribute("role","status");
  for(const [key,label] of [["ok","Отчёт сформирован"],["attention","Требует внимания"],["waiting","Ожидает данных"]]){
   const tile=add(metrics,"article","");tile.className="ac-panel";add(tile,"small",label);add(tile,"strong",String(report.counts[key]));tile.style.margin="0";
@@ -57,7 +57,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
   if(tasks===null){count.textContent="Очередь недоступна.";return;}
   count.textContent="Показано "+tasks.length+" из "+report.tasks.length+" задач. Это рекомендации, не запущенные задания.";
   if(!tasks.length){add(queueResults,"p","Нет задач по выбранным условиям. Это не доказывает отсутствие экономических рисков.");return;}
-  for(const t of tasks){const item=add(queueResults,"article","");item.className="ac-panel";item.style.margin=".5rem 0";add(item,"small","Приоритет "+t.priority+" · "+taskLabels[t.state]);add(item,"h4",t.title);add(item,"p",labels[t.owner]||t.owner);if(t.blockers.length)add(item,"p","Предварительные проверки: "+t.blockers.map(k=>labels[k]||k).join(", "));if(t.href){const link=add(item,"a","Открыть инструмент");link.href=t.href;}const link=add(item,"a"," · Отчёт модуля");link.href="#eaia-agent-"+t.owner;link.addEventListener("click",()=>{const p=document.getElementById("eaia-agent-"+t.owner);if(p)p.open=true;});}
+  for(const t of tasks){const item=add(queueResults,"article","");item.className="ac-panel";item.style.margin=".5rem 0";add(item,"small","Приоритет "+t.priority+" · "+taskLabels[t.state]);add(item,"h4",t.title);add(item,"p",labels[t.owner]||t.owner);if(t.blockers.length)add(item,"p","Предварительные проверки: "+t.blockers.map(k=>labels[k]||k).join(", "));if(t.href){const link=add(item,"a","Открыть инструмент");link.href=t.href;add(item,"span"," · ");}const link=add(item,"a","Отчёт модуля");link.href="#eaia-agent-"+t.owner;link.addEventListener("click",()=>{const p=document.getElementById("eaia-agent-"+t.owner);if(p)p.open=true;});}
  }
  owner.onchange=filter.onchange=drawTasks;reset.onclick=()=>{owner.value="all";filter.value="all";drawTasks()};drawTasks();
  const continuity=d.continuity;const continuityRows=new Map((continuity?.rows||[]).map(r=>[r.id,r]));
