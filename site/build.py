@@ -404,6 +404,7 @@ cloud_followup=cloud_research_followup.publish(out,m.now())
 page('cloud-research-followup.html',cloud_research_followup.render(cloud_followup))
 page('cloud-research-history.html',cloud_research_history.render(cloud_history)+'<section><p><a href="cloud-research-followup.html">Открыть очередь проверки исследований</a></p></section>')
 page('cloud-research-drafts.html',cloud_research_drafts.render(cloud_report)+'<section><p><a href="cloud-research-history.html">История облачных исследований</a></p></section>')
+subprocess.run(['node','calibration-grid-publish.js',str(out),m.now()],check=True)
 import calibration_centre
 calibration_report=calibration_centre.publish(out,m.now(),dict(forecast=adaptive_review,capacity=capacity_review,labor=labor_review,material=material_review,capital=capital_review))
 page('calibration-centre.html',calibration_centre.render(calibration_report))
