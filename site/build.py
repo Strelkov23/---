@@ -384,7 +384,10 @@ import cloud_research_drafts
 cloud_report=cloud_research_drafts.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv and os.environ.get('ECONOMIC_AI_AUTONOMOUS')=='1',os.environ.get('ECONOMIC_AI_SERVER_URL',''))
 import cloud_research_history
 cloud_history=cloud_research_history.publish(out,Path('../history/published'),cloud_report,m.now())
-page('cloud-research-history.html',cloud_research_history.render(cloud_history))
+import cloud_research_followup
+cloud_followup=cloud_research_followup.publish(out,m.now())
+page('cloud-research-followup.html',cloud_research_followup.render(cloud_followup))
+page('cloud-research-history.html',cloud_research_history.render(cloud_history)+'<section><p><a href="cloud-research-followup.html">Открыть очередь проверки исследований</a></p></section>')
 page('cloud-research-drafts.html',cloud_research_drafts.render(cloud_report)+'<section><p><a href="cloud-research-history.html">История облачных исследований</a></p></section>')
 provenance.publish(page,out,m.now())
 import agent_release
