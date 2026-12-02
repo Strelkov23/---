@@ -1850,6 +1850,11 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      const trial=node("details","",detail);trial.id="dev-plan-shadow-validation";node("summary","Пробная оценка прогноза на новых данных",trial);
      node("p","Ретроспективная проверка по новым закрытым годам, не прогноз из исторического архива. Сравниваются последнее значение и линейный дрейф; методы не меняются автоматически.",trial);
      if(!shadow.series.length)node("p","Нет сопоставимого непрерывного расширения ряда с достаточной историей.",trial);
+     if(Array.isArray(shadow.coverage)&&shadow.coverage.length<=16){
+      const reasons={new_series:"Новый ряд: нет зарегистрированной базы сравнения",inputs_unavailable:"База недоступна",missing_history:"Нет исходной истории",short_history:"Менее пяти последовательных лет",no_forward_window:"Нет следующего последовательного года",numeric_limit:"Числа вне границ пробного расчёта",evaluated:"Пробный расчёт выполнен"};
+      node("p","Рядов оценено: "+shadow.series.length+" из "+shadow.coverage.length+".",trial);
+      for(const r of shadow.coverage)if(typeof r.code==="string"&&Object.hasOwn(reasons,r.state)&&r.state!=="evaluated")node("p",r.code+" — "+reasons[r.state],trial);
+     }
      for(const s of shadow.series){
       if(typeof s.code!=="string"||typeof s.unit!=="string"||s.planningEligible!==false||!Array.isArray(s.rows)||s.rows.length<1||s.rows.length>5||![s.mae?.last,s.mae?.drift].every(Number.isFinite))continue;
       const f=v=>v.toLocaleString("ru-RU",{maximumSignificantDigits:6});
