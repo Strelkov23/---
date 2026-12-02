@@ -32,6 +32,7 @@ def check_draft(d):
     ids=set()
     for c in cards:
         if not isinstance(c,dict) or not isinstance(c.get("id"),str) or not re.fullmatch(r"[a-z0-9-]{1,100}",c["id"]) or c["id"] in ids or not isinstance(c.get("title"),str) or not c["title"].strip() or not safe_url(c.get("url")) or c.get("kind") not in ("news","signal","paper"):raise ValueError("Invalid evidence")
+        if not C.acquisition_source(c,d["hashes"]):raise ValueError("Invalid acquisition evidence")
         if c["kind"]=="paper":
             if not C.paper_source(c,d["hashes"]) or c.get("scope") not in ("metadata_only","licensed_abstract_excerpt") or not isinstance(c.get("doi"),str):raise ValueError("Invalid scientific evidence")
             if c["scope"]=="licensed_abstract_excerpt" and (c.get("license")!="https://creativecommons.org/licenses/by/4.0/" or not c.get("authors") or not isinstance(c.get("abstract_excerpt"),str) or not 1<=len(c["abstract_excerpt"])<=1000):raise ValueError("Invalid abstract")
