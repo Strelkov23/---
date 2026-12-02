@@ -267,7 +267,10 @@ def layout_probe(sheets,now_year):
     output=[]
     for name,rows in sheets[:6]:
         heads=[]
-        for i,row in enumerate(rows[:16],1):
+        # Footnotes often carry the scope or unit excluded from the header.
+        positions=sorted(set(range(min(16,len(rows))))|set(range(max(0,len(rows)-8),len(rows))))
+        for index in positions:
+            i,row=index+1,rows[index]
             cells=[{"column":j,"text":clean(v)} for j,v in enumerate(row[:24],1)
                    if isinstance(v,str) and v.strip() and re.search(r"[А-Яа-яЁёA-Za-z%]",v)][:8]
             years=[{"column":j,"year":h.year(v)} for j,v in enumerate(row[:150],1)
@@ -368,7 +371,7 @@ def sync(db,stamp,refresh,out):
                     db.execute("insert or replace into rosstat_workbooks values(?,?,?,?,?,?,?)",(url,group,stamp,stamp,"Частичный импорт: см. паспорт" if meta else "Импортировано",digest,json.dumps(rows,ensure_ascii=False,allow_nan=False)))
                     if meta:db.execute("insert or replace into rosstat_workbook_review values(?,?)",(url,json.dumps(meta,ensure_ascii=False,allow_nan=False)))
                     else:db.execute("delete from rosstat_workbook_review where url=?",(url,))
-                    if targeted:db.execute("insert or replace into rosstat_layout_probes values(?,?,?,null)",(url,PROBE_VERSION,stamp))
+                    if url in PROBE_FILES:db.execute("insert or replace into rosstat_layout_probes values(?,?,?,null)",(url,PROBE_VERSION,stamp))
             except Exception as e:
                 db.execute("insert or replace into rosstat_workbooks values(?,?,?,?,?,?,?)",(url,group,stamp,old[1] if old else None,"Ошибка: "+str(e)[:180],old[2] if old else None,old[3] if old else "[]"))
                 if targeted:
@@ -423,7 +426,7 @@ def publish(page,out,d):
         body+="</section>"
     probes=d.get("layout_probes",[])
     if probes:
-        body+="<section><h2>Диагностика отклонённых форматов</h2><p>Фрагменты заголовков и расположение годов; не принятые наблюдения и не новые статистические ряды.</p>"
+        body+="<section><h2>Диагностика отклонённых форматов</h2><p>Фрагменты заголовков, последних строк листа и расположение годов на дату диагностики; не принятые наблюдения и не новые статистические ряды.</p>"
         for p in probes:
             body+="<details><summary>"+escape(p["url"].rsplit("/",1)[-1])+" · "+escape(p["checked"])+"</summary><p>SHA-256 полученного файла: "+escape(p["sha256"] or "—")+"</p>"
             if not p["layout"]:body+="<p>Структуру прочитать не удалось.</p>"
