@@ -85,6 +85,21 @@ class ExecutionTests(unittest.TestCase):
         original=x.observation_admission(archive,discovered,[code],2025)
         self.assertEqual(original,x.observation_admission(subset,discovered,[code],2025))
         self.assertEqual(original["rows"][0]["state"],"conflict")
+    def test_shadow_forward_only_and_rolling_origin(self):
+        code=self.r["series"]
+        normalized={"rows":[{**self.r,"period":str(y),"value":str(v)} for y,v in zip(range(2018,2023),(10,12,14,16,18))]}
+        series={"code":code,"unit":"persons","state":"candidate_extension","values":{"2017":"8","2023":"20","2024":"25","2025":"30","2026":"100"}}
+        trial=x.shadow_validation(normalized,{"series":[series]},2025)["series"][0]
+        self.assertEqual(trial["trainCount"],5)
+        self.assertEqual([r["year"] for r in trial["rows"]],[2023,2024,2025])
+        self.assertEqual(trial["rows"][0],{"year":2023,"actual":20.0,"last":18.0,"drift":20.0})
+        self.assertEqual(trial["rows"][1]["last"],20.0)
+        self.assertEqual(trial["rows"][1]["drift"],22.0)
+        self.assertLess(trial["mae"]["drift"],trial["mae"]["last"])
+        self.assertFalse(trial["planningEligible"])
+        self.assertEqual(x.shadow_validation(normalized,{"series":[{**series,"state":"candidate_new_series"}]},2025)["series"],[])
+        self.assertEqual(x.shadow_validation(normalized,{"series":[{**series,"values":{"2024":"25"}}]},2025)["series"],[])
+        self.assertEqual(x.shadow_validation({"rows":normalized["rows"][1:]},{"series":[series]},2025)["series"],[])
     def test_unrelated_archive(self):
         with self.assertRaises(ValueError):x.execute(".",self.m,{**self.q,"fingerprint":"b"*64})
 

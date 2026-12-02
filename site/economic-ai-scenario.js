@@ -1845,6 +1845,17 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
       for(const r of supplement.series){if(typeof r.title!=="string"||typeof r.unit!=="string"||!r.values||r.planningEligible!==false)continue;const years=Object.keys(r.values).filter(y=>/^\d{4}$/.test(y)).sort();if(!years.length)continue;const year=years.at(-1);node("p",r.title+" · "+year+" г. · "+String(r.values[year])+" "+r.unit,screen);}
      }
     }
+    const shadow=ex.shadowValidation;
+    if(shadow?.scope==="retrospective_extension_check_only"&&shadow.planningEligibleCount===0&&Array.isArray(shadow.series)&&shadow.series.length<=16){
+     const trial=node("details","",detail);trial.id="dev-plan-shadow-validation";node("summary","Пробная оценка прогноза на новых данных",trial);
+     node("p","Ретроспективная проверка по новым закрытым годам, не прогноз из исторического архива. Сравниваются последнее значение и линейный дрейф; методы не меняются автоматически.",trial);
+     if(!shadow.series.length)node("p","Нет сопоставимого непрерывного расширения ряда с достаточной историей.",trial);
+     for(const s of shadow.series){
+      if(typeof s.code!=="string"||typeof s.unit!=="string"||s.planningEligible!==false||!Array.isArray(s.rows)||s.rows.length<1||s.rows.length>5||![s.mae?.last,s.mae?.drift].every(Number.isFinite))continue;
+      const f=v=>v.toLocaleString("ru-RU",{maximumSignificantDigits:6});
+      node("p",s.code+" · проверено лет: "+s.rows.length+" · MAE последнего значения: "+f(s.mae.last)+" · MAE дрейфа: "+f(s.mae.drift)+" "+s.unit,trial);
+     }
+    }
     const labels={evidence_found:"Найдены материалы",not_configured:"Нет поискового маршрута",inputs_unavailable:"Каталог недоступен",no_match:"Совпадений нет"};
     for(const x of ex.rows){
      const t=rq.tasks.find(t=>t.id===x.id);if(!t||!Object.hasOwn(labels,x.state)||!Array.isArray(x.findings)||x.findings.length>7)continue;
