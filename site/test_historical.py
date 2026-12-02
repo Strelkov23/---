@@ -128,6 +128,17 @@ class HistoricalTests(unittest.TestCase):
         self.assertEqual(used,url)
         self.assertEqual(len(calls),2)
         self.assertEqual(len(errors),1)
+    def test_regional_workbook_priority(self):
+        spec=next(x for x in historical.SPECS if x[0]=="INV")
+        def file(title,name):
+            return dict(title=title,url="https://rosstat.gov.ru/storage/mediabank/"+name+".xlsx",format="xlsx",title_origin="anchor")
+        rows=[file("Инвестиции в основной капитал муниципальных образований","municipal"),file("Инвестиции в основной капитал","general"),file("Инвестиции в основной капитал по субъектам Российской Федерации за 2000–2025 годы","regional"),file("Индекс инвестиций в основной капитал по субъектам","index")]
+        ranked=historical.candidates_for(spec[0],spec[2],spec[4],[{"files":rows}])
+        self.assertTrue(ranked[0]["url"].endswith("/regional.xlsx"))
+        self.assertEqual(ranked[1]["url"],historical.DIRECT_FILES["INV"])
+        self.assertFalse(any(x["url"].endswith("/index.xlsx") for x in ranked))
+        self.assertTrue(ranked[-1]["url"].endswith("/municipal.xlsx"))
+
     def test_import_status_preserves_success(self):
         import sqlite3
         with sqlite3.connect(":memory:") as db:

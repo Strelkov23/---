@@ -95,8 +95,19 @@ class ProductionRecoveryTests(unittest.TestCase):
             calls.append(1)
             raise P.ParseError("table_context_missing")
         d=P.advance(old,"2026-12-01T15:00:00+00:00",True,fail)
-        self.assertEqual(d["parser_version"],2)
+        self.assertEqual(d["parser_version"],P.PARSER_VERSION)
         self.assertEqual(d["error"],"table_context_missing")
         self.assertEqual(len(calls),1)
         P.advance(d,"2026-12-02T15:00:00+00:00",True,fail)
         self.assertEqual(len(calls),1)
+
+class ProductionSignatureTests(unittest.TestCase):
+    def test_auxiliary_table_and_legacy_parser_retry(self):
+        import corporate_production as P
+        raw=ProductionTests().fixture()
+        aux=("<h3>"+P.TITLE+"</h3><table><tr><td>Показатель</td><td>2023</td></tr><tr><td>Прочее</td><td>10</td></tr></table>").encode()
+        self.assertEqual(P.parse(aux+raw),P.parse(raw))
+        old=P.blank();old.update(parser_version=2,status="error",checked=STAMP,error="table_ambiguous")
+        d=P.advance(old,"2026-12-01T15:00:00+00:00",True,lambda:("a"*64,P.parse(raw)))
+        self.assertEqual(d["status"],"extracted")
+        self.assertEqual(d["parser_version"],P.PARSER_VERSION)
