@@ -225,4 +225,59 @@ class DiscoveryTests(unittest.TestCase):
             self.assertEqual(calibration_priorities(root,set(),"2027-01-01T00:00:00+00:00"),())
             p.write_text(json.dumps(dict(d,extra=True)))
             self.assertEqual(calibration_priorities(root,set(),STAMP),())
+    def test_analyst_queue_reports_actual_attempts_and_priority_cooldown(self):
+        import statistical_discovery_coverage as C
+        labor="SL.TLF.TOTL.IN"
+        missing="NE.GDI.FTOT.ZS"
+        def catalogue(page):
+            data=metadata(page)
+            data[0]["total"]=3
+            data[1].append({"id":labor,"source":{"id":"2"},"name":"Labor <test>","unit":"persons","sourceNote":"Definition"})
+            return data
+        data=advance(blank(),set(),STAMP,True,catalogue,observation,priority_codes=[labor,missing])
+        report=C.collect(data,STAMP)
+        queue=report["queue"]
+        self.assertEqual(queue["catalog_status"],"ok")
+        self.assertEqual(queue["pending"],0)
+        self.assertEqual(queue["next_batch"],[])
+        self.assertEqual([(r["code"],r["attempted"],r["populated"],r["status"]) for r in queue["priority"]],[(labor,True,True,"ok"),(missing,False,False,"not_registered")])
+        rendered=C.render(report)
+        self.assertIn("Labor &lt;test&gt;",rendered)
+        self.assertNotIn("Labor <test>",rendered)
+        self.assertIn("Ожидает включения",rendered)
+        later="2026-12-05T03:17:00+00:00"
+        queue=C.collect(data,later)["queue"]
+        self.assertEqual(queue["pending"],1)
+        self.assertEqual(queue["next_batch"],[labor])
+        self.assertTrue(queue["priority"][0]["pending"])
+    def test_shared_schedule_matches_health_and_dashboard(self):
+        import statistical_discovery_coverage as C
+        labor="SL.TLF.TOTL.IN"
+        def catalogue(page):
+            data=metadata(page)
+            data[0]["total"]=3
+            data[1].append({"id":labor,"source":{"id":"2"},"name":"Labor","unit":"persons","sourceNote":"Definition"})
+            return data
+        data=advance(blank(),set(),STAMP,True,catalogue,observation,priority_codes=[labor])
+        row=data["rows"][labor]
+        self.assertEqual(next_check(labor,row,[labor]).isoformat(),"2026-12-04T03:17:00+00:00")
+        self.assertEqual(next_check(labor,row,()).isoformat(),"2026-12-27T03:17:00+00:00")
+        for now,n in [("2026-12-04T03:16:59+00:00",0),("2026-12-04T03:17:00+00:00",1)]:
+            q=C.collect(data,now)["queue"]
+            self.assertEqual(q["pending"],n)
+            self.assertEqual(freshness(data,now)["pending"],n)
+            self.assertEqual(q["priority"][0]["selected"],bool(n))
+            self.assertEqual(q["priority"][0]["earliest_check"],"2026-12-04T03:17:00+00:00")
+        row["status"]="error"
+        self.assertEqual(next_check(labor,row,[labor]).isoformat(),"2026-11-29T03:17:00+00:00")
+        row["status"]="metadata_missing"
+        self.assertIsNone(next_check(labor,row,[labor]))
+        self.assertEqual(eligible_rows(data["rows"],"2026-12-04T03:17:00+00:00",[labor]),[])
+    def test_analyst_queue_legacy_ledger_without_priority(self):
+        import statistical_discovery_coverage as C
+        data=blank()
+        report=C.collect(data,STAMP)
+        self.assertEqual(report["queue"]["priority"],[])
+        self.assertEqual(report["queue"]["pending"],0)
+        self.assertIn("нет активных приоритетов",C.render(report))
 if __name__=="__main__":unittest.main()

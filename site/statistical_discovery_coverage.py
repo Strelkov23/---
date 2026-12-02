@@ -23,14 +23,44 @@ def collect(data,stamp):
     def counts(group):
         c=Counter(r["state"] for r in group)
         return dict(total=len(group),observations=sum(r["count"] for r in group),**{s:c[s] for s in states},cached_after_error=sum(r["status"]=="error" and r["count"]>0 for r in group))
-    return dict(schema=1,built=stamp,closed_year=closed,note=NOTE,limits=dict(general=D.GENERAL_LIMIT,planning=D.PLANNING_SLOTS,max_requests=D.MAX_BATCH,expansion_step=D.EXPANSION_STEP),counts=counts(rows),groups=[dict(prefix=p,**counts([r for r in rows if r["prefix"]==p])) for p in D.PREFIXES],rows=rows)
+    priority=data.get("planning_priority",{"requested":[],"attempted":[],"populated":[]})
+    requested=priority["requested"]
+    next_batch=D.refresh_queue(data["rows"],stamp,requested)
+    eligible={code for code,_ in D.eligible_rows(data["rows"],stamp,requested)}
+    selected={code for code,_ in next_batch}
+    def earliest(code):
+        r=data["rows"].get(code)
+        value=D.next_check(code,r,requested) if r else None
+        return value.isoformat() if value else None
+    queue=dict(catalog_status=data["catalog_status"],catalog_success=data["catalog_success"],
+        pending=len(eligible),next_batch=[code for code,_ in next_batch],
+        priority=[dict(code=code,title=data["rows"].get(code,{}).get("title",code),
+            status=data["rows"].get(code,{}).get("status","not_registered"),
+            attempted=code in priority["attempted"],populated=code in priority["populated"],
+            pending=code in eligible,selected=code in selected,earliest_check=earliest(code)) for code in requested])
+    return dict(schema=1,built=stamp,closed_year=closed,note=NOTE,queue=queue,limits=dict(general=D.GENERAL_LIMIT,planning=D.PLANNING_SLOTS,max_requests=D.MAX_BATCH,expansion_step=D.EXPANSION_STEP),counts=counts(rows),groups=[dict(prefix=p,**counts([r for r in rows if r["prefix"]==p])) for p in D.PREFIXES],rows=rows)
 def render(d):
     e=lambda v:html.escape(str(v if v is not None else "—"),quote=True)
     names={"metadata_missing":"Нет актуальной методики","no_observations":"Нет наблюдений","short_history":"Менее пяти наблюдений","old_observation":"Последнее наблюдение старше двух лет","gaps":"Пропуски внутри ряда","review_candidate":"Кандидат для проверки в модели"}
     parts=['<section class="mast"><h1>Расширение статистической базы</h1><p>'+e(NOTE)+'</p><p><a href="statistics.html">Основная статистика</a> · <a href="economic-search.html">Поиск по архиву</a> · <a href="'+FILE+'">Покрытие JSON</a></p><p>Срез: '+e(d["built"])+' · Последний закрытый год: '+e(d["closed_year"])+'</p></section><section><h2>Покрытие</h2><div class="metrics">']
     for k,label in (("total","Дополнительные показатели"),("observations","Годовые наблюдения"),("review_candidate","Кандидаты для проверки"),("cached_after_error","Сохранённые после ошибки обновления")):
         parts.append('<div class="metric"><b>'+e(d["counts"][k])+'</b><span>'+e(label)+'</span></div>')
-    parts.append('</div><p>Лимит общего каталога: '+e(d["limits"]["general"])+'; дополнительные места для задач планирования: '+e(d["limits"]["planning"])+'; запросов за цикл: не более '+e(d["limits"]["max_requests"])+'. Расширение постепенное.</p><div class="table-scroll"><table><thead><tr><th>Группа WDI</th><th>Рядов</th><th>Наблюдений</th><th>Кандидаты для проверки</th><th>Пропуски внутри ряда</th></tr></thead><tbody>')
+    q=d["queue"]
+    catalog_labels={"waiting":"Ожидает загрузки","ok":"Обновлён","error":"Ошибка обновления"}
+    status_labels={"waiting":"Ожидает загрузки","ok":"Есть наблюдения","empty":"Нет наблюдений","error":"Ошибка обновления","metadata_missing":"Нет методики","not_registered":"Не включён в каталог"}
+    parts.append('</div></section><section><h2>Работа автономного сбора</h2><p>Каталог: '+e(catalog_labels[q["catalog_status"]])+' · Последний успех: '+e(q["catalog_success"])+'</p><div class="metrics">')
+    for value,label in ((q["pending"],"Рядов готово к запросу"),(len(q["priority"]),"Запрошено для моделей"),(sum(r["attempted"] for r in q["priority"]),"Проверено в этом цикле"),(sum(r["populated"] for r in q["priority"]),"Получены наблюдения в этом цикле")):
+        parts.append('<div class="metric"><b>'+e(value)+'</b><span>'+e(label)+'</span></div>')
+    parts.append('</div><p>Получение наблюдений не означает их допуск в модель. Очередь рассчитана на момент среза; состав следующего запуска может измениться.</p>')
+    if q["priority"]:
+        parts.append('<details open><summary>Показатели, необходимые для планирования</summary><div class="table-scroll"><table><thead><tr><th>Показатель</th><th>Состояние</th><th>Запрос в этом цикле</th><th>Следующая проверка</th></tr></thead><tbody>')
+        for r in q["priority"]:
+            attempt="Получены наблюдения" if r["populated"] else "Ошибка или нет наблюдений" if r["attempted"] else "Не выполнялся"
+            pending="В предварительной очереди" if r["selected"] else "Готов, ожидает свободного места" if r["pending"] else "Ожидает включения" if r["status"]=="not_registered" else "Нет методики" if r["status"]=="metadata_missing" else "Не ранее "+str(r["earliest_check"] or "следующего цикла")
+            parts.append('<tr>'+''.join('<td>'+e(v)+'</td>' for v in (r["code"]+" · "+r["title"],status_labels[r["status"]],attempt,pending))+'</tr>')
+        parts.append('</tbody></table></div></details>')
+    else:parts.append('<p>На момент среза нет активных приоритетов планирования.</p>')
+    parts.append('<details><summary>Предварительная очередь запросов ('+e(len(q["next_batch"]))+')</summary><p>'+e(", ".join(q["next_batch"]) or "Нет запросов, готовых сейчас")+'</p></details></section><section><h2>Охват по группам</h2><p>Лимит общего каталога: '+e(d["limits"]["general"])+'; дополнительные места для задач планирования: '+e(d["limits"]["planning"])+'; запросов за цикл: не более '+e(d["limits"]["max_requests"])+'. Расширение постепенное.</p><div class="table-scroll"><table><thead><tr><th>Группа WDI</th><th>Рядов</th><th>Наблюдений</th><th>Кандидаты для проверки</th><th>Пропуски внутри ряда</th></tr></thead><tbody>')
     for g in d["groups"]:
         parts.append('<tr>'+''.join('<td>'+e(g[k])+'</td>' for k in ("prefix","total","observations","review_candidate","gaps"))+'</tr>')
     parts.append('</tbody></table></div></section><section><h2>Паспорта рядов</h2><p>Раскройте группу; единицы, периоды, пропуски и состояние обновления показаны отдельно.</p>')

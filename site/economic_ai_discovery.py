@@ -116,14 +116,22 @@ def planning_priorities(previous,excluded,stamp):
     except (OSError,ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError):
         return ()
 
+def next_check(code,row,priority_codes=()):
+    """Earliest permitted attempt, not a promise of execution."""
+    if row["status"]=="metadata_missing" or row["checked"] is None:return None
+    days=(PRIORITY_REFRESH_DAYS if code in priority_codes else REFRESH_DAYS) if row["status"] in ("ok","empty") else 2
+    return dt(row["checked"])+timedelta(days=days)
+
+def eligible_rows(rows,stamp,priority_codes=()):
+    priority=set(planning_codes(priority_codes))
+    now=dt(stamp)
+    return [(code,r) for code,r in rows.items() if r["status"]!="metadata_missing" and (r["checked"] is None or next_check(code,r,priority)<=now)]
+
 def refresh_queue(rows,stamp,priority_codes=()):
     priority={code:i for i,code in enumerate(planning_codes(priority_codes))}
     # A validated research gap can accelerate its own existing indicator,
     # not the entire catalogue. Error backoff and the global budget remain intact.
-    def interval(code,row):
-        if row["status"] not in ("ok","empty"):return 2
-        return PRIORITY_REFRESH_DAYS if code in priority else REFRESH_DAYS
-    eligible=[(code,r) for code,r in rows.items() if r["status"]!="metadata_missing" and due(r["checked"],stamp,interval(code,r))]
+    eligible=eligible_rows(rows,stamp,priority)
     new=sorted((x for x in eligible if x[1]["checked"] is None),key=lambda x:x[0])
     regular=sorted((x for x in eligible if x[1]["checked"] is not None and x[1]["status"]!="error"),key=lambda x:(x[1]["checked"],x[0]))
     retry=sorted((x for x in eligible if x[1]["status"]=="error" and x[1]["checked"] is not None),key=lambda x:(x[1]["checked"],x[0]))[:RETRY_BATCH]
@@ -155,7 +163,7 @@ def freshness(data,stamp):
                 cached_after_error=sum(r["status"]=="error" for r in populated),
                 never_checked=sum(r["checked"] is None and r["status"]!="metadata_missing" for r in rows.values()),
                 metadata_missing=sum(r["status"]=="metadata_missing" for r in rows.values()),
-                pending=sum(r["status"]!="metadata_missing" and due(r["checked"],stamp,REFRESH_DAYS if r["status"] in ("ok","empty") else 2) for r in rows.values()),
+                pending=len(eligible_rows(rows,stamp,data.get("planning_priority",{}).get("requested",[]))),
                 refresh_days=REFRESH_DAYS)
 
 def get_series(code):
