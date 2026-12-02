@@ -141,4 +141,38 @@ class MacroAuditTests(unittest.TestCase):
         report["rows"].pop()
         with self.assertRaises(ValueError):M.audit(report,{},{})
 
+class HypothesesTests(unittest.TestCase):
+    def fixtures(self):
+        import research_hypotheses as H
+        obs=dict(year=2025,value=3.0,unit="%",status="signal",formula="test",codes=["a","b"],limit="test")
+        p={"schema":1,"rows":[dict(id=k,priority="investigate" if i<2 else "monitor",year=2025,inputs=["a","b"]) for i,k in enumerate(H.RULES)]}
+        b={"schema":1,"rows":[dict(id=k,title=k,observation=dict(obs),state="verify_first" if i==1 else "research_draft",blockers=["inputs"] if i==1 else [],models=[dict(id="balance",href="atlas.html",state="needs_assumptions",arithmetic="reproduced",limit="test")]) for i,k in enumerate(H.RULES)]}
+        return b,p
+    def test_hypotheses(self):
+        import research_hypotheses as H
+        b,p=self.fixtures();d=H.build(b,p,STAMP,{})
+        self.assertEqual(d["counts"],{"proposed":1,"requires_verification":1})
+        self.assertTrue(all(r["test_result"]=="not_run" and r["hypothesis"]!=r["alternative"] and r["required_evidence"] for r in d["rows"]))
+        self.assertIn("Альтернативное объяснение",H.render(d))
+        self.assertIn("Проверка не запускалась",H.render(d))
+    def test_blocked_and_empty(self):
+        import research_hypotheses as H
+        b,p=self.fixtures();p["rows"][0]["priority"]="refresh_first";p["rows"][1]["priority"]="monitor"
+        d=H.build(b,p,STAMP,{})
+        self.assertFalse(d["rows"]);self.assertIn("Нет активных сигналов",H.render(d))
+    def test_invalid_signal_and_registry(self):
+        import research_hypotheses as H
+        b,p=self.fixtures();b["rows"][0]["observation"]["value"]=float("nan")
+        with self.assertRaises(ValueError):H.build(b,p,STAMP,{})
+        b,p=self.fixtures();b["rows"][0]["observation"]["year"]=2024
+        with self.assertRaises(ValueError):H.build(b,p,STAMP,{})
+        b,p=self.fixtures();b["rows"].pop()
+        with self.assertRaises(ValueError):H.build(b,p,STAMP,{})
+    def test_output_escaping(self):
+        import research_hypotheses as H
+        b,p=self.fixtures();b["rows"][0]["title"]="<script>alert(1)</script>"
+        b["rows"][0]["models"][0]["href"]="javascript:alert(1)"
+        s=H.render(H.build(b,p,STAMP,{}))
+        self.assertNotIn("<script>",s);self.assertNotIn("javascript:",s)
+
 if __name__=="__main__":unittest.main()
