@@ -113,7 +113,7 @@ with sync_playwright() as p:
         page.wait_for_function("document.querySelectorAll('#dep-diag-table tbody tr').length===19",timeout=45000)
         assert page.locator(".diag-jumps a").count()==9
         assert page.locator('.diag-jumps a[href="research-hypotheses.html"]').count()==1
-        hypothesis_page=page.context.new_page()
+        hypothesis_page=browser.new_page(viewport=page.viewport_size)
         try:
             hypothesis_page.goto("http://localhost:8765/research-hypotheses.html",wait_until="load")
             assert hypothesis_page.locator("h1").inner_text()=="Автоматические исследовательские гипотезы"
