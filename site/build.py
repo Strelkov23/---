@@ -149,7 +149,7 @@ with m.connect() as db:
     import journal_evidence
     journal_evidence.publish(page,out,db,m.now())
     literature_quality.publish(page,out,m.now())
-    page("papers.html",Path("papers.html").read_text().replace("<h1>","<p><a href=\"journal-evidence.html\">Классификация журналов и история редакций</a></p><h1>",1))
+    page("papers.html",Path("papers.html").read_text().replace("<h1>","<p><a href=\"journal-evidence.html\">Классификация журналов и история редакций</a> · <a href=\"open-research.html\">Открытые научные публикации DOAJ</a></p><h1>",1))
     active = {feed[2] for feed in m.FEEDS}
     failures=[r["url"] for r in checks if (r["url"] in active or "api.worldbank.org" in r["url"]) and r["status"].startswith("Ошибка")]
     failures.extend(r["journal"]+" · "+r["status"] for r in journal_checks if r["status"]!="Проверено")
@@ -323,6 +323,9 @@ import observation_contract
 observation_contract.publish(page,out,m.now())
 import economic_external_research
 economic_external_research.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
+import economic_doaj
+doaj_report=economic_doaj.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
+page('open-research.html',economic_doaj.render(doaj_report))
 import economic_web_crawl
 economic_web_crawl.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
 import economic_eurostat_trade
