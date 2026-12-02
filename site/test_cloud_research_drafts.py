@@ -45,4 +45,24 @@ class CloudResearchTests(unittest.TestCase):
             self.assertEqual(C.prior_draft(p),report["draft"])
             (p/C.FILE).write_text("{}")
             self.assertIsNone(C.prior_draft(p))
+
+    def test_scientific_evidence_uses_only_eligible_abstracts(self):
+        def paper(i):
+            return {"doi":"10.1234/p"+str(i),"title":"Научное исследование","authors":"Автор","journal":"Журнал","published":"2025-01-01","access":{"licenses":[{"version":"vor","start":"2025-01-01","url":C.economic_abstracts.LICENSE}]},"licensed_abstract":{"license":C.economic_abstracts.LICENSE,"text":"Проверяемая аннотация "*100}}
+        p=[paper(i) for i in range(7)]
+        p[0]["access"]["licenses"]=[]
+        p[1]["access"]["licenses"][0]["start"]="2027-01-01"
+        p[2]["licensed_abstract"]["license"]="https://example.org/restricted"
+        cards=C.scientific_cards({"articles":p+[p[-1]]},STAMP)
+        self.assertEqual(len(cards),3)
+        self.assertTrue(all(c["doi"] in {"10.1234/p"+str(i) for i in range(3,7)} for c in cards))
+        self.assertTrue(all(c["excerpt_truncated"] and len(c["abstract_excerpt"])==1200 and len(c["abstract_sha256"])==64 for c in cards))
+        self.assertEqual(len({c["doi"] for c in cards}),3)
+        refs=C.evidence(AGENTS,BRIEF,{"articles":p},STAMP)
+        self.assertEqual(len([c for c in refs if c["kind"]=="paper"]),3)
+        result=C.build(AGENTS,BRIEF,STAMP,HASHES,True,C.ENDPOINT,requester=lambda *_:answer(dict(ROW,ref="paper-1")),literature={"articles":p})
+        self.assertEqual(result["status"],"generated")
+        self.assertIn("CC BY 4.0",C.render(result))
+        self.assertIn("Посмотреть исходный фрагмент",C.render(result))
+        self.assertEqual(C.scientific_cards({"articles":p[:3]},STAMP),[])
 if __name__=="__main__":unittest.main()
