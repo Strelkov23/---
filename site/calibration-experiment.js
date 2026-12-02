@@ -58,6 +58,20 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
     exporter.disabled=false;status.textContent='Сравнение выполнено. Изменены только два экспериментальных коэффициента; исходный баланс и опубликованная модель не изменены.';
    }catch{clear();status.textContent='Не удалось выполнить сопоставимый расчёт. Проверьте параметры.';}
   };
+  const grid=$('cal-exp-grid'),gridHost=$('cal-exp-grid-result');
+  grid.disabled=false;
+  grid.onclick=()=>{
+   gridHost.replaceChildren();
+   try{
+    const result=CalibrationExperiment.screen(entry.data,AnalystScenario.defaults,[2,3,4],[2,5,8]);
+    const t=document.createElement('table'),h=t.createTHead().insertRow();
+    for(const n of ['Капиталоёмкость','Выбытие, %','Стратегия','Разница доли, п.п.','Разница спроса, млрд ₽']){const th=document.createElement('th');th.textContent=n;th.scope='col';h.append(th);}
+    const b=t.createTBody();
+    for(const c of result.cases)for(const v of c.rows){const tr=b.insertRow();for(const x of [fmt(c.capitalRatio),fmt(c.depreciation),labels[v.id],fmt(v.deltaPP),fmt(v.deltaDemand)])tr.insertCell().textContent=x;}
+    gridHost.append(t);
+    $('cal-exp-grid-status').textContent='9 условных комбинаций, 27 сравнений стратегий. Улучшение результата при более выгодном допущении не доказывает его реалистичность.';
+   }catch{$('cal-exp-grid-status').textContent='Не удалось выполнить серию расчётов.';}
+  };
   exporter.onclick=()=>{if(!latest)return;csv('calibration-experiment.csv',[['Баланс SHA-256',entry.sha256],['Снимок',manifest.data_fingerprint],['Тип','Условный эксперимент'],['Параметр','База','Эксперимент'],...Object.keys(latest.base).map(k=>[k,latest.base[k],latest.alternative[k]]),['Стратегия','Год','Цель, млрд ₽','Доля базы, %','Доля эксперимента, %','Разница, п.п.','Спрос базы, млрд ₽','Спрос эксперимента, млрд ₽'],...latest.rows.flatMap(v=>v.periods.map(p=>[v.id,p.year,p.target,p.baseShare,p.testShare,p.deltaPP,p.baseDemand,p.testDemand]))]);};
  }catch{status.textContent='Не удалось подтвердить исходный баланс.';}
 });
