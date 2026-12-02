@@ -311,6 +311,9 @@ balance_audit.publish(page,out)
 import capacity_calibration_review
 capacity_review=capacity_calibration_review.publish(out,m.now())
 page('capacity-calibration-review.html',capacity_calibration_review.render(capacity_review))
+import capital_renewal_review
+capital_review=capital_renewal_review.publish(out,m.now())
+page('capital-renewal-review.html',capital_renewal_review.render(capital_review))
 page('machinery.html',Path('machinery.html').read_text())
 
 import bulletin
