@@ -37,3 +37,25 @@ console.log('Research worklist: separate states, verified source contracts, safe
  assert.match(html,/<option value="premises">/);
  console.log('Historical premise worklist: priority, evidence identity and provenance OK');
 }
+
+{
+ const makePeriod=(share,limited)=>({period:1,share,importBinding:limited,binding:limited?['Промышленность']:[]});
+ const makeCase=(id,limited)=>({id,params:{years:1},variants:['output','gap','maximin'].map(id=>({id,terminalShare:limited?.5:1,periods:[makePeriod(limited?.5:1,limited)]}))});
+ const d={schema:1,mode:'deterministic_sensitivity',balanceYear:2021,rows:['base','investment','import','capacity','joint'].map(id=>makeCase(id,id==='import'))};
+ const tasks=Q.collect('scenarios',d);
+ assert.equal(tasks.length,6);
+ assert.equal(Q.filter(tasks,'scenarios','scenario_constraint').length,1);
+ const task=tasks.find(r=>r.id==='scenario-screen-import');
+ assert.equal(task.priority,1);assert.match(task.detail,/импортный лимит/);
+ assert.equal(tasks.find(r=>r.id==='scenario-screen-unverified').state,'needs_data');
+ assert.throws(()=>Q.collect('scenarios',{...d,rows:d.rows.slice(1)}));
+ const bad=structuredClone(d);bad.rows[0].variants[0].terminalShare=.4;
+ assert.throws(()=>Q.collect('scenarios',bad));
+ const names=['sectors.json','economic-ai-planning.json','agent-coordination.json'];
+ const hashes=Object.fromEntries(names.map(n=>[n,'a'.repeat(64)]));
+ const manifest={files:Object.fromEntries(names.map(n=>[n,{sha256:hashes[n]}]))};
+ Q.verifyInputs('scenarios',{...d,hashes},manifest);
+ assert.throws(()=>Q.verifyInputs('scenarios',{...d,hashes:{}},manifest));
+ assert.match(html,/<option value="scenarios">/);
+ console.log('Scenario research worklist: binding constraints, unverified resources, source hashes and safe routing OK');
+}
