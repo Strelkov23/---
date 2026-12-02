@@ -87,7 +87,7 @@ def research_feedback_priorities(queue,execution_result,excluded):
             row=found.get(code)
             if row is None:
                 urgent.append(code)
-            elif screens.get(code) in ("conflict","insufficient_metadata","inputs_unavailable") or row["year"]<closed-2 or row["observations"]<5:
+            elif screens.get(code) in ("conflict","unverified_overlap","insufficient_metadata","inputs_unavailable") or row["year"]<closed-2 or row["observations"]<5:
                 recheck.append(code)
     return planning_codes(urgent+recheck)
 
