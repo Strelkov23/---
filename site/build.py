@@ -126,6 +126,8 @@ with m.connect() as db:
     wdi_metadata.sync(db,set(catalog),m.now(),"--refresh" in sys.argv,out)
     import economic_ai_discovery
     economic_ai_discovery.publish(out,Path('../history/published'),set(catalog),m.now(),'--refresh' in sys.argv)
+    import statistical_discovery_coverage
+    statistical_discovery_coverage.publish(page,out,m.now())
     write("stats.json",{"series":m.SERIES,"values":[r for r in latest if r["code"] in m.SERIES and r["value"] is not None]})
     import independent_trade
     independent_trade.publish(db,out,m.now(),"--refresh" in sys.argv)
