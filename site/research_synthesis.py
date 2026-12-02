@@ -48,7 +48,7 @@ def synthesize(diag,planning,agents,audit,forecast,catalog,hashes):
         blockers=[]
         if t["state"]=="verify_diagnostic":blockers.append("diagnostic")
         if any(m["state"]!="needs_assumptions" for m in routes):blockers.append("inputs")
-        if any(s["audit"]!="reproduced" for s in evidence) or any(p["audit"]!="reproduced" for p in projections) or any(m["arithmetic"] in ("mismatch","unavailable") for m in routes):blockers.append("arithmetic")
+        if ("macro" in domain_registry and checks.get(("macro",t["id"]))!="reproduced") or any(s["audit"]!="reproduced" for s in evidence) or any(p["audit"]!="reproduced" for p in projections) or any(m["arithmetic"] in ("mismatch","unavailable") for m in routes):blockers.append("arithmetic")
         state="verify_first" if blockers else "research_draft"
         rows.append(dict(id=t["id"],title=r["title"],state=state,blockers=blockers,observation=dict(year=r["year"],value=r["value"],unit=r["unit"],status=r["status"],formula=r["formula"],codes=r["codes"],limit=r["note"]),signals=evidence,
             literature=literature,forecasts=projections,models=routes,question=t["question"],
