@@ -68,6 +68,7 @@ def evidence(agents,brief,literature=None,stamp=None):
             # Reserve up to three slots for scientific material, keep verified signals first.
             signals=[r for r in result if r["kind"]=="signal"]
             news=[r for r in result if r["kind"]=="news"]
+            signals=signals[:12-len(papers)]
             result=signals+news[:max(0,12-len(signals)-len(papers))]+papers
     return result
 def validate(answer,cards):
@@ -123,9 +124,9 @@ def prior_draft(previous):
         return d
     except (OSError,ValueError,TypeError,KeyError,AttributeError):return None
 def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=cloud_request,literature=None):
-    cards=evidence(agents,brief,literature,stamp)
     result=dict(schema=1,built=stamp,note=NOTE,status="not_scheduled",draft=previous)
     if not enabled:return result
+    cards=evidence(agents,brief,literature,stamp)
     if not cards:result["status"]="no_evidence";return result
     if endpoint!=ENDPOINT:result["status"]="endpoint_not_approved";return result
     try:
