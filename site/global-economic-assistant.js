@@ -549,8 +549,10 @@ function chatModeRoute(question,history,follow){
   const topical=String(question).replace(/(?:гипотез\p{L}*|перепроверк\p{L}*|повторн\p{L}*|проверк\p{L}*|статистическ\p{L}*|сигнал\p{L}*|исследовательск\p{L}*|памят\p{L}*|истори\p{L}*|результат\p{L}*|покажи|какие|были|систем\p{L}*|экономическ\p{L}*)/giu," ");
   const years=String(question).match(/\b(?:19|20)\d{2}\b/g)||[];
   const eligible=rows.filter(x=>!years.length||years.includes(String(x.record.year)));
-  const query=topical.replace(/\b(?:19|20)\d{2}\b/g," ");
-  const selected=words(query).length?rank(eligible,query,2):eligible.slice(0,2);
+  const query=topical.replace(/\b(?:19|20)\d{2}\b/g," ").replace(/\bгод(?:а|у|ом)?\b/giu," ");
+  const normalize=s=>words(s).map(w=>w.replace(/ь$/u,""));
+  const terms=normalize(query).filter(w=>!["год","лет","годов","годах"].includes(w));
+  const selected=terms.length?eligible.map(r=>({r,score:terms.reduce((n,w)=>n+(normalize(r.title+" "+r.description).includes(w)?1:0),0)})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,2).map(x=>x.r):eligible.slice(0,2);
   return selected.map(({record:r,title},i)=>({id:"knowledge-"+(i+1),title:title.slice(0,240),description:"Год "+r.year+". "+labels[r.state]+". Исходное значение: "+r.original_value+" "+r.unit+". Текущая редакция: "+(r.current_value===null?"нет сопоставимого значения":r.current_value+" "+r.unit)+".",href:"research-hypotheses.html#premise-recheck-"+r.id,limit:"Повторная проверка статистического основания, не причинная проверка. Гипотеза не доказана и не опровергнута."}));
  }
  function localKnowledgeQuestion(question){
