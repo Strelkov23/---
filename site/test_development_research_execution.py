@@ -146,6 +146,24 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(x.reference_unit("NE.GDI.TOTL.ZS",candidate),("","unavailable"))
         self.assertEqual(x.reference_unit(code,{**candidate,"title":"Gross fixed capital formation (current US$)"}),("","unavailable"))
         self.assertEqual(x.reference_unit(code,{**candidate,"unit":"USD"}),("USD","provider_field"))
+    def test_investment_experiment_uses_only_prior_years(self):
+        values={str(y):str(100*1.1**(y-2015)) for y in range(2015,2027)}
+        s={"code":x.INVESTMENT_CODE,"unit":"constant 2015 US$","state":"candidate_new_series","values":values}
+        result=x.investment_experiment({"series":[s]},2025)
+        self.assertEqual(result["state"],"calculated")
+        self.assertEqual(result["observations"],11)
+        self.assertEqual([r["year"] for r in result["rows"]],list(range(2021,2026)))
+        self.assertAlmostEqual(result["latestGrowth"],10)
+        self.assertAlmostEqual(result["mae"]["median5"],0)
+        self.assertFalse(result["adopted"])
+        self.assertFalse(result["planningEligible"])
+        altered={**s,"values":{**values,"2025":"1000","2026":"1"}}
+        changed=x.investment_experiment({"series":[altered]},2025)
+        self.assertEqual(changed["rows"][-1]["median5"],result["rows"][-1]["median5"])
+        self.assertNotEqual(changed["latestGrowth"],result["latestGrowth"])
+        self.assertEqual(x.investment_experiment({"series":[{**s,"unit":"current US$"}]},2025)["state"],"unavailable")
+        gap={**s,"values":{k:v for k,v in values.items() if k!="2020"}}
+        self.assertEqual(x.investment_experiment({"series":[gap]},2025)["state"],"insufficient_history")
     def test_unrelated_archive(self):
         with self.assertRaises(ValueError):x.execute(".",self.m,{**self.q,"fingerprint":"b"*64})
 
