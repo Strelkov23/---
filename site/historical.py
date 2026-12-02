@@ -175,6 +175,20 @@ def candidates_for(code,pat,exclude,sources):
         for f in source["files"]:
             if f["format"]=="xlsx" and re.search(pat,norm(f["title"])) and not re.search(exclude,norm(f["title"])) and all(x["url"]!=f["url"] for x in matches):
                 matches.append(f)
+    # Prefer catalogue entries describing a nationwide regional annual table
+    # over stale hard-coded investment files or unrelated municipal tables.
+    # Preserve the special verified GRP workbook and its dedicated parser.
+    if code in ("INV","POP"):
+        def relevance(f):
+            title=norm(f["title"])
+            regional=bool(re.search(r"по субъектам|в разрезе субъектов|по регионам",title))
+            annual=bool(re.search(r"годов|за [0-9]{4}|[0-9]{4}\s*[–—-]\s*[0-9]{4}",title))
+            municipal=bool(re.search(r"муниципальн|моногород|городск[а-я]* округ|населенн[а-я]* пункт",title))
+            direct=f["url"]==DIRECT_FILES.get(code)
+            # A descriptive official regional title can outrank the direct fallback.
+            return (0 if regional and not municipal else 1 if direct else 2 if not municipal else 3,
+                    not annual, f.get("title_origin")=="filename")
+        matches.sort(key=relevance)
     return matches
 def import_candidates(code,pat,unit,exclude,sources,fetch=None):
     """Try a bounded set of actual published candidates, not guessed filenames."""
