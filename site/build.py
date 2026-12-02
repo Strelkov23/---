@@ -372,6 +372,8 @@ research_synthesis.publish(out,m.now())
 provenance.publish(page,out,m.now())
 import agent_release
 print('Research agent release gate: tasks',agent_release.validate(out))
+import research_hypotheses
+page('research-hypotheses.html',research_hypotheses.render(json.loads((out/'research-hypotheses.json').read_text(encoding='utf-8'))))
 routes.publish(out)
 
 import link_audit
