@@ -395,6 +395,8 @@ import agent_coordination
 agent_coordination.publish(out,m.now())
 import research_synthesis
 research_synthesis.publish(out,m.now())
+import research_hypothesis_rechecks
+hypothesis_rechecks=research_hypothesis_rechecks.publish(out,Path('../history/published'),m.now())
 import automatic_scenario_page
 subprocess.run(['node','automatic-scenario-screen.js',str(out),m.now()],check=True)
 automatic_scenario_page.publish(page,out)
@@ -423,7 +425,7 @@ provenance.publish(page,out,m.now())
 import agent_release
 print('Research agent release gate: tasks',agent_release.validate(out))
 import research_hypotheses
-page('research-hypotheses.html',research_hypotheses.render(json.loads((out/'research-hypotheses.json').read_text(encoding='utf-8'))))
+page('research-hypotheses.html',research_hypotheses.render(json.loads((out/'research-hypotheses.json').read_text(encoding='utf-8')))+research_hypothesis_rechecks.render(hypothesis_rechecks))
 routes.publish(out)
 
 import link_audit
