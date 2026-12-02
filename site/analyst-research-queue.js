@@ -1,8 +1,8 @@
 /* Read-only research worklist: never marks hypotheses or model inputs approved. */
 const AnalystResearchQueue=(()=>{
- const sources={agents:'economic-ai-agents.json',models:'agent-coordination.json',cloud:'cloud-research-followup.json',premises:'research-hypothesis-rechecks.json'};
- const kinds={agents:'Агенты',models:'Модели',cloud:'Облачные исследования',premises:'Повторные проверки'};
- const labels={blocked:'Зависимость не выполнена',needs_data:'Нужны данные',ready_for_review:'Готово к проверке',verify_diagnostic:'Проверить диагностику',verify_inputs:'Проверить входные данные',verify_arithmetic:'Проверить расчёты',prepare_assumptions:'Подготовить допущения',review_diagnostic:'Перепроверить диагностику',review_source:'Изучить первоисточник',review_literature:'Проверить публикацию',review_route_missing:'Маршрут отсутствует',retained:'Сигнал сохранён',revised_signal:'Значение пересмотрено',no_longer_signal:'Сигнал исчез',unavailable:'Нет сопоставимых данных',source_changed:'Изменился источник'};
+ const sources={agents:'economic-ai-agents.json',models:'agent-coordination.json',cloud:'cloud-research-followup.json',premises:'research-hypothesis-rechecks.json',scenarios:'automatic-scenarios.json'};
+ const kinds={agents:'Агенты',models:'Модели',cloud:'Облачные исследования',premises:'Повторные проверки',scenarios:'Сценарии развития'};
+ const labels={blocked:'Зависимость не выполнена',needs_data:'Нужны данные',ready_for_review:'Готово к проверке',verify_diagnostic:'Проверить диагностику',verify_inputs:'Проверить входные данные',verify_arithmetic:'Проверить расчёты',prepare_assumptions:'Подготовить допущения',review_diagnostic:'Перепроверить диагностику',review_source:'Изучить первоисточник',review_literature:'Проверить публикацию',review_route_missing:'Маршрут отсутствует',retained:'Сигнал сохранён',revised_signal:'Значение пересмотрено',no_longer_signal:'Сигнал исчез',unavailable:'Нет сопоставимых данных',source_changed:'Изменился источник',scenario_constraint:'Ограничение сценария',scenario_assumptions:'Проверить допущения'};
  const owners={quality:'freshness.html',discovery:'statistical-discovery.html',search:'economic-search.html',coverage:'data-registry.html',diagnostics:'diagnostics.html',forecast:'forecast.html',planning:'planning-centre.html',research:'papers.html'};
  const modelIds=new Set(['balance','feasibility','capital','substitution','price','forecast','labor']);
  const agentStates=new Set(['blocked','needs_data','ready_for_review']);
@@ -11,8 +11,8 @@ const AnalystResearchQueue=(()=>{
  const premiseStates=new Set(['retained','revised_signal','no_longer_signal','unavailable','source_changed']);
  const premiseRules=new Set(['manufacturing','industry-services','manufacturing-share','trade','export-cover','saving','investment-growth','fixed-savings','productivity-ind','productivity-agr','employment-youth','age-dependency','price-gap']);
  function verifyInputs(kind,data,manifest){
-  if(kind!=='premises')return;
-  const names=['research-hypotheses.json','economic-ai-diagnostics.json','compare.json','catalog.json'];
+  if(!['premises','scenarios'].includes(kind))return;
+  const names=kind==='premises'?['research-hypotheses.json','economic-ai-diagnostics.json','compare.json','catalog.json']:['sectors.json','economic-ai-planning.json','agent-coordination.json'];
   if(!data.hashes||Object.keys(data.hashes).length!==names.length||names.some(n=>!/^[a-f0-9]{64}$/.test(data.hashes[n]||'')||manifest?.files?.[n]?.sha256!==data.hashes[n]))throw Error('Несовместимый снимок исследования');
  }
  const id=x=>typeof x==='string'&&/^[a-z0-9-]{1,180}$/.test(x);
@@ -21,6 +21,7 @@ const AnalystResearchQueue=(()=>{
   if(!Object.hasOwn(sources,kind)||data?.schema!==1)throw Error('Некорректный отчёт');
   const rows=kind==='agents'?data.research_queue?.tasks:data.rows;
   if(!Array.isArray(rows)||rows.length>300)throw Error('Некорректная очередь');
+  if(kind==='scenarios')return scenarioTasks(data);
   const result=[],seen=new Set();
   function add(row){
    if(!id(row.id)||seen.has(row.id)||!text(row.title)||!text(row.detail))throw Error('Некорректная задача');
@@ -47,6 +48,29 @@ const AnalystResearchQueue=(()=>{
    }
   }
   return result;
+ }
+ function scenarioTasks(data){
+  const cases={base:'Базовый эксперимент',investment:'Дополнительные инвестиции',import:'Сокращение импорта',capacity:'Сокращение резерва мощностей',joint:'Совместный стресс'};
+  const strategies=['output','gap','maximin'];
+  if(data.mode!=='deterministic_sensitivity'||data.balanceYear!==2021||data.rows.length!==5||new Set(data.rows.map(r=>r?.id)).size!==5||data.rows.some(r=>!Object.hasOwn(cases,r?.id)))throw Error('Некорректный сценарный отчёт');
+  const tasks=[];
+  for(const r of data.rows){
+   const years=r.params?.years;
+   if(!Number.isInteger(years)||years<1||years>15||!Array.isArray(r.variants)||r.variants.length!==3||new Set(r.variants.map(v=>v?.id)).size!==3||r.variants.some(v=>!strategies.includes(v?.id)))throw Error('Некорректные варианты');
+   let limited=0,importLimited=false;const groups=new Set();
+   for(const v of r.variants){
+    if(!Array.isArray(v.periods)||v.periods.length!==years)throw Error('Некорректный горизонт');
+    for(const [i,p] of v.periods.entries()){
+     if(!p||p.period!==i+1||!Number.isFinite(p.share)||p.share<0||p.share>1+1e-8||typeof p.importBinding!=='boolean'||!Array.isArray(p.binding)||p.binding.length>25||p.binding.some(x=>!text(x)||x.length>200))throw Error('Некорректные ограничения');
+     if(p.share<1-1e-8){limited++;importLimited||=p.importBinding;p.binding.forEach(x=>groups.add(x));}
+    }
+    if(!Number.isFinite(v.terminalShare)||Math.abs(v.terminalShare-v.periods.at(-1).share)>1e-8)throw Error('Несогласованный итог');
+   }
+   const detail='Неполное удовлетворение цели: '+limited+' из '+(years*3)+' сочетаний периода и стратегии. '+(importLimited?'Встречается связывающий импортный лимит. ':'')+(groups.size?'Связывающие группы: '+[...groups].slice(0,5).join(', ')+'. ':'')+'Проверить допущения и фактическую доступность ресурсов; это условный эксперимент, не прогноз.';
+   tasks.push({id:'scenario-screen-'+r.id,title:cases[r.id],kind:'scenarios',state:limited?'scenario_constraint':'scenario_assumptions',detail,href:'automatic-scenarios.html',priority:limited?1:3});
+  }
+  tasks.push({id:'scenario-screen-unverified',title:'Трудовые, финансовые и физические ресурсы',kind:'scenarios',state:'needs_data',detail:'В автоматическом эксперименте эти ограничения не проверены. Уточнить данные и совместную ресурсную допустимость.',href:'horizon-feasibility.html',priority:1});
+  return tasks;
  }
  function filter(rows,kind='all',state='all',query=''){
   if(kind!=='all'&&!Object.hasOwn(sources,kind)||state!=='all'&&!Object.hasOwn(labels,state))throw Error('Некорректный фильтр');
