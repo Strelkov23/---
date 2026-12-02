@@ -308,6 +308,9 @@ import atlas
 atlas.publish(page, out)
 import balance_audit
 balance_audit.publish(page,out)
+import labor_productivity_review
+labor_review=labor_productivity_review.publish(out,m.now())
+page('labor-productivity-review.html',labor_productivity_review.render(labor_review))
 page('machinery.html',Path('machinery.html').read_text())
 
 import bulletin
