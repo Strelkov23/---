@@ -107,3 +107,45 @@ class TestRosstat(unittest.TestCase):
     def test_reviewed_rejects_unverified_edition(self):
         with self.assertRaises(ValueError):w.reviewed_cost(b"changed",w.REVIEWED_COST_URL)
         with self.assertRaises(ValueError):w.quality_reviewed(dict(url=w.REVIEWED_COST_URL,sha256="a"*64,rows=[],review={"kind":"reviewed_partial_cost"}))
+
+
+    def test_layout_probe_bounds_and_footnotes(self):
+        rows=[["<script>Заголовок</script> "+"x"*200,2023,2024,2025,9999]]+[[str(i)] for i in range(40)]+[["Без субъектов малого предпринимательства"]]
+        d=w.layout_probe([("Лист",rows)]*9,2026)
+        self.assertEqual(d["sheet_count"],9)
+        self.assertEqual(len(d["sheets"]),6)
+        first=d["sheets"][0]
+        self.assertEqual(first["rows"],42)
+        self.assertEqual(first["headers"][0]["year_cells"],[{"column":2,"year":2023},{"column":3,"year":2024},{"column":4,"year":2025}])
+        self.assertEqual(len(first["headers"][0]["text_cells"][0]["text"]),160)
+        self.assertEqual(first["headers"][-1]["row"],42)
+        self.assertIn("Без субъектов",first["headers"][-1]["text_cells"][0]["text"])
+
+    def test_targeted_probe_once_preserves_rejection(self):
+        import json,sqlite3,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        url=next(u for u,g in w.PROBE_FILES.items() if g=="capacity")
+        stamp="2026-12-02T00:00:00+00:00"
+        old="2026-12-01T00:00:00+00:00"
+        with tempfile.TemporaryDirectory() as t,sqlite3.connect(":memory:") as db:
+            out=Path(t)
+            (out/"historical.json").write_text(json.dumps({"sources":[{"url":w.CATALOGS["capacity"],"checked":old,"success":old,"status":"ok","files":[{"url":url,"title":"Использование мощности"}]}]}))
+            w.sync(db,stamp,False,out)
+            db.execute("insert into rosstat_workbooks values(?,?,?,?,?,?,?)",(url,"capacity",old,None,"Ошибка: таблица не распознана",None,"[]"))
+            with patch.object(w,"catalogue_due",return_value=False),patch.object(w.h,"get",return_value=(b"fixture","utf-8")) as fetch,patch.object(w,"workbook_sheets",return_value=[("Лист",[["Неоднозначная таблица",2023,2024],["Примечание"]])]):
+                d=w.sync(db,stamp,True,out)
+                self.assertEqual(fetch.call_count,1)
+                self.assertEqual(d["files"][0]["rows"],[])
+                self.assertIsNone(d["files"][0]["success"])
+                self.assertEqual(len(d["layout_probes"]),1)
+                self.assertEqual(d["layout_probes"][0]["layout"]["sheet_count"],1)
+                self.assertEqual(len(d["layout_probes"][0]["sha256"]),64)
+                self.assertEqual(w.quality(d)["rosstat_workbook_observations"],0)
+                d=w.sync(db,"2026-12-03T00:00:00+00:00",True,out)
+                self.assertEqual(fetch.call_count,1)
+                self.assertEqual(len(d["layout_probes"]),1)
+                pages={}
+                w.publish(lambda name,body:pages.update({name:body}),out,d)
+                self.assertIn("Диагностика отклонённых форматов",pages["rosstat-workbooks.html"])
+                self.assertIn("Неоднозначная таблица",pages["rosstat-workbooks.html"])
