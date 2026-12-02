@@ -18,7 +18,40 @@ const AnalystCockpit=(()=>{
   const tokens=query.toLocaleLowerCase('ru').replace(/ё/g,'е').trim().split(/\s+/).filter(Boolean);
   return rows.filter(r=>(status==='all'||statusKey(r.status)===status)&&tokens.every(t=>[r.name,r.title,r.unit,r.id,r.status].map(x=>String(x??'')).join(' ').toLocaleLowerCase('ru').replace(/ё/g,'е').includes(t)));
  }
- return {summarize,filterRows,statusKey};
+ function autonomy(reports){
+  const valid=d=>d?.schema===1&&typeof d.built==='string'&&Number.isFinite(Date.parse(d.built));
+  const result=[];
+  const item=(id,title,href,metric,detail,state,built)=>result.push({id,title,href,metric,detail,state,built});
+  const missing=(id,title,href)=>item(id,title,href,'—','Отчёт ещё не опубликован или не удалось проверить его целостность.','waiting',null);
+  const a=reports.agents;
+  if(valid(a)&&Array.isArray(a.agents)&&a.agents.length&&new Set(a.agents.map(r=>r.id)).size===a.agents.length&&a.agents.every(r=>['ok','attention','waiting'].includes(r.state))){
+   const ok=a.agents.filter(r=>r.state==='ok').length;
+   item('agents','Исследовательские агенты','#economic-ai-agents',ok+' / '+a.agents.length,'Модулей со статусом готовности. Остальные требуют внимания или данных.',ok===a.agents.length?'ready':'review',a.built);
+  }else missing('agents','Исследовательские агенты','#economic-ai-agents');
+  const w=reports.statistics;
+  if(valid(w)&&w.rows&&typeof w.rows==='object'&&!Array.isArray(w.rows)&&Object.values(w.rows).every(r=>r&&r.values&&typeof r.values==='object'&&!Array.isArray(r.values))){
+   const rows=Object.values(w.rows),pop=rows.filter(r=>Object.keys(r.values).length>0).length;
+   item('statistics','Новые статистические ряды','statistical-discovery.html',String(pop),'С данными из '+rows.length+' кандидатов. Пригодность для модели проверяется отдельно.',pop?'ready':'waiting',w.built);
+  }else missing('statistics','Новые статистические ряды','statistical-discovery.html');
+  const l=reports.literature;
+  if(valid(l)&&l.rows&&typeof l.rows==='object'&&!Array.isArray(l.rows)){
+   const n=Object.keys(l.rows).length;
+   item('literature','Открытая научная база','open-research.html',String(n),'Записей DOAJ; библиографические сведения, не прочитанные полные тексты.',n?'ready':'waiting',l.built);
+  }else missing('literature','Открытая научная база','open-research.html');
+  const v=reports.scenarios;
+  if(valid(v)&&v.mode==='deterministic_sensitivity'&&Array.isArray(v.rows)&&v.rows.length&&v.rows.every(r=>Array.isArray(r.variants))){
+   const n=v.rows.reduce((x,r)=>x+r.variants.length,0);
+   item('scenarios','Автоматические сценарии','automatic-scenarios.html',String(n),'Условных расчётных альтернатив в '+v.rows.length+' экспериментах. Не прогноз.',n?'ready':'waiting',v.built);
+  }else missing('scenarios','Автоматические сценарии','automatic-scenarios.html');
+  const c=reports.cloud;
+  const labels={generated:'Сформирован новый черновик',not_scheduled:'Облачный запрос не выполнялся в этой сборке',no_evidence:'Нет подходящих материалов',endpoint_not_approved:'Адрес модели не разрешён',unavailable_or_rejected:'Ответ недоступен или отклонён'};
+  if(valid(c)&&Object.hasOwn(labels,c.status)&&(!c.draft||Array.isArray(c.draft.rows)&&Number.isFinite(Date.parse(c.draft.generated)))){
+   const n=c.draft?.rows.length??0,latest=c.status==='generated'&&n>0;
+   item('cloud','Облачные исследования','cloud-research-drafts.html',String(n),labels[c.status]+(c.draft?'. Дата черновика: '+c.draft.generated.slice(0,10)+'. Не проверенный научный вывод.':'. Сохранённого черновика нет.'),latest?'ready':c.status==='unavailable_or_rejected'||c.status==='endpoint_not_approved'?'review':'waiting',c.built);
+  }else missing('cloud','Облачные исследования','cloud-research-drafts.html');
+  return result;
+ }
+ return {summarize,filterRows,statusKey,autonomy};
 })();
 if(typeof module!=='undefined')module.exports=AnalystCockpit;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -63,4 +96,31 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   }
   drawCurrent=draw;[pick,scope,filter].forEach(el=>{el.onchange=draw});query.oninput=draw;reset.onclick=()=>{scope.value='all';filter.value='all';query.value='';draw()};if(years.length)draw();else status.textContent='Нет доступных годов наблюдения.';
  }catch(e){status.textContent='Проверенные данные недоступны. Откройте контроль свежести данных.'}
+});
+if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
+ const host=document.getElementById('ac-autonomy-cards'),status=document.getElementById('ac-autonomy-status'),reload=document.getElementById('ac-autonomy-reload');if(!host||!status||!reload)return;
+ const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
+ let seq=0;
+ const read=async()=>{
+  const token=++seq;reload.disabled=true;status.textContent='Проверяем отчёты опубликованного снимка…';
+  let reports={},manifest=null;
+  try{
+   manifest=await Provenance.validateManifest(await load('data-manifest.json'));
+   const sources={agents:'economic-ai-agents.json',statistics:'economic-ai-discovery.json',literature:'economic-doaj-discovery.json',scenarios:'automatic-scenarios.json',cloud:'cloud-research-drafts.json'};
+   const settled=await Promise.allSettled(Object.entries(sources).map(async([key,name])=>[key,(await Provenance.get(manifest,name,root)).data]));
+   reports=Object.fromEntries(settled.filter(x=>x.status==='fulfilled').map(x=>x.value));
+  }catch{}
+  if(token!==seq)return;
+  host.replaceChildren();
+  for(const r of AnalystCockpit.autonomy(reports)){
+   const card=add(host,'article','');card.className='ac-auto-card';card.dataset.state=r.state;
+   const head=add(card,'div','');head.className='ac-auto-head';add(head,'h3',r.title);add(head,'span',({ready:'Получено',review:'Проверить',waiting:'Ожидание'})[r.state]);
+   add(card,'strong',r.metric);add(card,'p',r.detail);
+   if(r.built)add(card,'small','Срез: '+r.built.slice(0,10)+' UTC');
+   const a=add(card,'a','Открыть отчёт');const url=new URL(r.href,location.href);if(typeof pinned!=='undefined'&&pinned)url.searchParams.set('snapshot',pinned);a.href=url.href;
+  }
+  status.textContent=manifest?'Проверено отчётов: '+Object.keys(reports).length+' из 5. Данные архива, не состояние процессов в реальном времени.':'Архив не удалось проверить. Результаты не подтверждены.';
+  reload.disabled=false;
+ };
+ reload.onclick=read;read();
 });

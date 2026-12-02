@@ -19,3 +19,18 @@ assert.equal(A.filterRows(filterFixture).length,5);
 const fs=require('node:fs'),html=fs.readFileSync(require('node:path').join(__dirname,'analyst-cockpit.html'),'utf8');
 for(const id of ['ac-year','ac-scope','ac-filter','ac-query','ac-reset','ac-export','ac-result-count','ac-table','ac-public-table','ac-local-results','ac-public-results'])assert.equal(html.split('id="'+id+'"').length,2,id);
 console.log('Analyst workspace: combined text/status filters, missing observations, empty results and unique control IDs OK');
+
+
+{
+ const built='2026-12-02T09:00:00Z',base={schema:1,built};
+ const reports={agents:{...base,agents:[{id:'one',state:'ok'},{id:'two',state:'attention'}]},statistics:{...base,rows:{X:{values:{2025:1}},Y:{values:{}}}},literature:{...base,rows:{}},scenarios:{...base,mode:'deterministic_sensitivity',rows:[{variants:[{},{}]}]},cloud:{...base,status:'not_scheduled',draft:{generated:'2026-12-01T09:00:00Z',rows:[{}]}}};
+ const cards=A.autonomy(reports);
+ assert.deepEqual(cards.map(x=>x.metric),['1 / 2','1','0','2','1']);
+ assert.deepEqual(cards.map(x=>x.state),['review','ready','waiting','ready','waiting']);
+ assert.ok(cards[4].detail.includes('2026-12-01'));
+ assert.ok(A.autonomy({}).every(x=>x.metric==='—'&&x.state==='waiting'));
+ reports.cloud.status='unavailable_or_rejected';assert.equal(A.autonomy(reports)[4].state,'review');
+ reports.cloud.status='generated';assert.equal(A.autonomy(reports)[4].state,'ready');
+ reports.agents.agents.push(reports.agents.agents[0]);assert.equal(A.autonomy(reports)[0].metric,'—');
+ for(const id of ['ac-autonomy','ac-autonomy-status','ac-autonomy-cards','ac-autonomy-reload'])assert.equal(html.split('id="'+id+'"').length,2,id);
+}
