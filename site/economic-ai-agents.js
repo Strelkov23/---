@@ -1,3 +1,24 @@
+/* Compact control surface for the published agent snapshot. No background execution. */
+const AgentConsole=(()=>{
+ const states=['ok','attention','waiting'],taskStates=['ready_for_review','blocked','needs_data'];
+ function summarize(d){
+  if(d?.schema!==1||!Array.isArray(d.agents)||!d.agents.length||!['scheduled_refresh','offline_build'].includes(d.mode)||!Number.isFinite(Date.parse(d.built)))throw Error('Invalid agent snapshot');
+  const ids=new Set(),counts={ok:0,attention:0,waiting:0};
+  const agents=d.agents.map(a=>{if(typeof a.id!=='string'||!/^[a-z0-9-]+$/.test(a.id)||ids.has(a.id)||!states.includes(a.state))throw Error('Invalid agent');ids.add(a.id);counts[a.state]++;return {id:a.id,state:a.state};});
+  const q=d.research_queue;
+  let tasks=null;
+  if(q?.schema===1&&q.mode==='recommendations_only'&&Array.isArray(q.tasks)){
+   const seen=new Set();tasks=q.tasks.map(t=>{if(typeof t.id!=='string'||seen.has(t.id)||!ids.has(t.owner)||!taskStates.includes(t.state)||!Number.isInteger(t.priority)||t.priority<1||typeof t.title!=='string'||!t.title||!Array.isArray(t.blockers)||t.blockers.some(k=>!ids.has(k)))throw Error('Invalid task');seen.add(t.id);return {id:t.id,owner:t.owner,state:t.state,priority:t.priority,title:t.title,href:/^[a-z0-9-]+\.html(?:#[a-z0-9-]+)?$/.test(t.href)?t.href:null,blockers:t.blockers};}).sort((a,b)=>a.priority-b.priority||a.id.localeCompare(b.id));
+  }
+  return {agents,counts,tasks,built:d.built,mode:d.mode};
+ }
+ function select(report,filter='all',owner='all'){
+  if(!['all',...taskStates].includes(filter)||owner!=='all'&&!report.agents.some(a=>a.id===owner))throw Error('Invalid filter');
+  return report.tasks===null?null:report.tasks.filter(t=>(filter==='all'||t.state===filter)&&(owner==='all'||t.owner===owner));
+ }
+ return {summarize,select};
+})();
+if(typeof module!=='undefined')module.exports=AgentConsole;
 /* Autonomous report: no model inference, all text rendered safely. */
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
  const $=id=>document.getElementById("eaia-"+id);if(!$("status"))return;
@@ -7,6 +28,38 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
  try{const m=await Provenance.validateManifest(await load("data-manifest.json"));const d=(await Provenance.get(m,"economic-ai-agents.json",root)).data;
  if(d.schema!==1||!Array.isArray(d.agents))throw Error("Schema");
  $("status").textContent="Автоматический обзор · "+d.built+" · "+(d.mode==="scheduled_refresh"?"сборка с обновлением":"офлайн-сборка");
+ const report=AgentConsole.summarize(d),host=$("cards"),consolePanel=document.createElement("section");
+ consolePanel.id="eaia-control";consolePanel.className="ac-shell";consolePanel.style.cssText="grid-column:1/-1;margin:0;padding:1rem;min-width:0";
+ host.before(consolePanel);
+ add(consolePanel,"p","АВТОМАТИЧЕСКИЙ КОНТУР / СОСТОЯНИЕ").className="ac-eyebrow";
+ add(consolePanel,"h3","Пульт исследовательских агентов");
+ add(consolePanel,"p","Проверенный снимок: "+new Date(report.built).toLocaleString("ru-RU")+" · "+(report.mode==="scheduled_refresh"?"сборка с обновлением":"офлайн-сборка")+". Это не индикатор работающей в данный момент нейросети.");
+ const metrics=add(consolePanel,"div","");metrics.className="ac-grid";metrics.style.gridTemplateColumns="repeat(auto-fit,minmax(min(150px,100%),1fr))";
+ const controls=add(consolePanel,"div","");controls.className="ac-toolbar";
+ const owner=add(add(controls,"label","Модуль"),"select","");owner.id="eaia-control-owner";owner.add(new Option("Все модули","all"));
+ for(const a of report.agents)owner.add(new Option(labels[a.id]||a.id,a.id));
+ const filter=add(add(controls,"label","Статус задачи"),"select","");filter.id="eaia-control-filter";
+ const taskLabels={ready_for_review:"Готова к рассмотрению",blocked:"Заблокирована",needs_data:"Нужны данные"};
+ filter.add(new Option("Все статусы","all"));for(const [k,v] of Object.entries(taskLabels))filter.add(new Option(v,k));
+ const reset=add(controls,"button","Сбросить");reset.type="button";reset.id="eaia-control-reset";
+ const cards=add(consolePanel,"div","");cards.className="ac-route";cards.style.gridTemplateColumns="repeat(auto-fit,minmax(min(180px,100%),1fr))";
+ const queueTitle=add(consolePanel,"h3","Приоритетные задачи");const queueResults=add(consolePanel,"div","");queueResults.id="eaia-control-tasks";queueResults.setAttribute("aria-live","polite");
+ const count=add(consolePanel,"p","");count.id="eaia-control-count";count.setAttribute("role","status");
+ for(const [key,label] of [["ok","Отчёт сформирован"],["attention","Требует внимания"],["waiting","Ожидает данных"]]){
+  const tile=add(metrics,"article","");tile.className="ac-panel";add(tile,"small",label);add(tile,"strong",String(report.counts[key]));tile.style.margin="0";
+ }
+ for(const a of report.agents){
+  const link=add(cards,"a","");link.href="#eaia-agent-"+a.id;add(link,"b",labels[a.id]||a.id);add(link,"small",states[a.state]);
+  link.addEventListener("click",()=>{const panel=document.getElementById("eaia-agent-"+a.id);if(panel){panel.open=true;}});
+ }
+ function drawTasks(){
+  queueResults.replaceChildren();const tasks=AgentConsole.select(report,filter.value,owner.value);
+  if(tasks===null){count.textContent="Очередь недоступна.";return;}
+  count.textContent="Показано "+tasks.length+" из "+report.tasks.length+" задач. Это рекомендации, не запущенные задания.";
+  if(!tasks.length){add(queueResults,"p","Нет задач по выбранным условиям. Это не доказывает отсутствие экономических рисков.");return;}
+  for(const t of tasks){const item=add(queueResults,"article","");item.className="ac-panel";item.style.margin=".5rem 0";add(item,"small","Приоритет "+t.priority+" · "+taskLabels[t.state]);add(item,"h4",t.title);add(item,"p",labels[t.owner]||t.owner);if(t.blockers.length)add(item,"p","Предварительные проверки: "+t.blockers.map(k=>labels[k]||k).join(", "));if(t.href){const link=add(item,"a","Открыть инструмент");link.href=t.href;}const link=add(item,"a"," · Отчёт модуля");link.href="#eaia-agent-"+t.owner;link.addEventListener("click",()=>{const p=document.getElementById("eaia-agent-"+t.owner);if(p)p.open=true;});}
+ }
+ owner.onchange=filter.onchange=drawTasks;reset.onclick=()=>{owner.value="all";filter.value="all";drawTasks()};drawTasks();
  const continuity=d.continuity;const continuityRows=new Map((continuity?.rows||[]).map(r=>[r.id,r]));
  if(continuity)add($("cards"),"p",continuity.baseline==="verified"?"Сопоставление с предыдущим проверенным отчётом.":"История состояний начинается заново: предыдущий отчёт "+(continuity.baseline==="missing"?"отсутствует.":"не прошёл проверку."));
  const history=d.preflight_history;
@@ -135,7 +188,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
    if(/^[a-z0-9-]+\.(?:html|json)$/.test(task.href)){const link=add(item,"a","Открыть материалы");link.href=task.href}
   }
  }
- for(const a of d.agents){const panel=add($("cards"),"article","");panel.className="ac-panel";add(panel,"h3",labels[a.id]||a.id);add(panel,"p",states[a.state]||a.state);const x=a.metrics;const run=continuityRows.get(a.id);if(run)add(panel,"p","Состояние: "+(run.transition==="initial"?"первичная запись":run.transition==="changed"?"изменилось":"не изменилось")+" · последовательных снимков "+run.consecutive+" · с "+run.since+" (не календарные дни; не история отдельных проблем).");
+ for(const a of d.agents){const panel=add($("cards"),"details","");panel.className="ac-panel";panel.id="eaia-agent-"+a.id;add(panel,"summary",labels[a.id]||a.id);add(panel,"p",states[a.state]||a.state);const x=a.metrics;const run=continuityRows.get(a.id);if(run)add(panel,"p","Состояние: "+(run.transition==="initial"?"первичная запись":run.transition==="changed"?"изменилось":"не изменилось")+" · последовательных снимков "+run.consecutive+" · с "+run.since+" (не календарные дни; не история отдельных проблем).");
  if(a.id==="coverage"){add(panel,"p","Рядов с данными: "+x.series_with_values+" · групп: "+Object.keys(x.groups).length);add(panel,"p","Новые ряды: "+x.catalogue_changes.added+" · отсутствуют в новом снимке: "+x.catalogue_changes.missing)}
  if(a.id==="coverage"&&x.physical){const c=x.physical;add(panel,"h4","Физическая экономика");add(panel,"p",c.note);add(panel,"p","Сверка документов: "+c.counts.document_rechecked+" · импорт Ember: "+c.counts.machine_import+" · ожидают: "+c.counts.pending);for(const r of c.rows){const box=add(panel,"details","");add(box,"summary",r.title+" · "+(r.year??"нет проверенного года")+" · "+(r.value===null?"нет данных":r.value+" "+r.unit));add(box,"p",r.scope+" · "+r.limit);if(r.yoy!==null)add(box,"p","К предыдущему году: "+r.yoy.toFixed(2)+"%");if(r.newer_unverified)add(box,"p","Более новый год требует сверки: "+r.latest_available_year);if(r.source&&/^https:\/\//.test(r.source)){const a=add(box,"a","Источник");a.href=r.source;a.rel="noopener noreferrer";}add(box,"small","Проверка: "+(r.checked||"нет"));}}
  if(a.id==="discovery")add(panel,"p","Кандидатов: "+x.candidates+" · доступных: "+x.available+" · наблюдений: "+x.observations+" · сохранено после ошибок: "+x.cached_after_error);
@@ -166,7 +219,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
 });
 
 
-document.addEventListener("DOMContentLoaded",async()=>{
+if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
  const host=document.getElementById("eaia-cards");if(!host)return;
  const add=(p,t,v)=>{const e=document.createElement(t);e.textContent=v;p.append(e);return e;};
  const section=add(host,"article","");section.className="ac-panel";section.id="eaia-synthesis";section.style.cssText="min-width:0;max-width:100%;overflow-wrap:anywhere";
