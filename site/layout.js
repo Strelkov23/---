@@ -84,9 +84,14 @@ if(typeof module!=='undefined')module.exports=MapViewport;
     const target=document.getElementById(a.hash.slice(1));if(!target)continue;
     a.addEventListener('click',()=>{if(!target.matches('input,select,button,textarea,a,summary')&&!target.hasAttribute('tabindex'))target.tabIndex=-1;target.focus({preventScroll:true})});
    }
+   const targets=new Set([...index.querySelectorAll('a[href^="#"]')].map(a=>a.hash.slice(1)));
    for(const section of main.querySelectorAll(':scope > section[id]')){
-    if(![...index.querySelectorAll('a')].some(a=>a.hash==='#'+section.id))continue;
+    if(!targets.has(section.id))continue;
     const back=document.createElement('a');back.href='#v-section-index';back.className='v-index-back';back.textContent='↑ К содержанию страницы';section.append(back);
+   }
+   for(const heading of main.querySelectorAll('h2[id],h3[id]')){
+    if(!targets.has(heading.id))continue;
+    const back=document.createElement('a');back.href='#v-section-index';back.className='v-index-back';back.textContent='К этапам расчёта ↑';back.addEventListener('click',()=>index.querySelector('summary')?.focus({preventScroll:true}));heading.before(back);
    }
   }
   enhance(main);
