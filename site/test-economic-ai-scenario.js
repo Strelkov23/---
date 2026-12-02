@@ -434,6 +434,16 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  }
  assert.ok(a.results.some(x=>x.gain>1e-6));
  assert.throws(()=>core.developmentChainAllocation(matrix,mix,()=>({x:[1e9,1e9]})));
+ const labor={cap:2,productivity:5,intensity:[1,2]},lp={...resources.initial.params,labor};
+ const lm={state:"calculated",target:mix.target,variants:[{id:"uniform",params:lp,rows:D.calculate(matrix,lp)}]};
+ const constrained=core.developmentChainAllocation(matrix,lm,R.solve);
+ assert.equal(constrained.laborConstrained,true);
+ assert.ok(constrained.results.every(x=>x.laborUsed<=2+1e-6&&x.laborLimit===2&&(!x.relief||x.relief.laborUsed<=2+1e-6)));
+ const invalid=structuredClone(lm);invalid.variants[0].rows.at(-1).requiredLabor+=1;
+ assert.throws(()=>core.developmentChainAllocation(matrix,invalid,R.solve));
+ const zero={...lp,labor:{...labor,cap:0}};
+ const zm={...lm,variants:[{id:"uniform",params:zero,rows:D.calculate(matrix,zero)}]};
+ assert.ok(core.developmentChainAllocation(matrix,zm,R.solve).results.every(x=>x.allocated<=1e-6));
  console.log("Chain allocation: proportional baseline, resource constraints, primal/dual and import availability checks passed");
 }
 
@@ -667,6 +677,18 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>core.developmentAnnualAllocation(matrix,mix,()=>({x:[1e9,1e9]})));
  const broken=structuredClone(mix);broken.variants.find(x=>x.id==="uniform").rows[0].groups[0].required+=100;
  assert.throws(()=>core.developmentAnnualAllocation(matrix,broken,R.solve));
+ const labor={cap:2,productivity:5,intensity:[1,2]},lp={...resources.initial.params,labor};
+ const lm={state:"calculated",variants:[{id:"uniform",params:lp,rows:D.calculate(matrix,lp)}]};
+ const constrained=core.developmentAnnualAllocation(matrix,lm,R.solve);
+ assert.equal(constrained.laborConstrained,true);
+ assert.ok(constrained.periods.every(p=>p.unrestrictedLabor<=2+1e-6&&p.protectedLabor<=2+1e-6&&p.laborLimit===2));
+ assert.ok(constrained.periods.every(p=>p.unrestricted>=p.protected-1e-6&&p.protected>=p.proportional-1e-6));
+ const badLabor=structuredClone(lm);badLabor.variants[0].rows[0].requiredLabor+=1;
+ assert.throws(()=>core.developmentAnnualAllocation(matrix,badLabor,R.solve));
+ const zeroLabor={...lp,labor:{...labor,cap:0}};
+ const zeroMix={state:"calculated",variants:[{id:"uniform",params:zeroLabor,rows:D.calculate(matrix,zeroLabor)}]};
+ assert.ok(core.developmentAnnualAllocation(matrix,zeroMix,R.solve).periods.every(p=>p.unrestricted<=1e-6&&p.protected<=1e-6));
+ assert.equal(r.laborConstrained,false);
  console.log("Annual allocation: protected proportional floors, resource bounds, dual checks and fixed calendar");
 }
 

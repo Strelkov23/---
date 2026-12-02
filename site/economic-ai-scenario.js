@@ -971,27 +971,32 @@ const EconomicAIScenario=(function scenarioCore(){
   const demand=last.groups.map(g=>g.demand),capacity=last.groups.map(g=>g.available),limit=v.params.importLimit;
   const need=coeff.map(a=>dot(a,demand)),needImport=dot(imp,demand),target=sum(demand);
   if(!close(target,mix.target)||!need.every((x,i)=>close(x,last.groups[i].required))||!close(needImport,last.requiredImport))throw Error("Не воспроизведены потребности межотраслевого баланса.");
+  const labor=v.params.labor??null;
+  if(labor!==null&&(!valid(labor.cap)||labor.cap>1e9||!f(labor.productivity)||labor.productivity< -10||labor.productivity>20||!Array.isArray(labor.intensity)||labor.intensity.length!==n||labor.intensity.some(x=>!valid(x)||x>1e6)||!Number.isInteger(last.year)||last.year<1||last.year>15))throw Error("Некорректное трудовое ограничение.");
+  const laborCoeff=labor?matrix.names.map((_,j)=>sum(coeff.map((r,k)=>r[j]*labor.intensity[k]))/(1+labor.productivity/100)**last.year):null;
+  const needLabor=labor?dot(laborCoeff,demand):null;
+  if(labor&&(!laborCoeff.every(valid)||!valid(last.requiredLabor)||!close(needLabor,last.requiredLabor)))throw Error("Не воспроизведено трудовое ограничение.");
   const suppliers=matrix.names.map((name,i)=>({name,i,required:need[i],available:capacity[i],pressure:need[i]/Math.max(1e-9,capacity[i])})).filter(x=>x.required>0).sort((a,b)=>b.pressure-a.pressure||a.i-b.i).slice(0,3);
   const cases=[{id:"base",title:"Исходный календарь",caps:[...capacity],importLimit:limit,affected:[]},{id:"import",title:"Импортный лимит −50%",caps:[...capacity],importLimit:limit*.5,affected:[]}];
   for(const x of suppliers)cases.push({id:"supplier-"+x.i,title:"Мощность: "+x.name+" −30%",caps:capacity.map((a,i)=>i===x.i?a*.7:a),importLimit:limit,affected:[x.name]});
   cases.push({id:"joint",title:"Совместное ограничение",caps:capacity.map((a,i)=>suppliers.some(x=>x.i===i)?a*.7:a),importLimit:limit*.5,affected:suppliers.map(x=>x.name)});
-  const identity=Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?1:0)),A=[...coeff,imp,...identity],objective=Array(n).fill(1);
+  const identity=Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?1:0)),A=[...coeff,imp,...(labor?[laborCoeff]:[]),...identity],objective=Array(n).fill(1);
   function optimize(caps,importLimit){
-   const b=[...caps,importLimit,...demand],r=solve(A,b,objective,{fast:true});
+   const b=[...caps,importLimit,...(labor?[labor.cap]:[]),...demand],r=solve(A,b,objective,{fast:true});
    if(!Array.isArray(r?.x)||r.x.length!==n||!r.x.every(valid)||!Array.isArray(r.dual)||r.dual.length!==b.length||r.dual.some(x=>!f(x)||x< -1e-7)||!f(r.objective)||!f(r.dualObjective)||!f(r.gap)||r.gap<0||!close(r.objective,sum(r.x))||!close(r.dualObjective,dot(r.dual,b))||!close(r.objective,r.dualObjective)||A.some((a,i)=>dot(a,r.x)>b[i]+1e-6*Math.max(1,b[i]))||objective.some((x,j)=>sum(A.map((a,i)=>a[j]*r.dual[i]))<x-1e-6))throw Error("Не подтверждена допустимость или оптимальность распределения.");
    return r;
   }
   const results=cases.map(c=>{
-   const alpha=Math.min(1,needImport>0?c.importLimit/needImport:1,...need.map((x,i)=>x>0?c.caps[i]/x:1));
+   const alpha=Math.min(1,needImport>0?c.importLimit/needImport:1,labor&&needLabor>0?labor.cap/needLabor:1,...need.map((x,i)=>x>0?c.caps[i]/x:1));
    const proportional=demand.map(x=>x*alpha),r=optimize(c.caps,c.importLimit),realized=sum(r.x),proportionalTotal=sum(proportional);
    if(realized+1e-6*Math.max(1,target)<proportionalTotal)throw Error("Равномерное распределение не воспроизведено.");
    const output=coeff.map(a=>dot(a,r.x)),imports=dot(imp,r.x),reliefLimit=c.importLimit+(limit-c.importLimit)*.5;
    // Counterfactual availability, not domestic substitution or a production plan.
    const relief=reliefLimit>c.importLimit?optimize(c.caps,reliefLimit):null;
    const sectors=matrix.names.map((name,j)=>({name,target:demand[j],proportional:proportional[j],allocated:r.x[j],unmet:Math.max(0,demand[j]-r.x[j]),requiredOutput:need[j],output:output[j],capacity:c.caps[j],shadow:r.dual[j]}));
-   return {id:c.id,title:c.title,affected:c.affected,importLimit:c.importLimit,proportional:proportionalTotal,allocated:realized,gain:Math.max(0,realized-proportionalTotal),imports,unmet:Math.max(0,target-realized),dualGap:r.gap,importShadow:r.dual[n],relief:relief?{limit:reliefLimit,allocated:sum(relief.x),gain:Math.max(0,sum(relief.x)-realized)}:null,sectors};
+   return {id:c.id,title:c.title,affected:c.affected,importLimit:c.importLimit,proportional:proportionalTotal,allocated:realized,gain:Math.max(0,realized-proportionalTotal),imports,laborUsed:labor?dot(laborCoeff,r.x):null,laborLimit:labor?labor.cap:null,unmet:Math.max(0,target-realized),dualGap:r.gap,importShadow:r.dual[n],relief:relief?{limit:reliefLimit,allocated:sum(relief.x),gain:Math.max(0,sum(relief.x)-realized),laborUsed:labor?dot(laborCoeff,relief.x):null}:null,sectors};
   });
-  return {state:"calculated",target,reference:"uniform",period:last.year,suppliers,results,objective:"maximum_terminal_additional_final_demand",note:"Распределение дополнительного конечного спроса последнего периода при фиксированном ранее рассчитанном календаре мощностей. Верхняя граница спроса каждой группы неизменна. Проверка прямой и двойственной задач подтверждает оптимальность только данной линейной задачи. Стрессы условны; частичное восстановление импортного лимита — контрфактическая проверка доступности, а не технологическое импортозамещение. Баланс в стоимостных единицах базового года, не физические поставки и не договоры предприятий. Не прогноз ВВП и не оптимизация всего горизонта."};
+  return {state:"calculated",target,reference:"uniform",period:last.year,laborConstrained:labor!==null,suppliers,results,objective:"maximum_terminal_additional_final_demand",note:"Распределение дополнительного конечного спроса последнего периода при фиксированном ранее рассчитанном календаре мощностей. Верхняя граница спроса каждой группы неизменна. Проверка прямой и двойственной задач подтверждает оптимальность только данной линейной задачи. Стрессы условны; частичное восстановление импортного лимита — контрфактическая проверка доступности, а не технологическое импортозамещение. Баланс в стоимостных единицах базового года, не физические поставки и не договоры предприятий. При наличии трудового ограничения оно сохраняется во всех стрессах, включая частичное восстановление импорта. Не прогноз ВВП и не оптимизация всего горизонта."};
  }
  // Explicit counterfactual substitution of import costs by domestic output.
  function developmentSupplySubstitution(matrix,mix,solve,p){
@@ -1053,8 +1058,9 @@ const EconomicAIScenario=(function scenarioCore(){
   if(mix?.state!=="calculated"||typeof solve!=="function"||!Number.isInteger(n)||n<1||n>25||!Number.isInteger(T)||T<1||T>15||!Array.isArray(v.rows)||v.rows.length!==T)return unavailable("Нет полного календаря мощностей.");
   const finite=Number.isFinite,valid=x=>finite(x)&&x>=0,sum=a=>a.reduce((x,y)=>x+y,0),dot=(a,b)=>sum(a.map((x,i)=>x*b[i])),close=(a,b)=>Math.abs(a-b)<=1e-6*Math.max(1,Math.abs(a),Math.abs(b));
   if(new Set(matrix.names).size!==n||![matrix.demand,matrix.imports].every(a=>Array.isArray(a)&&a.length===n&&a.every(valid))||matrix.demand.some(x=>x<=0)||!Array.isArray(matrix.effects)||matrix.effects.length!==n||matrix.effects.some(a=>!Array.isArray(a)||a.length!==n||!a.every(valid))||!valid(v.params.importLimit))throw Error("Некорректные исходные ресурсы.");
-  const coeff=matrix.effects.map(a=>a.map((x,j)=>x/matrix.demand[j])),imp=matrix.imports.map((x,j)=>x/matrix.demand[j]),identity=Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?1:0)),A=[...coeff,imp,...identity],objective=Array(n).fill(1);
-  function optimize(b,floor){
+  const coeff=matrix.effects.map(a=>a.map((x,j)=>x/matrix.demand[j])),imp=matrix.imports.map((x,j)=>x/matrix.demand[j]),identity=Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?1:0)),objective=Array(n).fill(1),labor=v.params.labor??null;
+  if(labor!==null&&(!valid(labor.cap)||labor.cap>1e9||!finite(labor.productivity)||labor.productivity< -10||labor.productivity>20||!Array.isArray(labor.intensity)||labor.intensity.length!==n||labor.intensity.some(x=>!valid(x)||x>1e6)))throw Error("Некорректное трудовое ограничение.");
+  function optimize(A,b,floor){
    const residual=b.map((x,i)=>x-dot(A[i],floor));
    if(residual.some((x,i)=>x< -1e-6*Math.max(1,b[i])))throw Error("Недопустимая нижняя граница.");
    const remaining=residual.map(x=>Math.max(0,x)),r=solve(A,remaining,objective,{fast:true});
@@ -1067,12 +1073,14 @@ const EconomicAIScenario=(function scenarioCore(){
    if(row.year!==i+1||!valid(row.alpha)||row.alpha>1||!Array.isArray(row.groups)||row.groups.length!==n||row.groups.some((g,j)=>g.name!==matrix.names[j]||![g.demand,g.actualDemand,g.available,g.required].every(valid)||!close(g.actualDemand,row.alpha*g.demand)))throw Error("Не согласован исходный календарь.");
    const target=row.groups.map(g=>g.demand),capacity=row.groups.map(g=>g.available),floor=row.groups.map(g=>g.actualDemand),need=coeff.map(a=>dot(a,target)),needImport=dot(imp,target);
    if(!need.every((x,j)=>close(x,row.groups[j].required))||!close(needImport,row.requiredImport)||!close(sum(target),row.demand)||!close(sum(floor),row.actualDemand))throw Error("Не воспроизведён баланс.");
-   const b=[...capacity,v.params.importLimit,...target],proportional=sum(floor),unrestricted=optimize(b,Array(n).fill(0)),protectedAllocation=optimize(b,floor);
+   const laborCoeff=labor?matrix.names.map((_,j)=>sum(coeff.map((r,k)=>r[j]*labor.intensity[k]))/(1+labor.productivity/100)**row.year):null;
+   if(labor&&(!laborCoeff.every(valid)||!valid(row.requiredLabor)||!valid(row.actualLabor)||!close(dot(laborCoeff,target),row.requiredLabor)||!close(dot(laborCoeff,floor),row.actualLabor)||row.actualLabor>labor.cap+1e-6*Math.max(1,labor.cap)))throw Error("Не воспроизведено трудовое ограничение.");
+   const A=[...coeff,imp,...(labor?[laborCoeff]:[]),...identity],b=[...capacity,v.params.importLimit,...(labor?[labor.cap]:[]),...target],proportional=sum(floor),unrestricted=optimize(A,b,Array(n).fill(0)),protectedAllocation=optimize(A,b,floor);
    if(unrestricted.total+1e-6*Math.max(1,unrestricted.total)<protectedAllocation.total||protectedAllocation.total+1e-6*Math.max(1,proportional)<proportional)throw Error("Нарушена сопоставимость решений.");
    const sectors=matrix.names.map((name,j)=>({name,target:target[j],proportional:floor[j],unrestricted:unrestricted.x[j],protected:protectedAllocation.x[j],capacity:capacity[j],protectedOutput:protectedAllocation.output[j]}));
-   return {period:row.year,target:sum(target),proportional,unrestricted:unrestricted.total,protected:protectedAllocation.total,protectedGain:Math.max(0,protectedAllocation.total-proportional),unrestrictedImports:unrestricted.imports,protectedImports:protectedAllocation.imports,groupsBelowProportional:sectors.filter(x=>x.unrestricted+1e-6*Math.max(1,x.proportional)<x.proportional).map(x=>x.name),sectors};
+   return {period:row.year,target:sum(target),proportional,unrestricted:unrestricted.total,protected:protectedAllocation.total,protectedGain:Math.max(0,protectedAllocation.total-proportional),unrestrictedImports:unrestricted.imports,protectedImports:protectedAllocation.imports,laborLimit:labor?labor.cap:null,unrestrictedLabor:labor?dot(laborCoeff,unrestricted.x):null,protectedLabor:labor?dot(laborCoeff,protectedAllocation.x):null,groupsBelowProportional:sectors.filter(x=>x.unrestricted+1e-6*Math.max(1,x.proportional)<x.proportional).map(x=>x.name),sectors};
   });
-  return {state:"calculated",periods,totals:Object.fromEntries(["target","proportional","unrestricted","protected","protectedGain"].map(k=>[k,sum(periods.map(p=>p[k]))])),jointFeasibility:"not_established",note:"Два оптимума для каждого периода неизменного условного календаря мощностей: максимум суммарного дополнительного конечного спроса без нижней границы по группам и с гарантией не ниже исходного пропорционального распределения каждой группы. Проверка прямой и двойственной задач. Суммы относятся к одному балансу 2021 г.; это не ВВП, не новый инвестиционный календарь и не многопериодная оптимизация с обратной связью. Приоритеты по социальным потребностям и физические поставки не установлены."};
+  return {state:"calculated",periods,laborConstrained:labor!==null,totals:Object.fromEntries(["target","proportional","unrestricted","protected","protectedGain"].map(k=>[k,sum(periods.map(p=>p[k]))])),jointFeasibility:"not_established",note:"Два оптимума для каждого периода неизменного условного календаря мощностей: максимум суммарного дополнительного конечного спроса без нижней границы по группам и с гарантией не ниже исходного пропорционального распределения каждой группы. Проверка прямой и двойственной задач. Суммы относятся к одному балансу 2021 г.; это не ВВП, не новый инвестиционный календарь и не многопериодная оптимизация с обратной связью. При включённом трудовом ограничении обе оптимизации сохраняют лимит дополнительных человеко-лет и предпосылку производительности. Приоритеты по социальным потребностям и физические поставки не установлены."};
  }
  // Joint demand and investment LP, with one-period commissioning lag.
  function developmentJointInvestment(matrix,mix,solve,policy=null,minimizeCost=false,finance=null){
@@ -2505,6 +2513,10 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      for(const label of ["Период","Целевой спрос","Пропорционально","Максимум без защиты","Максимум с защитой","Выигрыш с защитой"]){const th=node("th",label,h);th.scope="col";}
      const body=t.createTBody();for(const p of a.periods){const row=body.insertRow();for(const value of [p.period,...[p.target,p.proportional,p.unrestricted,p.protected,p.protectedGain].map(fmt)])row.insertCell().textContent=value;}
      node("p","Все денежные значения — млрд руб. баланса 2021 г. Суммарный дополнительный спрос сверх пропорционального варианта с защитой: "+fmt(a.totals.protectedGain)+".",allocationHost);
+     if(a.laborConstrained){
+      const laborTable=node("details","",allocationHost);node("summary","Соблюдение трудового ограничения",laborTable);
+      for(const p of a.periods)node("p","Период "+p.period+" · лимит "+fmt(p.laborLimit)+" · без защиты "+fmt(p.unrestrictedLabor)+" · с защитой "+fmt(p.protectedLabor)+" человеко-лет",laborTable);
+     }
      for(const p of a.periods){const d=node("details","",allocationHost);node("summary","Период "+p.period+" — распределение по группам",d);node("p","Без защиты ниже пропорционального уровня: "+(p.groupsBelowProportional.join(", ")||"нет")+".",d);const w=node("div","",d);w.className="table-scroll";const t=node("table","",w),h=t.createTHead().insertRow();for(const label of ["Группа","Цель","Пропорционально","Без защиты","С защитой"]){const th=node("th",label,h);th.scope="col";}const body=t.createTBody();for(const x of p.sectors){const row=body.insertRow();for(const value of [x.name,...[x.target,x.proportional,x.unrestricted,x.protected].map(fmt)])row.insertCell().textContent=value;}}
     }else node("p",annualAllocation.reason,allocationHost);
    }catch{node("p","Проверка годового распределения не пройдена.",allocationHost);}
