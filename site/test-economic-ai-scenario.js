@@ -1107,3 +1107,20 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  report.review.variants.push(review);assert.equal(route("Межотраслевой баланс").tools[0].state,"unavailable");
  console.log("Diagnostic routing: target selection, labor, sector, capacity, gaps and missing or ambiguous evidence");
 }
+
+
+{
+ const A=require('./automatic-scenario-screen.js'),m={names:['A','B'],output:[100000,100000],demand:[100000,100000],imports:[10000,10000],effects:[[100000,0],[0,100000]]};
+ const planning={schema:1,rows:[{id:'one',diagnostic:'Тест 1',year:2025,priority:'investigate'},{id:'two',diagnostic:'Тест 2',year:2025,priority:'investigate'},{id:'three',diagnostic:'Тест 3',year:2025,priority:'monitor'}]};
+ const ready={model:'capital',state:'prepare_assumptions',blockers:[],arithmetic:'reproduced'},blocked={model:'capital',state:'verify_inputs',blockers:['inputs'],arithmetic:'unavailable'};
+ const coord={schema:1,rows:[{id:'one',year:2025,routes:[ready]},{id:'two',year:2025,routes:[blocked]},{id:'three',year:2025,routes:[]}]};
+ const r=A.screen(m,planning,coord,'2026-12-02T09:00:00Z',{});
+ assert.equal(r.rows.length,5);assert.equal(r.rows.flatMap(x=>x.variants).length,15);
+ assert.deepEqual(r.tasks.map(t=>t.state),['related_experiment','verify_first']);
+ assert.ok(r.rows[0].variants.every(v=>v.deltaPP===0&&v.deltaDemand===0));
+ for(const row of r.rows)for(const v of row.variants){assert.equal(v.periods.length,5);assert.ok(v.periods.every(p=>p.imports<=row.params.importLimit+1e-6&&p.investment<=row.params.investment+1e-6));}
+ assert.throws(()=>A.researchLinks(planning,{...coord,rows:coord.rows.slice(1)}));
+ assert.equal(A.researchLinks(planning,{...coord,rows:[{...coord.rows[0],routes:[{model:'price'}]},...coord.rows.slice(1)]})[0].state,'outside_screen');
+ assert.throws(()=>A.screen({...m,output:[0,0]},planning,coord,'2026-12-02T09:00:00Z',{}));
+ console.log('Automatic scenario experiments: bounded cases, resource checks, baseline differences and task eligibility');
+}

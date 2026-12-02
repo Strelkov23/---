@@ -369,6 +369,9 @@ import agent_coordination
 agent_coordination.publish(out,m.now())
 import research_synthesis
 research_synthesis.publish(out,m.now())
+import automatic_scenario_page
+subprocess.run(['node','automatic-scenario-screen.js',str(out),m.now()],check=True)
+automatic_scenario_page.publish(page,out)
 provenance.publish(page,out,m.now())
 import agent_release
 print('Research agent release gate: tasks',agent_release.validate(out))
