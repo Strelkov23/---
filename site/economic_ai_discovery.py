@@ -7,7 +7,10 @@ from pathlib import Path
 import provenance,series,wdi_metadata
 
 FILE="economic-ai-discovery.json"
-GENERAL_LIMIT=150
+INITIAL_LIMIT=150
+GENERAL_LIMIT=200
+EXPANSION_STEP=10
+EXPANSION_BACKLOG=16
 PLANNING_SLOTS=16
 MAX_SERIES=GENERAL_LIMIT+PLANNING_SLOTS
 PRIORITY_BATCH=2
@@ -189,9 +192,13 @@ def advance(data,excluded,stamp,refresh,metadata_request=None,series_request=Non
             buckets={p:[] for p in PREFIXES}
             for code in sorted(candidates.keys()-rows.keys()):
                 buckets[next(p for p in PREFIXES if code.startswith(p))].append(code)
-            while len(rows)<GENERAL_LIMIT and any(buckets.values()):
+            # Gradual expansion only after the previous acquisition backlog is manageable.
+            # Existing records, reserved planning slots and network request caps are preserved.
+            waiting=sum(r["checked"] is None and r["status"]!="metadata_missing" for r in rows.values())
+            ceiling=min(GENERAL_LIMIT,max(INITIAL_LIMIT,len(rows)+(EXPANSION_STEP if waiting<=EXPANSION_BACKLOG else 0)))
+            while len(rows)<ceiling and any(buckets.values()):
                 for p in PREFIXES:
-                    if buckets[p] and len(rows)<GENERAL_LIMIT:
+                    if buckets[p] and len(rows)<ceiling:
                         code=buckets[p].pop(0);rows[code]=dict(candidates[code],url=series.api(code),values={},checked=None,success=None,status="waiting",source_updated=None)
             data["catalog_success"]=stamp;data["catalog_status"]="ok"
         except Exception:
