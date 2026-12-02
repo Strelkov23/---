@@ -1,0 +1,54 @@
+import unittest
+import macro_audit as M
+import research_hypothesis_rechecks as R
+import research_hypotheses as H
+STAMP="2026-12-02T09:00:00+00:00"
+NEXT="2026-12-03T09:00:00+00:00"
+HASHES={"research-hypotheses.json":"a"*64}
+def fixture(last=100,source="https://example.org/wdi",active=True):
+    # Alternating changes give positive MAD; a final jump triggers a signal.
+    a,b,_=M.RULES["manufacturing"]
+    values={str(y):float((y-2010)%2) for y in range(2010,2025)}
+    values["2025"]=last
+    data={a:{"values":values},b:{"values":{y:0 for y in values}}}
+    catalog={a:{"source":source},b:{"source":source}}
+    rows=[]
+    for ident,rule in M.RULES.items():
+        x=M.reproduce(data,rule,2025)
+        rows.append(dict(x,id=ident,title=ident,unit="п.п.",codes=list(rule[:2]),formula=M.FORMULAS[rule[2]],sources=[catalog.get(k,{}).get("source") for k in rule[:2]]))
+    d=dict(schema=1,built=STAMP,closed_year=2025,window=10,threshold=3.5,min_history=5,rows=rows)
+    q=rows[0]
+    h=dict(schema=1,template_version=H.VERSION,rows=[dict(id=q["id"],hypothesis=H.RULES[q["id"]][0],test_result="not_run",observation={k:q[k] for k in ("year","value","codes","unit","formula")})] if active else [])
+    return h,d,data,catalog
+class Rechecks(unittest.TestCase):
+    def test_revision_and_disappearance(self):
+        old=R.collect(R.blank(),*fixture(),STAMP,HASHES)
+        self.assertEqual(len(old["rows"]),1)
+        self.assertEqual(old["rows"][0]["state"],"retained")
+        revised=R.collect(old,*fixture(90),NEXT,HASHES)
+        self.assertEqual(revised["rows"][0]["state"],"revised_signal")
+        self.assertEqual(revised["rows"][0]["original_value"],100)
+        self.assertEqual(revised["rows"][0]["delta"],-10)
+        ordinary=R.collect(revised,*fixture(1,active=False),NEXT,HASHES)
+        self.assertEqual(ordinary["rows"][0]["state"],"no_longer_signal")
+        self.assertEqual(ordinary["rows"][0]["causal_test"],"not_run")
+        self.assertEqual(ordinary["rows"][0]["first_seen"],STAMP)
+        self.assertIn("Повторные проверки",R.render(ordinary))
+    def test_source_change_and_audit(self):
+        old=R.collect(R.blank(),*fixture(),STAMP,HASHES)
+        r=R.collect(old,*fixture(source="https://example.org/other"),NEXT,HASHES)
+        self.assertEqual(r["rows"][0]["state"],"source_changed")
+        h,d,data,catalog=fixture(active=False)
+        d["rows"][0]["score"]=999
+        r=R.collect(old,h,d,data,catalog,NEXT,HASHES)
+        self.assertEqual(r["rows"][0]["state"],"unavailable")
+    def test_missing_original_year(self):
+        old=R.collect(R.blank(),*fixture(),STAMP,HASHES)
+        h,d,data,catalog=fixture(active=False)
+        for series in data.values():del series["values"]["2025"]
+        for q in d["rows"]:
+            q.update(M.reproduce(data,M.RULES[q["id"]],2025))
+        r=R.collect(old,h,d,data,catalog,NEXT,HASHES)
+        self.assertEqual(r["rows"][0]["state"],"unavailable")
+        self.assertIsNone(r["rows"][0]["current_value"])
+if __name__=="__main__":unittest.main()
