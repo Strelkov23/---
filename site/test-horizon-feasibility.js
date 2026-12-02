@@ -74,3 +74,26 @@ assert.throws(()=>H.calculate(m,{...p,totalBudget:-1},R.solve));
  for(const id of ['hf-needs-results','hf-needs-status','hf-needs-export'])assert.equal(html.split('id="'+id+'"').length,2,id);
  console.log('Full target requirements: capital minimum, early commissioning impossibility, resource gaps and controls OK');
 }
+
+{
+ const calendar=require('./horizon-calendar.js'),needs=require('./horizon-requirements.js');
+ const inputs={...p,spare:0,floors:[0,0,100],budgets:[100,100,0],depreciation:100,totalBudget:10};
+ const compare=cap=>calendar.compare(m,{...inputs,totalBudget:cap},R.solve,H.calculate);
+ const report=compare(10);
+ near(report.investmentLimit,10);
+ assert.ok(report.rows.every(v=>v.state==='calculated'&&v.spent<=10+1e-6));
+ near(report.rows.find(v=>v.id==='optimized').beta,10/33.1);
+ const requirements=needs.build(H.calculate(m,inputs,R.solve),inputs);
+ near(requirements.productiveBudget,200);
+ near(requirements.investmentLimit,10);
+ near(requirements.totalGap,23.1);
+ assert.ok(requirements.annualCapsRespected);
+ assert.ok(compare(0).rows.every(v=>v.state==='calculated'&&v.spent===0&&v.beta===0));
+ near(compare(300).investmentLimit,200);
+ for(const invalid of [-1,NaN,null,300001]){
+  assert.throws(()=>compare(invalid));
+  assert.throws(()=>needs.build(totalLimited,{...inputs,totalBudget:invalid}));
+ }
+ assert.equal(html.split('id="hf-total-budget"').length,2);
+ console.log('Shared horizon cap: all five calendars, zero budget and full-target deficit OK');
+}

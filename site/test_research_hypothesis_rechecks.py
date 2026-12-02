@@ -21,6 +21,35 @@ def fixture(last=100,source="https://example.org/wdi",active=True):
     h=dict(schema=1,template_version=H.VERSION,rows=[dict(id=q["id"],hypothesis=H.RULES[q["id"]][0],test_result="not_run",observation={k:q[k] for k in ("year","value","codes","unit","formula")})] if active else [])
     return h,d,data,catalog
 class Rechecks(unittest.TestCase):
+    def test_demographic_association(self):
+        data={}
+        catalog={}
+        for code,unit in R.DEMOGRAPHIC_SERIES:
+            catalog[code]={"unit":unit,"source":f"https://api.worldbank.org/v2/country/RUS/indicator/{code}?format=json&per_page=200"}
+            data[code]={"unit":unit,"values":{}}
+        older,working,labour=[data[code]["values"] for code,_ in R.DEMOGRAPHIC_SERIES]
+        population=1000
+        ratio=1
+        for year in range(2000,2021):
+            increase=year%3+1
+            ratio+=increase
+            population*=1+increase/100
+            older[str(year)]=ratio/2
+            working[str(year)]=50
+            labour[str(year)]=population
+        result=R.demographic_test(data,catalog,2015)
+        self.assertEqual(len(result["pairs"]),15)
+        self.assertAlmostEqual(result["r"],1)
+        self.assertEqual(result["pairs"][-1]["year"],2015)
+        self.assertEqual(R.demographic_test(data,catalog,2009)["state"],"short_series")
+        del working["2004"]
+        working["2010"]=0
+        self.assertFalse({2004,2005,2010,2011} & {r["year"] for r in R.demographic_test(data,catalog,2015)["pairs"]})
+        for year in labour:labour[year]=100
+        self.assertEqual(R.demographic_test(data,catalog,2015)["state"],"constant_series")
+        catalog["SL.TLF.TOTL.IN"]["unit"]="тыс. человек"
+        self.assertEqual(R.demographic_test(data,catalog,2015)["state"],"source_mismatch")
+
     def test_revision_and_disappearance(self):
         old=R.collect(R.blank(),*fixture(),STAMP,HASHES)
         self.assertEqual(len(old["rows"]),1)

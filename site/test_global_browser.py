@@ -1774,6 +1774,27 @@ with sync_playwright() as p:
                 assert page.locator("#from").input_value()==first["year"]
                 assert page.locator("#to").input_value()==first["year"]
                 assert int(''.join(c for c in page.locator("#found").inner_text() if c.isdigit()))==first["records"]
+                assert "catalogue-view=" not in page.url
+                # A reader can refine a journal's original selection and share
+                # it. The same query must survive a fresh navigation.
+                reference=page.locator('#papers h3 a[href^="https://doi.org/"]').first.get_attribute("href")
+                page.locator("#term").fill(reference)
+                assert page.locator("#papers article").count()==1
+                page.locator("#order").select_option("title")
+                page.locator("#paper-access").select_option("license")
+                selected_count=page.locator("#papers article").count()
+                shared=page.url
+                for target in (shared,shared+"&catalogue-view=coverage"):
+                    page.goto(target,wait_until="load")
+                    page.wait_for_function("document.querySelector('#found').textContent.startsWith('Найдено статей:')",timeout=30000)
+                    assert page.locator("#papers article").count()==selected_count
+                    assert page.locator("#term").input_value()==reference
+                    assert page.locator("#order").input_value()=="title"
+                    assert page.locator("#paper-access").input_value()=="license"
+                    assert page.locator("#journal").input_value()==first["journal"]
+                    assert page.locator("#from").input_value()==first["year"]
+                    assert page.locator("#to").input_value()==first["year"]
+                    assert "catalogue-view=" not in page.url
         page.goto("http://localhost:8765/industrial-parks.html?park-iso=RU-MOS",wait_until="load")
         parks=json.loads(Path("industrial-parks.json").read_text())
         if parks["rows"]:

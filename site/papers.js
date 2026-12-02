@@ -38,12 +38,19 @@ document.addEventListener('DOMContentLoaded',async()=>{
    for(const v of [...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru')))$(id).add(new Option(v,v))
   }
   for(const tag of tags)$('index').add(new Option(tag+' ('+records.filter(r=>(meta(r).tags||[]).includes(tag)).length+')',tag));
-  $('index').add(new Option('Статус не подтверждён','unknown'));restore(ids);
-  const params=new URLSearchParams(location.search);
-  if(params.get('catalogue-view')==='coverage'){
+  $('index').add(new Option('Статус не подтверждён','unknown'));
+  const entryURL=new URL(location.href);
+  if(entryURL.searchParams.get('catalogue-view')==='coverage'){
+   // Coverage links start with a clean form. Older shared links may also
+   // contain a DOI or filters the reader chose after entering the catalogue.
    for(const id of ids)$(id).value=id==='order'?'new':'';
-   for(const id of ['journal','theme','paper-meta']){const v=params.get(id);if(v&&[...$(id).options].some(o=>o.value===v))$(id).value=v}
-   for(const id of ['from','to']){const v=params.get(id);if(v&&/^\d{4}$/.test(v)&&Number(v)>=1991&&Number(v)<=2100)$(id).value=v}
+   entryURL.searchParams.delete('catalogue-view');
+   history.replaceState(history.state,'',entryURL);
+  }
+  restore(ids);
+  for(const id of ['from','to']){
+   const value=$(id).value;
+   if(value&&(!/^\d{4}$/.test(value)||Number(value)<1991||Number(value)>2100))$(id).value='';
   }
   const overview=$('index-overview');
   const groups=[['Российские перечни и базы',['РИНЦ','RSCI','ВАК','ВАК К1','ВАК К2','ВАК К3','Белый список 1','Белый список 2','Белый список 3','Белый список 4']],['Международные базы',['Scopus','Web of Science','DOAJ','EconLit','RePEc']]];

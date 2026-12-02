@@ -76,3 +76,13 @@ console.log('Research worklist: separate states, verified source contracts, safe
  for(const key of ['all','urgent','normal','later'])assert.equal(html.split('data-priority="'+key+'"').length,2,key);
  console.log('Research dashboard priority navigation and bounded pagination OK');
 }
+
+{
+ const params=new URLSearchParams('snapshot=abc&queue-state=invalid&queue-priority=urgent');
+ const filters=Q.readFilters(params);
+ assert.equal(filters.state,'all');assert.equal(filters.priority,'urgent');
+ filters.query='инвестиции';filters.kind='models';
+ Q.writeFilters(params,filters);
+ assert.deepEqual(Q.readFilters(params),filters);
+ assert.equal(params.get('snapshot'),'abc');assert.ok(!params.has('queue-state'));
+}
