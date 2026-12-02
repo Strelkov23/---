@@ -30,6 +30,13 @@ def build(diag,stamp):
         seen.add(key);title,href,action=RULES[key]
         status=r["status"]
         if status not in ("signal","ordinary","missing","short","constant","unavailable"):raise ValueError("Invalid diagnostic state")
+        robustness=r.get("robustness")
+        if robustness is not None:
+            e=robustness["eligible"];n=robustness["signals"]
+            if type(e)!=int or type(n)!=int or not 0<=n<=e<=9 or e not in (0,3,6,9):raise ValueError("Invalid sensitivity counts")
+            expected="incomplete" if e!=9 else "stable_signal" if n==9 else "no_signal" if n==0 else "sensitive"
+            if robustness["classification"]!=expected:raise ValueError("Invalid sensitivity classification")
+            if expected=="stable_signal" and status!="signal" or expected=="no_signal" and status!="ordinary":raise ValueError("Inconsistent diagnostic sensitivity")
         age=r.get("age")
         if status=="missing" or not finite(r.get("value")):priority="data_required"
         elif not isinstance(age,int) or age<0:raise ValueError("Invalid age")
@@ -37,7 +44,7 @@ def build(diag,stamp):
         elif status=="signal":priority="investigate"
         elif status=="ordinary":priority="monitor"
         else:priority="history_required"
-        rows.append(dict(id=key,title=title,diagnostic=r["title"],year=r["year"],status=status,priority=priority,href=href,action=action,limit=r["note"],inputs=r["codes"]))
+        rows.append(dict(id=key,title=title,diagnostic=r["title"],year=r["year"],status=status,priority=priority,href=href,action=action,limit=r["note"],inputs=r["codes"],robustness=robustness))
     if seen!=set(RULES):raise ValueError("Incomplete diagnostic coverage")
     order={"investigate":0,"refresh_first":1,"data_required":2,"history_required":3,"monitor":4}
     rows.sort(key=lambda r:(order[r["priority"]],r["id"]))
@@ -104,7 +111,11 @@ def model_passports(out,planning,stamp):
     for r in planning["rows"]:
         ids=MODEL_ROUTES[r["id"]]
         state="verify_diagnostic" if r["priority"] in ("refresh_first","data_required","history_required") else "verify_model_inputs" if any(lookup[k]["state"]!="needs_assumptions" for k in ids) else "prepare_assumptions"
-        tasks.append(dict(id=r["id"],diagnostic=r["diagnostic"],year=r["year"],priority=r["priority"],state=state,models=ids,source_codes=r["inputs"],question=r["action"],limit=r["limit"]))
+        # A non-robust signal is a reason to investigate the statistic before
+        # preparing model assumptions, never to hide the original signal.
+        if r["priority"]=="investigate" and r.get("robustness") and r["robustness"]["classification"]!="stable_signal":
+            state="verify_diagnostic"
+        tasks.append(dict(id=r["id"],diagnostic=r["diagnostic"],year=r["year"],priority=r["priority"],state=state,models=ids,source_codes=r["inputs"],question=r["action"],limit=r["limit"],robustness=r.get("robustness")))
     return dict(schema=1,built=stamp,note="Паспорта расчёта — предварительная проверка входных файлов и постановка задачи. Читаемость и хеш не подтверждают достоверность статистики. Никакие численные допущения не выводятся из сигнала автоматически.",models=models,tasks=tasks)
 def publish(out,stamp):
     data=build(json.loads((out/"economic-ai-diagnostics.json").read_text(encoding="utf-8")),stamp)
