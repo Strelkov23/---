@@ -14,3 +14,18 @@ const assert=require("node:assert/strict");const ai=require("./economic-ai.js");
  assert.equal(withHref('economic-ai-discovery.json'),'economic-ai-discovery.json');assert.equal(withHref('scenario.html#dynamic-plan'),'scenario.html#dynamic-plan');assert.equal(withHref('https://example.com'),null);assert.equal(withHref('javascript:alert(1)'),null);assert.equal(withHref('../foo.html'),null);
  console.log('Agent control: validated states, priority filters, missing queue and safe report routes');
 }
+
+
+{
+ const H=require('./modeling-agent.js'),task={id:'trade',year:2025,state:'prepare_assumptions',models:['capital']},model={id:'capital',state:'needs_assumptions'},route={model:'capital',state:'prepare_assumptions',arithmetic:'reproduced',blockers:[]};
+ const coord={schema:1,rows:[{id:task.id,year:task.year,routes:[route]}]};
+ assert.equal(H.gate(task,model,coord).ready,true);
+ assert.equal(H.gate(null,model,null).ready,true);
+ assert.equal(H.gate(task,model,null).ready,false);
+ assert.equal(H.gate(task,{...model,state:'missing_inputs'},coord).ready,false);
+ assert.equal(H.gate({...task,year:2024},model,coord).ready,false);
+ assert.equal(H.gate({...task,state:'verify_diagnostic'},model,coord).ready,false);
+ assert.equal(H.gate(task,model,{...coord,rows:[...coord.rows,...coord.rows]}).ready,false);
+ for(const change of [{arithmetic:'not_covered'},{arithmetic:'mismatch'},{state:'verify_arithmetic'},{blockers:['inputs']},{model:'balance'}])assert.equal(H.gate(task,model,{...coord,rows:[{...coord.rows[0],routes:[{...route,...change}]}]}).ready,false);
+ console.log('Verified model handoff: matching research task, arithmetic gate and manual experiment separation');
+}

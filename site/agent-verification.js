@@ -11,7 +11,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
   for(const [name,sha] of Object.entries(d.files)){if(m.files[name]?.sha256!==sha)throw Error("Несовпадение хеша "+name);}
   status.textContent="Воспроизведено: "+d.counts.reproduced+" · несовпадений: "+d.counts.mismatch+".";
   add(section,"p",d.note);
-  const names={sector:"Межотраслевые связи",signal:"Статистические сигналы",signal_source:"Источники сигналов",forecast:"Прогнозы"};
+  const names={sector:"Межотраслевые связи",signal:"Статистические сигналы",signal_source:"Источники сигналов",forecast:"Прогнозы",macro:"Макроэкономическая диагностика"};
   const states={checked:"Проверено",no_cases:"Нет случаев для проверки",unavailable:"Проверка недоступна"};
   for(const r of d.domains)add(section,"p",(names[r.domain]||r.domain)+": "+states[r.state]+" · "+r.count);
   const label=add(section,"label","Показать ");const select=add(label,"select","");select.style.cssText="width:100%;min-width:0;max-width:100%";select.replaceChildren(new Option("Все результаты","all"),new Option("Только несовпадения","mismatch"),new Option("Воспроизведённые","reproduced"));
@@ -43,6 +43,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
    if(!t.signals.length)add(box,"p","Связанных предупреждений по точному коду нет; это не подтверждает отсутствие риска.");
    for(const s of t.signals)add(box,"p","Связанный ряд: "+s.title+" · "+s.period+" · "+arithmetic[s.state]);
    for(const r of routes){add(box,"h4",r.title+" — "+names[r.state]);add(box,"p",arithmetic[r.arithmetic]);add(box,"p",r.limit);if(r.blockers.length)add(box,"p","Блокировки: "+r.blockers.map(k=>({diagnostic:"диагностика",inputs:"входы",arithmetic:"арифметика"})[k]).join(", "));
+    const handoff=add(box,"a","Открыть постановку с этой задачей");const target=new URL("planning-centre.html#modeling-agent",location.href);target.searchParams.set("task",t.id);target.searchParams.set("model",r.model);if(typeof pinned!=="undefined"&&pinned)target.searchParams.set("snapshot",pinned);handoff.href=target.href;add(box,"span"," · ");
     if(/^[a-z0-9-]+\.html(?:#[a-z0-9-]+)?$/.test(r.href)){const a=add(box,"a","Открыть инструмент для проверки");const u=new URL(r.href,location.href);if(typeof pinned!=="undefined"&&pinned)u.searchParams.set("snapshot",pinned);a.href=u.href;}
    }}if(!count)add(body,"p","Нет маршрутов с выбранным статусом.");};
   pick.onchange=draw;draw();

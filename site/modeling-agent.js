@@ -1,5 +1,22 @@
+/* Verified route handoff; no numerical assumptions are inferred from diagnostic signals. */
+const ModelHandoff=(()=>{
+ function gate(task,model,coord){
+  if(!model||model.state!=="needs_assumptions")return {ready:false,reason:"Входы модели не подтверждены."};
+  if(!task)return {ready:true,route:null,reason:"Самостоятельный эксперимент; вне маршрута агента."};
+  if(!coord||coord.schema!==1||!Array.isArray(coord.rows))return {ready:false,reason:"Нет проверенного отчёта координации."};
+  const rows=coord.rows.filter(r=>r.id===task.id);
+  if(rows.length!==1||rows[0].year!==task.year||!Array.isArray(rows[0].routes))return {ready:false,reason:"Контекст исследовательской задачи не совпадает."};
+  const routes=rows[0].routes.filter(r=>r.model===model.id);
+  if(routes.length!==1)return {ready:false,reason:"Нет однозначного маршрута модели."};
+  const route=routes[0];
+  const ready=task.state==="prepare_assumptions"&&task.models.includes(model.id)&&route.state==="prepare_assumptions"&&route.arithmetic==="reproduced"&&Array.isArray(route.blockers)&&route.blockers.length===0;
+  return {ready,route,reason:ready?"Маршрут и арифметика подтверждены; задайте допущения.":"Сначала проверьте диагностику, входы или арифметику."};
+ }
+ return {gate};
+})();
+if(typeof module!=="undefined")module.exports=ModelHandoff;
 /* Read-only preparation of a model research specification. */
-document.addEventListener("DOMContentLoaded",async()=>{
+if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
  const $=id=>document.getElementById(id),host=$("ma-status");if(!host)return;
  const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
  const task=$("ma-task"),model=$("ma-model"),notes=$("ma-assumptions"),prepare=$("ma-prepare"),exp=$("ma-export"),link=$("ma-open");
@@ -8,6 +25,13 @@ document.addEventListener("DOMContentLoaded",async()=>{
  try{
   const manifest=await Provenance.validateManifest(await load("data-manifest.json")),entry=await Provenance.get(manifest,"economic-ai-planning.json",root),d=entry.data.model_passports;
   if(!d||d.schema!==1||!Array.isArray(d.models)||!Array.isArray(d.tasks))throw Error("Нет паспортов моделей");
+  let coord=null,coordHash=null;
+  try{
+   const c=await Provenance.get(manifest,"agent-coordination.json",root),v=c.data;
+   const required=["economic-ai-planning.json","economic-ai-agents.json","agent-verification.json","data-registry.json"];
+   if(v.schema!==1||!v.hashes||required.some(k=>!manifest.files[k]||v.hashes[k]!==manifest.files[k].sha256)||v.hashes["economic-ai-planning.json"]!==entry.sha256)throw Error("Несовместимый снимок");
+   coord=v;coordHash=c.sha256;
+  }catch{}
   const registry=new Map(d.models.map(m=>[m.id,m]));
   task.replaceChildren(new Option("Самостоятельная исследовательская задача",""),...d.tasks.map(t=>new Option(t.diagnostic,t.id)));
   const currentTask=()=>d.tasks.find(t=>t.id===task.value)||null;
@@ -22,7 +46,9 @@ document.addEventListener("DOMContentLoaded",async()=>{
    add(preview,"h4","Входные наборы");for(const f of m.inputs)add(preview,"p",f.name+" · "+(f.status==="readable"?"читается · SHA-256 "+f.sha256:"недоступен"));
    add(preview,"h4","Необходимые допущения");const a=add(preview,"ul","");for(const v of m.assumptions)add(a,"li",v);
    add(preview,"h4","Контроль результата");const c=add(preview,"ul","");for(const v of m.checks)add(c,"li",v);
-   prepare.disabled=m.state!=="needs_assumptions"||!!t&&t.state!=="prepare_assumptions";
+   const gate=ModelHandoff.gate(t,m,coord);
+   add(preview,"p",gate.reason);
+   prepare.disabled=!gate.ready;
    if(/^[a-z0-9-]+\.html(?:#[a-z0-9-]+)?$/.test(m.href)){
     const u=new URL(m.href,location.href);if(typeof pinned!=="undefined"&&pinned)u.searchParams.set("snapshot",pinned);link.href=u.href;link.hidden=false;
    }
@@ -31,20 +57,25 @@ document.addEventListener("DOMContentLoaded",async()=>{
   task.onchange=repopulate;model.onchange=()=>{notes.value="";draw();};notes.oninput=draw;
   prepare.onclick=async()=>{
    const t=currentTask(),m=currentModel(),assumptions=notes.value.trim(),id=++seq;report=null;exp.disabled=true;prepare.disabled=true;
-   if(!m||m.state!=="needs_assumptions"||t&&t.state!=="prepare_assumptions")return;
+   const gate=ModelHandoff.gate(t,m,coord);
+   if(!gate.ready)return;
    if(!assumptions||assumptions.length>3000){host.textContent="Запишите допущения (до 3000 символов); значения не подставляются автоматически.";prepare.disabled=false;return;}
    host.textContent="Проверка точных входных файлов…";
    try{
     const sources=[];
     for(const f of m.inputs){const v=await Provenance.get(manifest,f.name,root);if(v.sha256!==f.sha256)throw Error("Хеш входа изменился: "+f.name);sources.push({name:f.name,sha256:v.sha256});}
     if(id!==seq)return;
-    report={schema:1,kind:"model_research_specification",fingerprint:manifest.data_fingerprint,planning_sha256:entry.sha256,built:d.built,task:t,model:m.id,href:m.href,purpose:m.purpose,source_inputs:sources,required_assumptions:m.assumptions,user_assumptions:assumptions,checks:m.checks,limit:m.limit,status:"draft_not_executed"};
+    report={schema:1,kind:"model_research_specification",fingerprint:manifest.data_fingerprint,planning_sha256:entry.sha256,coordination_sha256:t?coordHash:null,verified_route:gate.route??null,built:d.built,task:t,model:m.id,href:m.href,purpose:m.purpose,source_inputs:sources,required_assumptions:m.assumptions,user_assumptions:assumptions,checks:m.checks,limit:m.limit,status:"draft_not_executed"};
     host.textContent="Постановка задачи готова. Входные файлы сверены; пользовательские допущения ещё требуют проверки в самой модели.";
     exp.disabled=false;
    }catch(e){if(id===seq)host.textContent="Не удалось подтвердить входы: "+e.message;}
    finally{if(id===seq)prepare.disabled=false;}
   };
   exp.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="model-research-specification.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+  const query=new URLSearchParams(location.search),requested=query.get("task"),requestedModel=query.get("model");
+  if(requested&&d.tasks.some(t=>t.id===requested))task.value=requested;
   repopulate();
+  if(requestedModel&&Array.from(model.options).some(o=>o.value===requestedModel)){model.value=requestedModel;draw();}
+  if(requested&&task.value!==requested){prepare.disabled=true;host.textContent="Запрошенная задача отсутствует в данном снимке. Выберите доступную задачу.";}
  }catch(e){host.textContent="Паспорта расчёта недоступны: "+e.message;}
 });
