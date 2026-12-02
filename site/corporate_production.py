@@ -8,7 +8,7 @@ from economic_corporate_monitor import fetch_html,clock,Blocked
 FILE="corporate-production.json"
 URL="https://ar2025.phosagro.ru/perfomance-review/operational-performance/"
 YEARS=(2023,2024,2025)
-PARSER_VERSION=2
+PARSER_VERSION=3
 class ParseError(ValueError):
     pass
 LABELS={"dap/map":"dap_map","npk":"npk","nps":"nps","app":"app","mcp":"mcp","итого":"total"}
@@ -63,9 +63,14 @@ def parse(raw,charset="utf-8"):
     tables=[t for context,t in p.tables if TITLE in context]
     if not tables:raise ParseError("table_context_missing")
     def header(r):return len(r)==5 and r[:4]==["показатель","2023","2024","2025"] and "2025/2024" in r[4] and "%" in r[4]
-    # A separate responsive header table may precede the data table. Only
-    # discard candidates containing exclusively the exact expected header.
-    candidates=[t for t in tables if not t or not all(header(r) for r in t)]
+    # Responsive and auxiliary tables can share surrounding text. Match
+    # the complete product signature before selecting a table, never sales
+    # or partial tables and never choose between conflicting data candidates.
+    def signature(t):
+        names=[r[0] for r in t if r and not header(r) and any(r)]
+        return len(names)==len(LABELS) and set(names)==set(LABELS)
+    candidates=[t for t in tables if signature(t)]
+    if not candidates:raise ParseError("product_signature_missing")
     if len(candidates)!=1:raise ParseError("table_ambiguous")
     table=candidates[0]
     if not any(header(r) for r in table):raise ParseError("year_header_missing")
@@ -81,7 +86,7 @@ def blank():
     return dict(schema=1,built=None,url=URL,note=NOTE,status="waiting",parser_version=PARSER_VERSION,checked=None,success=None,sha256=None,rows=[],error=None)
 def validate(d):
     if d.get("schema")!=1 or d.get("url")!=URL or d.get("note")!=NOTE or d.get("status") not in ("waiting","extracted","error","blocked"):raise ValueError("Invalid ledger")
-    if d.get("parser_version",1) not in (1,PARSER_VERSION):raise ValueError("Invalid parser version")
+    if d.get("parser_version",1) not in (1,2,PARSER_VERSION):raise ValueError("Invalid parser version")
     for k in ("checked","success"):
         if d[k] is not None:clock(d[k])
     if d["rows"]:
