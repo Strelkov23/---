@@ -674,3 +674,16 @@ main :where(.table-scroll,.atlas-table){max-width:100%;min-width:0;overflow-x:au
 @media(max-width:950px){.ac-command{grid-template-columns:repeat(2,minmax(0,1fr))}.ac-workspace .ac-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.ac-command a{min-height:86px;padding:.65rem;font-size:.86rem}.ac-workspace .ac-filters{grid-template-columns:1fr}.ac-results{padding:.65rem}.ac-jump a{font-size:.76rem}}
 @media print{.ac-workspace{background:white!important;color:#172e39!important;box-shadow:none}.ac-workspace .ac-command,.ac-workspace .ac-jump,.ac-filters,.ac-results-head button{display:none}.ac-results,.ac-results td,.ac-results th{background:white!important;color:#172e39!important}.ac-workspace .ac-legend button{background:white;color:#172e39}.ac-results .table-scroll{overflow:visible}.ac-results table{min-width:0!important}}
+
+
+/* Home: one clear entry into autonomous research, compact report shortcuts. */
+.home-autonomy .home-auto-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.home-autonomy .home-auto-heading>div{flex:1 1 270px;min-width:0}
+.home-autonomy .home-auto-main{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 18px;text-decoration:none;border:1px solid currentColor;border-radius:10px;font-weight:700}
+.home-autonomy .home-auto-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px;margin-block:16px}
+.home-autonomy .home-auto-links a{display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;gap:6px;min-width:0;min-height:86px;padding:14px;text-decoration:none;border:1px solid currentColor;border-radius:10px;overflow-wrap:anywhere}
+.home-autonomy .home-auto-links a small{font-weight:400;line-height:1.4}
+.home-autonomy .home-auto-links a:hover,.home-autonomy .home-auto-main:hover{box-shadow:0 0 0 2px currentColor}
+.home-autonomy .home-auto-links a:focus-visible,.home-autonomy .home-auto-main:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.home-autonomy .home-auto-system{border-top:1px solid currentColor;padding-top:12px}
+@media(max-width:520px){.home-autonomy .home-auto-main{width:100%;box-sizing:border-box}.home-autonomy .home-auto-links{grid-template-columns:1fr}}
