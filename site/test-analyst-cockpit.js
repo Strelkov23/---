@@ -57,3 +57,14 @@ console.log('Analyst workspace: combined text/status filters, missing observatio
 }
 
 require('./test-analyst-research-queue.js');
+
+{
+ const built='2026-12-02T10:00:00Z',base={schema:1,built,status:'not_scheduled',draft:null};
+ const card=c=>A.autonomy({cloud:c}).find(x=>x.id==='cloud');
+ const prior={at:'2026-12-02T09:00:00Z',status:'unavailable_or_rejected'};
+ assert.equal(card({...base,last_cycle:prior}).state,'review');
+ assert.match(card({...base,last_cycle:prior}).detail,/Последний цикл/);
+ assert.equal(card({...base,last_cycle:{...prior,at:'2027-01-01T00:00:00Z'}}).state,'waiting');
+ assert.equal(card({...base,last_cycle:{...prior,status:'generated'},draft:{generated:prior.at,rows:[{}]}}).state,'ready');
+ console.log('Cloud autonomy overview retains the last valid scheduled-cycle outcome');
+}
