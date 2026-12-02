@@ -68,6 +68,14 @@ def build(out,stamp):
             rows.append(record("discovered",r["title"],r["url"],r["definition"],"World Bank WDI",max(r["values"]),code))
     for key,r in read(out,"economic-external-research.json")["rows"].items():
         rows.append(record("external",r["title"],r["url"],"Препринт; статус рецензирования не подтверждён. "+" · ".join(r.get("topics",[])+r["categories"]+r["authors"]),"arXiv",r["published"],key))
+    from openalex_access import normalize
+    known={normalize(r["code"]) for r in rows if r and r["kind"]=="paper" and normalize(r["code"])}
+    if (out/"economic-doaj-discovery.json").exists():
+        for key,r in read(out,"economic-doaj-discovery.json")["rows"].items():
+            doi=r["doi"]
+            if doi and doi in known:continue
+            if doi:known.add(doi)
+            rows.append(record("external",r["title"],r["url"],"DOAJ; библиографические сведения. "+" · ".join([r["journal"],*r["authors"]]),"DOAJ",r["year"],doi or key))
     for href,r in read(out,"economic-web-crawl.json")["rows"].items():
         rows.append(record("web",r["title"],href,"Рабочее исследование FEDS; найдено "+r["first_seen"][:10]+". Дата публикации не извлечена.","Federal Reserve FEDS"))
     return compile_index(rows,stamp)
