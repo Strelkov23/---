@@ -12,3 +12,23 @@ delete values[2019];assert.equal(B.run(rule,data,2020,2020).rows[0].classificati
 const empty=B.run(rule,{},2000,2001);assert.equal(empty.common,0);assert.equal(empty.summary[0].share,null);
 assert.throws(()=>B.run(rule,data,2021,2020));
 console.log('Diagnostic retrospective sensitivity tests passed');
+
+values[2019]=values[2018]+((2019-1991)%7)+1;
+const screen=B.screen(data,2020);
+assert.equal(screen.rows.length,13);
+assert.equal(Object.values(screen.counts).reduce((a,b)=>a+b,0),13);
+const target=screen.rows.find(r=>r.id===rule.id);
+assert.equal(target.classification,'stable_signal');
+assert.equal(target.eligible,9);
+assert.equal(target.signals,9);
+assert.equal(target.direction,1);
+assert.equal(B.screen({},2020).counts.incomplete,13);
+assert.equal(B.screen({},2020).counts.no_signal,0);
+const previous=B.screen(data,2018);
+values[2025]=-999999999;
+assert.deepEqual(B.screen(data,2018),previous);
+assert.deepEqual(B.run({...rule,a:'fake'},data,2020,2020),B.run(rule,data,2020,2020));
+assert.throws(()=>B.screen(data,2020.5));
+const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'diagnostic-backtest.html'),'utf8');
+for(const id of ['db-screen-year','db-screen-filter','db-screen-table','db-screen-metrics','db-screen-status','db-screen-export'])assert.equal(html.split('id="'+id+'"').length,2,id);
+console.log('Cross-indicator sensitivity screen: missing data, causal time boundaries, canonical rules and UI controls OK');
