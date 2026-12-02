@@ -127,6 +127,7 @@ def refresh_queue(rows,stamp,priority_codes=()):
     new=sorted((x for x in eligible if x[1]["checked"] is None),key=lambda x:x[0])
     regular=sorted((x for x in eligible if x[1]["checked"] is not None and x[1]["status"]!="error"),key=lambda x:(x[1]["checked"],x[0]))
     retry=sorted((x for x in eligible if x[1]["status"]=="error" and x[1]["checked"] is not None),key=lambda x:(x[1]["checked"],x[0]))[:RETRY_BATCH]
+    # Reserve acquisition capacity even when the established catalogue is overdue.
     budget=MAX_BATCH if len(eligible)>30 else BATCH
     selected=[]
     # Interleave new and overdue established rows, reserving limited capacity for retries.
@@ -138,6 +139,8 @@ def refresh_queue(rows,stamp,priority_codes=()):
     used={code for code,_ in targeted}
     regular=[x for x in regular if x[0] not in used]
     new=[x for x in new if x[0] not in used]
+    if new and len(selected)<budget and not any(r["checked"] is None for _,r in selected):
+        selected.append(new.pop(0))
     while len(selected)<budget and (regular or new):
         for pool in (regular,new):
             if pool and len(selected)<budget:selected.append(pool.pop(0))
