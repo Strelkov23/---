@@ -395,6 +395,9 @@ cloud_followup=cloud_research_followup.publish(out,m.now())
 page('cloud-research-followup.html',cloud_research_followup.render(cloud_followup))
 page('cloud-research-history.html',cloud_research_history.render(cloud_history)+'<section><p><a href="cloud-research-followup.html">Открыть очередь проверки исследований</a></p></section>')
 page('cloud-research-drafts.html',cloud_research_drafts.render(cloud_report)+'<section><p><a href="cloud-research-history.html">История облачных исследований</a></p></section>')
+import calibration_centre
+calibration_report=calibration_centre.publish(out,m.now(),dict(forecast=globals().get('adaptive_review'),capacity=globals().get('capacity_review'),labor=globals().get('labor_review'),material=globals().get('material_review'),capital=globals().get('capital_review')))
+page('calibration-centre.html',calibration_centre.render(calibration_report))
 provenance.publish(page,out,m.now())
 import agent_release
 print('Research agent release gate: tasks',agent_release.validate(out))
