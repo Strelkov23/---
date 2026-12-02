@@ -175,7 +175,10 @@ def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=clo
         import calibration_research
         card=calibration_research.evidence_card(calibration)
     cards=evidence(agents,brief,literature,stamp,doaj,[card] if card else ())
-    if card:cards=[card]+cards[:11]
+    if card:
+        papers=[r for r in cards if r["kind"]=="paper"]
+        others=[r for r in cards if r["kind"]!="paper"]
+        cards=[card]+others[:11-len(papers)]+papers
     if not cards:result["status"]="no_evidence";return result
     if endpoint!=ENDPOINT:result["status"]="endpoint_not_approved";return result
     try:
