@@ -12,7 +12,29 @@ NOTE="Черновики языковой модели по открытым з�
 MAX_RESPONSE=65536
 DOAJ_FILE="economic-doaj-discovery.json"
 BASE_HASHES={"economic-ai-agents.json","research-synthesis.json"}
-OPTIONAL_HASHES={"literature.json","calibration-research.json",DOAJ_FILE}
+ACQUISITION_FILE="calibration-acquisition.json"
+OPTIONAL_HASHES={"literature.json","calibration-research.json",DOAJ_FILE,ACQUISITION_FILE}
+def acquisition_cards(report,stamp,previous=None):
+    """Use only the fixed domain contracts, not arbitrary supplied instructions."""
+    from calibration_acquisition import SPECS
+    if report.get("schema")!=1 or report.get("built","")[:10]!=stamp[:10]:raise ValueError("Invalid acquisition report")
+    rows=report["rows"]
+    if len(rows)!=len(SPECS) or {r["id"] for r in rows}!={x[0] for x in SPECS}:raise ValueError("Invalid domains")
+    by={r["id"]:r for r in rows}
+    previous_refs={r["ref"] for r in (previous or {}).get("rows",[])}
+    cards=[]
+    for ident,title,file,sources,need,codes in SPECS:
+        r=by[ident]
+        if r["state"]!="needs_structural_data" or r["admission"]!="not_admitted" or r["required"]!=need or r["title"]!=title or r["source"]!=file:raise ValueError("Invalid domain contract")
+        card=dict(id="signal-acquisition-"+ident,kind="signal",title=title,question=need,limit="Необходимость новых данных, не установленный факт или проверенная гипотеза. Справочные ряды не заменяют структурные коэффициенты.",url="diagnostics.html")
+        cards.append(card)
+    return sorted(cards,key=lambda c:(c["id"] in previous_refs,c["id"]))[:2]
+
+def acquisition_source(card,hashes):
+    if not card.get("id","").startswith("signal-acquisition-"):return True
+    from calibration_acquisition import SPECS
+    return ACQUISITION_FILE in hashes and card.get("kind")=="signal" and card.get("url")=="diagnostics.html" and any(card["id"]=="signal-acquisition-"+i and card.get("title")==title and card.get("question")==need for i,title,file,sources,need,codes in SPECS)
+
 def valid_hashes(hashes):
     return isinstance(hashes,dict) and BASE_HASHES<=set(hashes)<=BASE_HASHES|OPTIONAL_HASHES and all(isinstance(v,str) and re.fullmatch(r"[a-f0-9]{64}",v) for v in hashes.values())
 def paper_source(card,hashes):
@@ -158,6 +180,7 @@ def prior_draft(previous):
         ids=set()
         for c in d["evidence"]:
             if not isinstance(c,dict) or not isinstance(c["id"],str) or c["id"] in ids or not isinstance(c["title"],str) or not isinstance(c["url"],str):return None
+            if not acquisition_source(c,d["hashes"]):return None
             if c.get("kind")=="paper":
                 if not paper_source(c,d["hashes"]) or not normalize(c.get("doi")) or c["url"]!="https://doi.org/"+quote(c["doi"],safe="/") or c.get("scope") not in ("metadata_only","licensed_abstract_excerpt"):return None
                 if c["scope"]=="licensed_abstract_excerpt":
@@ -167,18 +190,23 @@ def prior_draft(previous):
         validate(json.dumps({"drafts":d["rows"]},ensure_ascii=False),d["evidence"])
         return d
     except (OSError,ValueError,TypeError,KeyError,AttributeError):return None
-def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=cloud_request,literature=None,calibration=None,doaj=None):
+def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=cloud_request,literature=None,calibration=None,doaj=None,acquisition=None):
     result=dict(schema=1,built=stamp,note=NOTE,status="not_scheduled",draft=previous)
     if not enabled:return result
     card=None
     if calibration is not None:
         import calibration_research
         card=calibration_research.evidence_card(calibration)
-    cards=evidence(agents,brief,literature,stamp,doaj,[card] if card else ())
-    if card:
+    gaps=[]
+    if acquisition is not None:
+        if ACQUISITION_FILE not in hashes:raise ValueError("Missing acquisition provenance")
+        gaps=acquisition_cards(acquisition,stamp,previous)
+    additional=([card] if card else [])+gaps
+    cards=evidence(agents,brief,literature,stamp,doaj,additional)
+    if additional:
         papers=[r for r in cards if r["kind"]=="paper"]
         others=[r for r in cards if r["kind"]!="paper"]
-        cards=[card]+others[:11-len(papers)]+papers
+        cards=additional+others[:12-len(additional)-len(papers)]+papers
     if not cards:result["status"]="no_evidence";return result
     if endpoint!=ENDPOINT:result["status"]="endpoint_not_approved";return result
     try:
@@ -192,14 +220,18 @@ def publish(out,previous,stamp,enabled,endpoint):
     names=("economic-ai-agents.json","research-synthesis.json","literature.json")
     raw={n:(out/n).read_bytes() for n in names}
     calibration=None
+    acquisition=None
     doaj=None
+    if (out/ACQUISITION_FILE).exists():
+        raw[ACQUISITION_FILE]=(out/ACQUISITION_FILE).read_bytes()
+        acquisition=json.loads(raw[ACQUISITION_FILE])
     if (out/DOAJ_FILE).exists():
         raw[DOAJ_FILE]=(out/DOAJ_FILE).read_bytes()
         doaj=json.loads(raw[DOAJ_FILE])
     if (out/"calibration-research.json").exists():
         raw["calibration-research.json"]=(out/"calibration-research.json").read_bytes()
         calibration=json.loads(raw["calibration-research.json"])
-    report=build(*(json.loads(raw[n]) for n in names[:2]),stamp,{n:provenance.sha(b) for n,b in raw.items()},enabled,endpoint,prior_draft(previous),literature=json.loads(raw[names[2]]),calibration=calibration,doaj=doaj)
+    report=build(*(json.loads(raw[n]) for n in names[:2]),stamp,{n:provenance.sha(b) for n,b in raw.items()},enabled,endpoint,prior_draft(previous),literature=json.loads(raw[names[2]]),calibration=calibration,doaj=doaj,acquisition=acquisition)
     (out/FILE).write_text(json.dumps(report,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     return report
 def render(data):
