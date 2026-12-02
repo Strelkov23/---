@@ -268,6 +268,7 @@ def main():
         browser.close()
     receipt["researchQueue"]=queue.build(receipt,queue.agent_context(args.public,manifest),manifest)
     queue.validate(receipt["researchQueue"],receipt,manifest)
+    receipt["constraintMatrix"]=queue.constraint_matrix(receipt,manifest)
     receipt["researchExecution"]=execution.execute(args.public,manifest,receipt["researchQueue"])
     execution.validate(receipt["researchExecution"],receipt["researchQueue"],manifest)
     receipt["shadowHistory"]=shadow_history(previous,receipt)

@@ -88,6 +88,34 @@ def build(receipt, agents, manifest):
             "counts":{k:sum(t["state"]==k for t in tasks) for k in ("needs_data","review_constraint")},
             "note":"Автоматически сформированные задачи по ограничениям условных сценариев. Назначение модуля не означает выполнения исследования, загрузки новых данных или снятия ограничения."}
 
+def constraint_matrix(receipt, manifest):
+    """Compare the resource screens on the same archive, never claim a joint balance."""
+    if receipt["fingerprint"]!=manifest["data_fingerprint"]:raise ValueError("Mixed constraint archive")
+    cases=receipt["cases"]
+    if len(cases)>8 or len({c["id"] for c in cases})!=len(cases):raise ValueError("Invalid scenario registry")
+    matrix=[]
+    for key,(_,label,owner,priority,source,anchor,action) in RULES.items():
+        required=[source]+(["regional-mining-energy.json"] if key=="regional" else [])
+        cells=[]
+        for c in cases:
+            current=c.get("current") or {}
+            matched=c["state"]=="calculated" and current.get("fingerprint")==receipt["fingerprint"]
+            verified=matched and all(n in current.get("verified",[]) and manifest["files"].get(n,{}).get("sha256") for n in required)
+            state=current.get("checks",{}).get(key,"unknown") if verified else "unknown"
+            if state not in STATES:state="unknown"
+            cells.append({"case":c["id"],"state":state,"inputVerified":bool(verified)})
+        blocked=sum(x["state"]=="constraint" for x in cells)
+        unknown=sum(x["state"]=="unknown" for x in cells)
+        matrix.append({"id":key,"title":label,"owner":owner,"action":action,"href":"scenario.html#"+anchor,
+                       "cells":cells,"blocked":blocked,"unknown":unknown,"within":len(cells)-blocked-unknown})
+    summaries=[]
+    for i,c in enumerate(cases):
+        counts={state:sum(r["cells"][i]["state"]==state for r in matrix) for state in STATES}
+        summaries.append({"id":c["id"],"endYear":c.get("endYear"),"counts":counts,
+                          "screen":"constraint" if counts["constraint"] else "unknown" if counts["unknown"] else "within_separate_screens"})
+    return {"scope":"separate_resource_screens_only","fingerprint":receipt["fingerprint"],"rows":matrix,"cases":summaries,
+            "jointFeasibilityEstablished":False,"financingEstablished":False}
+
 def validate(result, receipt, manifest):
     if result["fingerprint"]!=manifest["data_fingerprint"] or receipt["fingerprint"]!=manifest["data_fingerprint"]:
         raise ValueError("Mixed archive")

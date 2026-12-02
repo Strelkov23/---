@@ -1815,6 +1815,24 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     if(a.admission?.state==="calculated"&&Array.isArray(rows)&&rows.length===4&&rows.every(r=>Number.isInteger(r.added)&&r.added>=0))node("p","Новых экспериментальных наблюдений: "+rows.reduce((s,r)=>s+r.added,0)+". Допуск в основную модель не выполнен.",auditHost);
    }
   }
+  const matrix=d.constraintMatrix;
+  if(matrix?.scope==="separate_resource_screens_only"&&matrix.fingerprint===d.fingerprint&&matrix.jointFeasibilityEstablished===false&&matrix.financingEstablished===false&&Array.isArray(matrix.rows)&&matrix.rows.length===8&&Array.isArray(matrix.cases)&&matrix.cases.length===d.cases.length&&matrix.cases.every((x,i)=>x.id===d.cases[i].id&&Number.isInteger(x.endYear))){
+   const section=node("details","",publicHost);section.id="dev-plan-constraint-matrix";section.open=true;node("summary","Сводка ограничений по ресурсам",section);
+   node("p","Сценарии имеют разные горизонты. Сопоставляются отдельные проверки на одной версии архива, а не единая выполнимость плана или эффект изменения цели. Непроверенные источники не считаются пройденными.",section);
+   const statuses={within:"В пределах модели",constraint:"Ограничение",unknown:"Недостаточно данных"};
+   const wrap=node("div","",section);wrap.className="table-scroll";const table=node("table","",wrap),header=table.createTHead().insertRow();
+   for(const name of ["Ресурс",...matrix.cases.map(x=>String(x.endYear)), "Следующая проверка"])node("th",name,header).scope="col";
+   const body=table.createTBody(),allowed=["investment","labor","sector","capacity","regional","fiscal","programmes","enterprises"];
+   for(const r of matrix.rows){
+    if(!allowed.includes(r.id)||typeof r.title!=="string"||typeof r.action!=="string"||!Array.isArray(r.cells)||r.cells.length!==matrix.cases.length||!r.cells.every((cell,i)=>cell.case===matrix.cases[i].id&&Object.hasOwn(statuses,cell.state)&&typeof cell.inputVerified==="boolean"&&(cell.inputVerified||cell.state==="unknown")))continue;
+    const row=body.insertRow();row.insertCell().textContent=r.title;
+    for(const cell of r.cells)row.insertCell().textContent=statuses[cell.state];
+    const next=row.insertCell();
+    if(r.cells.every(cell=>cell.state==="within"))next.textContent="Нет выявленного ограничения в отдельных проверках";
+    else if(typeof r.href==="string"&&/^scenario\.html#(?:reproduction-plan|dynamic-plan|development-planner)$/.test(r.href))node("a",r.action,next).href=r.href;
+    else next.textContent=r.action;
+   }
+  }
   const rq=d.researchQueue;
   if(rq?.schema===1&&rq.fingerprint===d.fingerprint&&Array.isArray(rq.tasks)&&rq.tasks.length<=10){
    const queueHost=node("details","",publicHost);queueHost.id="dev-plan-research-queue";node("summary","Задачи исследовательских агентов ("+rq.tasks.length+")",queueHost);
