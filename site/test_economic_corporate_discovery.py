@@ -111,3 +111,26 @@ class ProductionSignatureTests(unittest.TestCase):
         d=P.advance(old,"2026-12-01T15:00:00+00:00",True,lambda:("a"*64,P.parse(raw)))
         self.assertEqual(d["status"],"extracted")
         self.assertEqual(d["parser_version"],P.PARSER_VERSION)
+
+class DocumentaryReconciliationTests(unittest.TestCase):
+    def test_exact_documentary_pairs_and_conflicts(self):
+        import json
+        from pathlib import Path
+        import corporate_documentary_reconciliation as R
+        import corporate_polyus_production as P
+        groups=json.loads(Path(__file__).with_name("group-passports.json").read_text())
+        d=P.blank()
+        d.update(built=STAMP,checked=STAMP,success=STAMP,status="extracted",sha256="a"*64,rows=[
+            dict(metric="gold_output",year=2025,unit="тыс. унций",value=2528.8),
+            dict(metric="capex",year=2025,unit="млн долл. США",value=2180),
+            dict(metric="overburden",year=2025,unit="тыс. м³",value=189465)])
+        result=R.collect(d,groups,STAMP,{})
+        self.assertEqual(len(result["rows"]),3)
+        self.assertTrue(all(x["state"]=="matched_documentary" and x["delta"]==0 and x["admission"]=="not_admitted" for x in result["rows"]))
+        d["rows"][0]["value"]=2529.0
+        self.assertEqual(R.collect(d,groups,STAMP,{})["rows"][0]["state"],"review_difference")
+        d["status"]="error"
+        self.assertTrue(all(x["state"]=="cached" for x in R.collect(d,groups,STAMP,{})["rows"]))
+        empty=P.blank();empty["built"]=STAMP
+        self.assertTrue(all(x["state"]=="missing" for x in R.collect(empty,groups,STAMP,{})["rows"]))
+        self.assertIn("не допуск",R.render(result))
