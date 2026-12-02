@@ -82,6 +82,18 @@ def exact_observations(data, codes, closed):
                            source=source,dataset=OBS,kind="reference_observation"))
     return result
 
+def reference_unit(code,row):
+    """Resolve only an explicitly documented missing provider unit.
+    Keep the raw archive intact; never infer units from numerical scale.
+    """
+    unit=row.get("unit")
+    if isinstance(unit,str) and unit.strip():return unit,"provider_field"
+    if unit!="" or code!="NE.GDI.FTOT.KD":return "","unavailable"
+    definition=row.get("definition")
+    if row.get("title")=="Gross fixed capital formation (constant 2015 US$)" and isinstance(definition,str) and all(p in definition for p in ("This indicator is expressed in constant prices","The reference year for this adjustment is 2015.","This indicator is expressed in United States dollars.")):
+        return "constant 2015 US$","provider_title_and_definition"
+    return "","unavailable"
+
 def discovered_observations(data,codes,closed):
     result=[]
     for code in codes:
@@ -90,7 +102,7 @@ def discovered_observations(data,codes,closed):
         years=[int(y) for y in r["values"] if 1991<=int(y)<=closed]
         if not years:continue
         year=max(years)
-        result.append(dict(code=code,title=r["title"],unit=r["unit"],year=year,value=r["values"][str(year)],
+        result.append(dict(code=code,title=r["title"],unit=reference_unit(code,r)[0],year=year,value=r["values"][str(year)],
                            observations=len(years),source=r["url"],dataset=WDI,kind="reference_observation"))
     return result
 
@@ -126,9 +138,10 @@ def observation_admission(normalized,discovered,codes,closed):
             row["candidateYears"]=len(incoming)
             if not incoming:
                 out.append(row);continue
-            if not all(isinstance(candidate.get(k),str) and candidate[k].strip() for k in ("title","unit","definition","success")):
+            unit,unit_origin=reference_unit(code,candidate)
+            if not unit or not all(isinstance(candidate.get(k),str) and candidate[k].strip() for k in ("title","definition","success")):
                 row["state"]="insufficient_metadata"
-            elif identities and (candidate["title"],candidate["unit"]) not in identities:
+            elif identities and (candidate["title"],unit) not in identities:
                 row["state"]="conflict"
             else:
                 shared=set(known)&set(incoming)
@@ -152,7 +165,9 @@ def reference_supplement(normalized,discovered,admission,source_info,closed):
             candidate=discovered["rows"][code]
             values={y:str(Decimal(str(v))) for y,v in sorted(candidate["values"].items()) if 1991<=int(y)<=closed and y not in known}
             if len(values)!=screen["newYears"] or any(len(v)>80 for v in values.values()):continue
-            series.append(dict(code=code,title=candidate["title"],unit=candidate["unit"],definition=candidate["definition"],source=candidate["url"],success=candidate["success"],territory="Россия",frequency="annual",kind="fact",values=values,state=screen["state"],planningEligible=False))
+            unit,unit_origin=reference_unit(code,candidate)
+            if not unit:continue
+            series.append(dict(code=code,title=candidate["title"],unit=unit,unitOrigin=unit_origin,definition=candidate["definition"],source=candidate["url"],success=candidate["success"],territory="Россия",frequency="annual",kind="fact",values=values,state=screen["state"],planningEligible=False))
     return dict(scope="reference_supplement_only",sourceHashes=hashes,series=series,seriesCount=len(series),observationCount=sum(len(r["values"]) for r in series),planningEligibleCount=0)
 
 SHADOW_SCOPE="retrospective_extension_check_only"
@@ -305,6 +320,10 @@ def validate(result,queue,manifest):
         code=r.get("code");screen=eligible.get(code)
         if set(hashes)!={OBS,WDI} or code in seen or not screen or r.get("state")!=screen["state"] or r.get("planningEligible") is not False or (r.get("territory"),r.get("frequency"),r.get("kind"))!=("Россия","annual","fact") or not all(isinstance(r.get(k),str) and r[k].strip() for k in ("title","unit","definition","success")) or r.get("source")!="https://api.worldbank.org/v2/country/RUS/indicator/"+code+"?format=json&per_page=200":
             raise ValueError("Invalid supplemental series")
+        if "unitOrigin" in r:
+            origin=r["unitOrigin"]
+            if origin not in ("provider_field","provider_title_and_definition") or origin=="provider_title_and_definition" and reference_unit(code,{**r,"unit":""})!=(r["unit"],origin):
+                raise ValueError("Invalid reference unit provenance")
         values=r.get("values")
         if not isinstance(values,dict) or not values or len(values)!=screen["newYears"] or any(not isinstance(y,str) or len(y)!=4 or not y.isascii() or not y.isdecimal() or not 1991<=int(y)<=result["closedYear"] or not isinstance(v,str) or len(v)>80 or finite_number(v) is None for y,v in values.items()):
             raise ValueError("Invalid supplemental observations")
