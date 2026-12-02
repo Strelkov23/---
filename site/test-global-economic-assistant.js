@@ -3517,3 +3517,20 @@ console.log("16 agent coordination checks passed");}
  A.equal(C.localKnowledgeLookup(index,"Кратко объясни",S,true).hits.length,0);
  console.log("Extended economic knowledge routing and wrapper normalization checks passed");
 }
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const names=["research-hypotheses.json","economic-ai-diagnostics.json","compare.json","catalog.json"],hashes=Object.fromEntries(names.map(n=>[n,"a".repeat(64)])),manifest={files:Object.fromEntries(names.map(n=>[n,{sha256:hashes[n]}]))};
+ const row={id:"manufacturing-2025",rule:"manufacturing",year:2025,state:"no_longer_signal",hypothesis:"Изменение реального конечного спроса связано с изменением выпуска обработки.",original_value:100,current_value:1,unit:"п.п.",causal_test:"not_run"};
+ const report={schema:1,hashes,rows:[row]};
+ const cards=C.premiseCards(report,manifest,"Гипотезы о промышленности");
+ A.equal(cards.length,1);A.equal(cards[0].id,"knowledge-1");A.equal(cards[0].href,"research-hypotheses.html#premise-recheck-manufacturing-2025");
+ A.match(cards[0].description,/Сигнал больше не воспроизводится/);A.match(cards[0].limit,/Гипотеза не доказана и не опровергнута/);
+ A.equal(C.premiseCards(report,manifest,"Гипотезы об инфляции").length,0);
+ A.equal(C.premiseCards(report,manifest,"Гипотезы за 2024 год").length,0);
+ A.equal(C.premiseCards(report,manifest,"Что такое промышленность?").length,0);
+ A.equal(C.localKnowledgeQuestion("Какие гипотезы проверялись?"),true);
+ A.throws(()=>C.premiseCards({...report,rows:[{...row,causal_test:"proved"}]},manifest,"Гипотезы"));
+ A.throws(()=>C.premiseCards({...report,hashes:{...hashes,"compare.json":"b".repeat(64)}},manifest,"Гипотезы"));
+ console.log("Assistant retrieves relevant historical statistical checks without promoting causal hypotheses");
+}
