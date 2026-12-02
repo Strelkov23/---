@@ -241,6 +241,7 @@ for f in ["iv-lab-nav.js","iv-scenario-store.js","iv-energy-structure.js","iv-or
     shutil.copy(f,out/f)
 shutil.copy("analyst-research-queue.js",out/"analyst-research-queue.js")
 shutil.copy("horizon-calendar.js",out/"horizon-calendar.js")
+shutil.copy("horizon-requirements.js",out/"horizon-requirements.js")
 shutil.copy("sector-momentum.js",out/"sector-momentum.js")
 shutil.copy("sector-disparities.js",out/"sector-disparities.js")
 shutil.copy("sector-potential.js",out/"sector-potential.js")
