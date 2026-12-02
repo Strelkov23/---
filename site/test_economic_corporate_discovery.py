@@ -76,3 +76,27 @@ class PolyusTests(unittest.TestCase):
         self.assertEqual(d["rows"],rows)
         self.assertIn("Сохранённая редакция",P.render(d))
 if __name__=="__main__":unittest.main()
+
+class ProductionRecoveryTests(unittest.TestCase):
+    def test_caption_and_ambiguous_context(self):
+        import corporate_production as P
+        raw=ProductionTests().fixture()
+        title=("<h3>"+P.TITLE+"</h3><table>").encode()
+        alternate=raw.replace(title,("<table><caption>"+P.TITLE+"</caption>").encode(),1)
+        self.assertEqual(P.parse(alternate),P.parse(raw))
+        sales=raw.split(b"<table>",1)[1].split(b"</table>",1)[0]
+        self.assertRaises(P.ParseError,P.parse,raw+("<h3>"+P.TITLE+"</h3><table>").encode()+sales+b"</table>")
+    def test_retry_after_upgrade_only_once(self):
+        import corporate_production as P
+        old=P.blank();old.pop("parser_version")
+        old.update(status="error",checked=STAMP,error="ValueError")
+        calls=[]
+        def fail():
+            calls.append(1)
+            raise P.ParseError("table_context_missing")
+        d=P.advance(old,"2026-12-01T15:00:00+00:00",True,fail)
+        self.assertEqual(d["parser_version"],2)
+        self.assertEqual(d["error"],"table_context_missing")
+        self.assertEqual(len(calls),1)
+        P.advance(d,"2026-12-02T15:00:00+00:00",True,fail)
+        self.assertEqual(len(calls),1)

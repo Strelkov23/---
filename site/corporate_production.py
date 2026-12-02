@@ -8,6 +8,9 @@ from economic_corporate_monitor import fetch_html,clock,Blocked
 FILE="corporate-production.json"
 URL="https://ar2025.phosagro.ru/perfomance-review/operational-performance/"
 YEARS=(2023,2024,2025)
+PARSER_VERSION=2
+class ParseError(ValueError):
+    pass
 LABELS={"dap/map":"dap_map","npk":"npk","nps":"nps","app":"app","mcp":"mcp","итого":"total"}
 TITLE="объем производства фосфорсодержащих удобрений и кормового монокальцийфосфата, тыс. т"
 NOTE="ФосАгро: кандидаты из таблицы выпуска фосфорсодержащих удобрений и кормового монокальцийфосфата, тыс. т. Не продажи, не общероссийская статистика; автоматического допуска в модели нет."
@@ -15,18 +18,20 @@ def norm(s):
     return " ".join(unicodedata.normalize("NFKC",s).casefold().replace("ё","е").split())
 class Tables(HTMLParser):
     def __init__(self):
-        super().__init__(convert_charrefs=True);self.context=[];self.tables=[];self.table=None;self.row=None;self.cell=None;self.skip=0
+        super().__init__(convert_charrefs=True);self.context=[];self.tables=[];self.table=None;self.row=None;self.cell=None;self.skip=0;self.caption=None
     def handle_starttag(self,tag,attrs):
         if tag in ("script","style","template"):self.skip+=1;return
         if self.skip:return
         if tag=="table":
             if self.table is not None:raise ValueError("Nested tables")
             self.table=(norm(" ".join(self.context))[-600:],[]);self.context=[]
+        elif tag=="caption" and self.table is not None:self.caption=[]
         elif tag=="tr" and self.table is not None:self.row=[]
         elif tag in ("td","th") and self.row is not None:self.cell=[]
     def handle_data(self,data):
         if self.skip:return
         if self.cell is not None:self.cell.append(data)
+        elif self.caption is not None:self.caption.append(data)
         elif self.table is None:
             self.context.append(data);self.context=self.context[-100:]
     def handle_endtag(self,tag):
@@ -36,6 +41,8 @@ class Tables(HTMLParser):
             self.row.append(norm(" ".join(self.cell)));self.cell=None
         elif tag=="tr" and self.row is not None:
             self.table[1].append(self.row);self.row=None
+        elif tag=="caption" and self.caption is not None:
+            self.table=(self.table[0]+" "+norm(" ".join(self.caption)),self.table[1]);self.caption=None
         elif tag=="table" and self.table is not None:
             self.tables.append(self.table);self.table=None
 def number(x):
@@ -54,19 +61,27 @@ def parse(raw,charset="utf-8"):
     if not isinstance(raw,bytes) or not 0<len(raw)<=2000000:raise ValueError("Invalid HTML")
     p=Tables();p.feed(raw.decode(charset,errors="strict"));p.close()
     tables=[t for context,t in p.tables if TITLE in context]
-    if len(tables)!=1:raise ValueError("Production table context missing or ambiguous")
-    table=tables[0]
-    if not any(len(r)==5 and r[:4]==["показатель","2023","2024","2025"] and "2025/2024" in r[4] and "%" in r[4] for r in table):raise ValueError("Missing year header")
+    if not tables:raise ParseError("table_context_missing")
+    def header(r):return len(r)==5 and r[:4]==["показатель","2023","2024","2025"] and "2025/2024" in r[4] and "%" in r[4]
+    # A separate responsive header table may precede the data table. Only
+    # discard candidates containing exclusively the exact expected header.
+    candidates=[t for t in tables if not t or not all(header(r) for r in t)]
+    if len(candidates)!=1:raise ParseError("table_ambiguous")
+    table=candidates[0]
+    if not any(header(r) for r in table):raise ParseError("year_header_missing")
     rows=[]
     for label,metric in LABELS.items():
         matches=[r for r in table if r and r[0]==label]
-        if len(matches)!=1 or len(matches[0])!=5:raise ValueError("Missing or duplicate product")
+        if len(matches)!=1 or len(matches[0])!=5:raise ParseError("product_row_missing_or_duplicate")
         for y,v in zip(YEARS,matches[0][1:4]):rows.append(dict(metric=metric,year=y,value=float(number(v))))
-    check_rows(rows);return rows
+    try:check_rows(rows)
+    except ValueError as e:raise ParseError("production_totals_invalid") from e
+    return rows
 def blank():
-    return dict(schema=1,built=None,url=URL,note=NOTE,status="waiting",checked=None,success=None,sha256=None,rows=[],error=None)
+    return dict(schema=1,built=None,url=URL,note=NOTE,status="waiting",parser_version=PARSER_VERSION,checked=None,success=None,sha256=None,rows=[],error=None)
 def validate(d):
     if d.get("schema")!=1 or d.get("url")!=URL or d.get("note")!=NOTE or d.get("status") not in ("waiting","extracted","error","blocked"):raise ValueError("Invalid ledger")
+    if d.get("parser_version",1) not in (1,PARSER_VERSION):raise ValueError("Invalid parser version")
     for k in ("checked","success"):
         if d[k] is not None:clock(d[k])
     if d["rows"]:
@@ -78,13 +93,14 @@ def fetch():
     r=fetch_html(URL);return provenance.sha(r.raw),parse(r.raw,r.charset)
 def advance(d,stamp,refresh,loader=fetch):
     validate(d);now=clock(stamp);d["built"]=stamp
-    if not refresh or d["checked"] and now-clock(d["checked"])<timedelta(days=30 if d["status"]=="extracted" else 7):return d
-    d["checked"]=stamp
+    retry_after_upgrade=d.get("parser_version",1)<PARSER_VERSION and d["status"]=="error"
+    if not refresh or (not retry_after_upgrade and d["checked"] and now-clock(d["checked"])<timedelta(days=30 if d["status"]=="extracted" else 7)):return d
+    d["checked"]=stamp;d["parser_version"]=PARSER_VERSION
     try:
         sha,rows=loader()
         proposed=dict(d,success=stamp,sha256=sha,rows=rows,status="extracted",error=None)
         validate(proposed);d=proposed
-    except Exception as e:d.update(status="blocked" if isinstance(e,Blocked) else "error",error=type(e).__name__)
+    except Exception as e:d.update(status="blocked" if isinstance(e,Blocked) else "error",error=str(e) if isinstance(e,ParseError) else type(e).__name__)
     return validate(d)
 def publish(page,out,previous,stamp,refresh):
     d=blank();p=previous/FILE
@@ -101,7 +117,7 @@ def render(d):
     e=lambda v:html.escape(str(v if v is not None else "—"),quote=True)
     names={"dap_map":"DAP/MAP","npk":"NPK","nps":"NPS","app":"APP","mcp":"MCP","total":"Итого"}
     states={"waiting":"Ожидает загрузки","extracted":"Извлечено; требуется проверка","blocked":"Доступ ограничен","error":"Не удалось получить или проверить таблицу"}
-    parts=['<section class="mast"><h1>Производственные данные предприятий</h1><p>'+e(NOTE)+'</p><p><a href="'+URL+'">Операционный отчёт ФосАгро</a> · <a href="'+FILE+'">JSON</a> · <a href="company-atlas.html">Атлас предприятий</a></p><p>'+e(states[d["status"]])+' · последний успех: '+e(d["success"])+'</p></section><section><h2>Годовой выпуск, тыс. т</h2>']
+    parts=['<section class="mast"><h1>Производственные данные предприятий</h1><p>'+e(NOTE)+'</p><p><a href="'+URL+'">Операционный отчёт ФосАгро</a> · <a href="'+FILE+'">JSON</a> · <a href="company-atlas.html">Атлас предприятий</a></p><p>'+e(states[d["status"]])+' · последний успех: '+e(d["success"])+'</p><p>Код последней ошибки: '+e(d["error"])+'</p></section><section><h2>Годовой выпуск, тыс. т</h2>']
     if d["rows"]:
         if d["status"]!="extracted":parts.append('<p>Показана последняя сохранённая редакция после ошибки обновления.</p>')
         parts.append('<p>Хеш исходного HTML: '+e(d["sha256"])+'</p><div class="table-scroll"><table><thead><tr><th>Продукт</th>'+''.join('<th>'+str(y)+'</th>' for y in YEARS)+'</tr></thead><tbody>')
