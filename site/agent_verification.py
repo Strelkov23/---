@@ -76,6 +76,8 @@ def publish(out,stamp):
             part.append(item("signal_source",source["id"],source["title"],[("sha256",source["source_sha256"]==files.get(source["source_file"]))]))
         return part
     audit("sector",sectors);audit("signal",signals);audit("forecast",lambda:check_forecasts(read("forecast.json"),read("compare.json")))
+    import macro_audit
+    audit("macro",lambda:macro_audit.audit(read("economic-ai-diagnostics.json"),read("compare.json"),read("catalog.json")))
     result=dict(schema=1,built=stamp,note=NOTE,files=files,domains=domains,rows=rows,counts={k:sum(r["state"]==k for r in rows) for k in ("reproduced","mismatch")})
     (out/"agent-verification.json").write_text(json.dumps(result,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     return result
