@@ -78,6 +78,6 @@ def render(d):
     labels={"retained":"Сигнал сохранён","revised_signal":"Сигнал сохранён, значение пересмотрено","no_longer_signal":"Сигнал больше не воспроизводится","unavailable":"Недостаточно данных","source_changed":"Изменился паспорт источника"}
     parts=['<section><h2>Повторные проверки статистических оснований</h2><p>'+e(NOTE)+'</p><p><a href="'+FILE+'">Журнал JSON</a> · Сохранено до '+str(LIMIT)+' исходных наблюдений.</p><div class="table-scroll"><table><thead><tr><th>Гипотеза</th><th>Год</th><th>Первоначальное значение</th><th>Текущая редакция</th><th>Состояние основания</th></tr></thead><tbody>']
     for r in d["rows"]:
-        parts.append('<tr>'+''.join('<td>'+e(v)+'</td>' for v in (r["hypothesis"],r["year"],r["original_value"],r["current_value"],labels[r["state"]]))+'</tr>')
+        parts.append('<tr id="premise-recheck-'+e(r["id"])+'">'+''.join('<td>'+e(v)+'</td>' for v in (r["hypothesis"],r["year"],r["original_value"],r["current_value"],labels[r["state"]]))+'</tr>')
     if not d["rows"]:parts.append('<tr><td colspan="5">Нет сохранённых оснований.</td></tr>')
     return ''.join(parts)+'</tbody></table></div></section>'
