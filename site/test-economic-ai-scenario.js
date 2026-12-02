@@ -445,6 +445,16 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  const rf={coverageComplete:true,productScreen:{state:"calculated",scenarios:[{revenueGrowth:3,state:"conditional",alternative:{growth:.5,within:true,minimumDemandFraction:1,regional:[{within:true}],product:{within:true}}},{revenueGrowth:5,state:"conditional",alternative:{growth:.7,within:true,minimumDemandFraction:1,regional:[{within:true}],product:{within:true}}}]}};
  const r=core.developmentDecisions(plan,review,alt,io,rf);
  assert.equal(r.bestGrowth,.7);assert.deepEqual(r.preferred,["product-5"]);
+ assert.deepEqual(r.frontier.rows,[{id:"product-3",growth:.5,revenueGrowth:3},{id:"product-5",growth:.7,revenueGrowth:5}]);
+ const equal=structuredClone(rf);equal.productScreen.scenarios[1].alternative.growth=.5;
+ const same=core.developmentDecisions(plan,review,alt,io,equal);
+ assert.deepEqual(same.frontier.rows,[{id:"product-3",growth:.5,revenueGrowth:3}]);
+ assert.deepEqual(same.frontier.dominated,["product-5"]);
+ assert.equal(same.frontier.financingEstablished,false);
+ assert.equal(core.developmentDecisions(plan,review,alt,io,{...rf,coverageComplete:false}).frontier.rows.length,0);
+ const packet=core.developmentDecisionEvidence({decisions:r,fingerprint:"a".repeat(64),source:{sha256:"b".repeat(64)}});
+ assert.equal(packet.cards.length,5);
+ assert.throws(()=>core.developmentDecisionEvidence({decisions:{...r,frontier:{...r.frontier,dominated:["product-3"]}},fingerprint:"a".repeat(64),source:{sha256:"b".repeat(64)}}));
  assert.equal(r.rows[0].checks[0].state,"constraint");
  assert.ok(r.rows.every(x=>x.financingEstablished===false&&x.integratedFeasibilityEstablished===false));
  assert.equal(core.developmentDecisions(plan,review,alt,io,{...rf,coverageComplete:false}).selection,"not_established");
