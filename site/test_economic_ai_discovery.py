@@ -78,6 +78,25 @@ class DiscoveryTests(unittest.TestCase):
         rows[priority[0]].update(status="ok",checked=STAMP)
         self.assertNotIn(priority[0],[c for c,_ in refresh_queue(rows,STAMP,priority)])
         self.assertEqual(planning_codes(["NY.TEST",priority[1],priority[1]]),(priority[1],))
+    def test_unresolved_existing_indicators_use_weekly_cooldown(self):
+        labor="SL.TLF.TOTL.IN"
+        investment="NE.GDI.FTOT.ZS"
+        debt="GC.DOD.TOTL.GD.ZS"
+        rows={
+            labor:dict(status="ok",checked="2026-11-20T03:17:00+00:00"),
+            investment:dict(status="empty",checked="2026-11-20T03:17:00+00:00"),
+            debt:dict(status="ok",checked="2026-11-21T03:17:00+00:00"),
+            "NY.ORDINARY":dict(status="ok",checked="2026-11-20T03:17:00+00:00"),
+        }
+        self.assertEqual(refresh_queue(rows,STAMP),[])
+        self.assertEqual([code for code,_ in refresh_queue(rows,STAMP,[labor,investment,debt])],[labor,investment])
+        rows[labor]["checked"]=STAMP
+        rows[investment]["checked"]=STAMP
+        self.assertEqual(refresh_queue(rows,STAMP,[labor,investment,debt]),[])
+        # The faster interval ceases as soon as a code is no longer requested.
+        rows[debt]["checked"]="2026-11-19T03:17:00+00:00"
+        self.assertEqual(refresh_queue(rows,STAMP,[]),[])
+        self.assertEqual([code for code,_ in refresh_queue(rows,STAMP,[debt])],[debt])
     def test_targeted_catalogue_import(self):
         code="SL.TLF.TOTL.IN"
         def catalogue(page):
