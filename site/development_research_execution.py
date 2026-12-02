@@ -179,6 +179,8 @@ def shadow_validation(normalized,supplement,closed):
             while known.get(origin-len(history)) is not None:history.append(known[origin-len(history)])
             history.reverse()
             if len(history)<SHADOW_MIN_TRAIN:continue
+            train_count=len(history)
+            first,last_initial=history[0],history[-1]
             rows=[]
             for year in range(origin+1,min(closed,origin+SHADOW_MAX_YEARS)+1):
                 if str(year) not in s["values"]:break
@@ -189,7 +191,7 @@ def shadow_validation(normalized,supplement,closed):
                 rows.append(dict(year=year,actual=actual,last=last,drift=drift))
                 history.append(actual)
             if rows:
-                out.append(dict(code=code,origin=origin,unit=s["unit"],rows=rows,mae=shadow_metrics(rows),planningEligible=False))
+                out.append(dict(code=code,origin=origin,unit=s["unit"],trainCount=train_count,first=first,lastInitial=last_initial,rows=rows,mae=shadow_metrics(rows),planningEligible=False))
     return dict(scope=SHADOW_SCOPE,series=out,planningEligibleCount=0)
 
 def corporate_candidates(data,closed):
@@ -299,10 +301,17 @@ def validate(result,queue,manifest):
             if not source or code in codes or trial.get("planningEligible") is not False or trial.get("unit")!=source["unit"] or type(origin) is not int or not 1995<=origin<result["closedYear"] or not isinstance(rows,list) or not 1<=len(rows)<=SHADOW_MAX_YEARS:
                 raise ValueError("Invalid shadow trial")
             codes.add(code)
+            count=trial.get("trainCount")
+            first,last=trial.get("first"),trial.get("lastInitial")
+            if type(count) is not int or not SHADOW_MIN_TRAIN<=count<=origin-1990 or any(type(v) not in (int,float) or not math.isfinite(v) for v in (first,last)):
+                raise ValueError("Invalid shadow training summary")
             for i,row in enumerate(rows,1):
                 year=origin+i
                 if row.get("year")!=year or year>result["closedYear"] or str(year) not in source["values"] or any(type(row.get(k)) not in (int,float) or not math.isfinite(row[k]) or abs(row[k])>1e100 for k in ("actual","last","drift")) or row["actual"]!=finite_number(source["values"][str(year)]) or i>1 and row["last"]!=rows[i-2]["actual"]:
                     raise ValueError("Invalid shadow observation")
+                if row["last"]!=last or row["drift"]!=last+(last-first)/(count+i-2):
+                    raise ValueError("Invalid shadow forecast")
+                last=row["actual"]
             if trial.get("mae")!=shadow_metrics(rows):raise ValueError("Invalid shadow score")
     acquisition=result.get("acquisition")
     if acquisition is not None:
