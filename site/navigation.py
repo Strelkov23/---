@@ -152,6 +152,22 @@ GROUPS=(
   ("updates.html","Журнал обновлений","Изменения данных между сохранёнными версиями."),
  ))
 )
+# Curated starting points; every existing catalogue destination remains accessible.
+QUICK={
+ "monitoring":("index.html#archive","week.html","news-map.html"),
+ "data-centre":("data-registry.html","economic-map.html","historical.html"),
+ "sectors":("company-atlas.html","sector-passports.html","atlas.html"),
+ "analysis-centre":("analyst-cockpit.html","diagnostics.html","scenario.html"),
+ "research-centre":("papers.html","research-hypotheses.html","cloud-research-drafts.html"),
+ "quality-centre":("freshness.html","reproducibility.html","methodology.html"),
+}
+def ordered_items(group):
+    key,_,_,items=group
+    by={r[0]:r for r in items}
+    preferred=QUICK[key]
+    if len(by)!=len(items) or len(set(preferred))!=3 or not all(h in by for h in preferred):
+        raise ValueError("Invalid featured navigation: "+key)
+    return tuple(by[h] for h in preferred)+tuple(r for r in items if r[0] not in preferred)
 def a(href,label,active=False):
     return '<a href="'+escape(href,quote=True)+'"'+(' aria-current="page"' if active else '')+'>'+escape(label)+'</a>'
 def current_group(page):
@@ -162,21 +178,24 @@ def current_group(page):
     return next((g for g in GROUPS if any(href==page for href,_,_ in g[3])),None)
 def primary(page):
     group=current_group(page)
-    return a("index.html","Главная",page=="index.html")+a("economic-map.html","Карта России",page=="economic-map.html")+a("economic-search.html","Поисковик",page=="economic-search.html")+a("search.html","Поиск",page=="search.html")+''.join(a(g[0]+".html",g[1],g==group and page!="economic-map.html") for g in GROUPS)
+    return a("index.html","Главная",page=="index.html")+a("analyst-cockpit.html","Кабинет аналитика",page=="analyst-cockpit.html")+a("economic-map.html","Карта России",page=="economic-map.html")+a("economic-search.html","Поисковик",page=="economic-search.html")+a("search.html","Поиск",page=="search.html")+''.join(a(g[0]+".html",g[1],g==group and page not in ("economic-map.html","analyst-cockpit.html")) for g in GROUPS)
 def secondary(page):
     g=current_group(page)
     if not g:return ""
-    key,label,_,items=g
+    key,label,_,_=g
+    items=ordered_items(g)
     quick=[item for i,item in enumerate(items) if i<3 or item[0]==page]
     rest=[item for item in items if item not in quick]
     links=lambda seq:''.join(a(href,title,href==page) for href,title,_ in seq)
     more='<details class="section-more"><summary>Все инструменты раздела ('+str(len(items))+')</summary><div>'+links(rest)+'</div></details>' if rest else ''
     return '<nav class="section-nav" aria-label="Раздел '+escape(label,quote=True)+'"><span>Раздел: '+a(key+".html",label,page==key+".html")+'</span><div>'+links(quick)+'</div>'+more+'</nav>'
 def cards():
-    return '<section class="section-directory" aria-label="Разделы портала"><h2>Выберите направление работы</h2><div class="portal-grid">'+''.join('<article><h3>'+a(g[0]+".html",g[1])+'</h3><p>'+escape(g[2])+'</p><p class="portal-quick">'+ ' · '.join(a(h,t) for h,t,_ in g[3][:2])+'</p></article>' for g in GROUPS)+'</div></section>'
+    return '<section class="section-directory" aria-label="Разделы портала"><h2>Выберите направление работы</h2><div class="portal-grid">'+''.join('<article><h3>'+a(g[0]+".html",g[1])+'</h3><p>'+escape(g[2])+'</p><p class="portal-quick">'+ ' · '.join(a(h,t) for h,t,_ in ordered_items(g)[:2])+'</p></article>' for g in GROUPS)+'</div></section>'
 def publish(page):
-    for key,label,desc,items in GROUPS:
-        body='<section class="mast"><p class="kicker">Экономический обзор · раздел</p><h1>'+escape(label)+'</h1><p>'+escape(desc)+'</p></section><section class="hub-filter"><label for="hub-query">Найти инструмент в разделе</label><input id="hub-query" type="search" placeholder="Название, показатель или задача" autocomplete="off"><p id="hub-status" role="status">Инструментов: '+str(len(items))+'</p></section><section class="portal-grid hub-grid" id="hub-tools">'+''.join('<article><h2>'+a(href,title)+'</h2><p>'+escape(note)+'</p></article>' for href,title,note in items)+'</section>'
+    for group in GROUPS:
+        key,label,desc,_=group
+        items=ordered_items(group)
+        body='<section class="mast"><p class="kicker">Экономический обзор · раздел</p><h1>'+escape(label)+'</h1><p>'+escape(desc)+'</p></section><section class="hub-filter"><label for="hub-query">Найти инструмент в разделе</label><input id="hub-query" type="search" placeholder="Название, показатель или задача" autocomplete="off"><p id="hub-status" role="status">Инструментов: '+str(len(items))+'</p></section><section class="portal-grid hub-grid" id="hub-tools">'+''.join('<article data-task-terms="'+escape(" ".join(TASK_QUERIES.get(href,())),quote=True)+'">'+('<p class="kicker">Быстрый старт</p>' if i<3 else '')+'<h2>'+a(href,title)+'</h2><p>'+escape(note)+'</p></article>' for i,(href,title,note) in enumerate(items))+'</section>'
         page(key+".html",body)
 
 # V.4: curated questions and synonyms on existing catalogue destinations.
