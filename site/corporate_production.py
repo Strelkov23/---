@@ -117,7 +117,9 @@ def publish(page,out,previous,stamp,refresh):
     (out/FILE).write_text(json.dumps(d,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     import corporate_polyus_production as polyus
     gold=polyus.publish(out,previous,stamp,refresh)
-    page("corporate-production.html",render(d)+polyus.render(gold))
+    import corporate_documentary_reconciliation as reconciliation
+    checked=reconciliation.publish(out,stamp)
+    page("corporate-production.html",render(d)+polyus.render(gold)+reconciliation.render(checked))
 def render(d):
     e=lambda v:html.escape(str(v if v is not None else "—"),quote=True)
     names={"dap_map":"DAP/MAP","npk":"NPK","nps":"NPS","app":"APP","mcp":"MCP","total":"Итого"}
