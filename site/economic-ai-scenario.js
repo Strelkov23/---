@@ -1838,7 +1838,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     const admission=ex.admission,supplement=ex.referenceSupplement;
     if(admission?.scope==="reference_admission_screen_only"&&Array.isArray(admission.rows)&&admission.rows.length<=16&&admission.planningEligibleCount===0){
      const screen=node("details","",detail);screen.id="dev-plan-reference-admission";node("summary","Проверка новых статистических рядов",screen);
-     const names={already_registered:"Уже зарегистрирован",candidate_extension:"Кандидат на расширение",candidate_new_series:"Кандидат: новый ряд",conflict:"Противоречие",insufficient_metadata:"Недостаточно метаданных",no_candidate:"Нет нового наблюдения",inputs_unavailable:"Недоступна база сверки"};
+     const names={already_registered:"Уже зарегистрирован",candidate_extension:"Кандидат на расширение",candidate_new_series:"Кандидат: новый ряд",conflict:"Противоречие",unverified_overlap:"Нет общих периодов для сверки",insufficient_metadata:"Недостаточно метаданных",no_candidate:"Нет нового наблюдения",inputs_unavailable:"Недоступна база сверки"};
      for(const r of admission.rows)if(typeof r.code==="string"&&Object.hasOwn(names,r.state))node("p",r.code+" — "+names[r.state],screen);
      if(supplement?.scope==="reference_supplement_only"&&supplement.planningEligibleCount===0&&Array.isArray(supplement.series)&&supplement.series.length<=16){
       node("p","Справочное дополнение: "+supplement.seriesCount+" рядов, "+supplement.observationCount+" новых наблюдений. Исходный архив не изменён. В расчётное ядро не допущены.",screen);
