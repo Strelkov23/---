@@ -107,4 +107,38 @@ class PlanningTests(unittest.TestCase):
         bad=deepcopy(c);bad["rows"][0]["routes"][0]["blockers"]=["arithmetic"]
         with self.assertRaises(ValueError):crosscheck(bad,s)
 
+
+class MacroAuditTests(unittest.TestCase):
+    def test_paired_annual_signal(self):
+        import macro_audit as M
+        a,b,op=M.RULES["manufacturing"]
+        x={str(y):10+(y%4)**2 for y in range(2010,2026)}
+        x["2025"]=100
+        data={a:{"values":x},b:{"values":{str(y):5 for y in range(2010,2026)}}}
+        r=M.reproduce(data,(a,b,op),2025)
+        self.assertEqual(r["year"],2025)
+        self.assertEqual(r["value"],95)
+        self.assertEqual(r["status"],"signal")
+        self.assertEqual(r["history_count"],10)
+        del x["2024"]
+        self.assertEqual(M.reproduce(data,(a,b,op),2025)["status"],"missing")
+    def test_ratio_missing_and_zero(self):
+        import macro_audit as M
+        a,b,op=M.RULES["fixed-savings"]
+        data={a:{"values":{"2023":20,"2024":25,"2025":27}},b:{"values":{"2023":10,"2024":0,"2025":-1}}}
+        r=M.reproduce(data,(a,b,op),2025)
+        self.assertEqual(r["year"],2023)
+        self.assertEqual(r["value"],200)
+        self.assertEqual(r["age"],2)
+        self.assertEqual(M.reproduce({},(a,b,op),2025)["year"],None)
+    def test_full_registry_and_tampering(self):
+        import macro_audit as M
+        report={"schema":1,"built":STAMP,"closed_year":2025,"window":10,"threshold":3.5,"min_history":5,"rows":[dict(id=k,title=k,codes=list(rule[:2]),formula=M.FORMULAS[rule[2]],sources=[None,None],**M.reproduce({},rule,2025)) for k,rule in M.RULES.items()]}
+        self.assertEqual(len(M.audit(report,{},{})),13)
+        self.assertTrue(all(r["state"]=="reproduced" for r in M.audit(report,{},{})))
+        report["rows"][0]["value"]=1
+        self.assertEqual(M.audit(report,{},{})[0]["state"],"mismatch")
+        report["rows"].pop()
+        with self.assertRaises(ValueError):M.audit(report,{},{})
+
 if __name__=="__main__":unittest.main()
