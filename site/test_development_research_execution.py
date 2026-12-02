@@ -41,6 +41,10 @@ class ExecutionTests(unittest.TestCase):
         self.assertFalse(r["planningEligible"])
         self.assertEqual(screen([])["state"],"candidate_new_series")
         self.assertEqual(screen([self.r],{**candidate,"values":{"2024":42}})["state"],"already_registered")
+        disjoint=screen([self.r],{**candidate,"values":{"2025":43}})
+        self.assertEqual(disjoint["state"],"unverified_overlap")
+        self.assertEqual((disjoint["registeredYears"],disjoint["candidateYears"],disjoint["matchingYears"],disjoint["newYears"]),(1,1,0,1))
+        self.assertFalse(disjoint["planningEligible"])
         self.assertEqual(screen([self.r],{**candidate,"values":{"2024":41}})["state"],"conflict")
         self.assertEqual(screen([self.r],{**candidate,"unit":"millions"})["state"],"conflict")
         self.assertEqual(screen([self.r],{**candidate,"unit":""})["state"],"insufficient_metadata")
@@ -64,6 +68,8 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(x.reference_supplement(normalized,discovered,screen,sources[:1],2025)["series"],[])
         conflict={"rows":{code:{**candidate,"values":{"2024":41,"2025":43}}}}
         self.assertEqual(x.reference_supplement(normalized,conflict,x.observation_admission(normalized,conflict,[code],2025),sources,2025)["series"],[])
+        disjoint={"rows":{code:{**candidate,"values":{"2025":43}}}}
+        self.assertEqual(x.reference_supplement(normalized,disjoint,x.observation_admission(normalized,disjoint,[code],2025),sources,2025)["series"],[])
     def test_single_pass_subset_preserves_conflicts_and_missingness(self):
         code=self.r["series"]
         other=[{**self.r,"dataset":"other"},{**self.r,"territory":"Москва"},{**self.r,"series":"UNRELATED"},{**self.r,"frequency":"monthly"}]
