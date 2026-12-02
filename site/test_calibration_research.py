@@ -16,4 +16,17 @@ class Research(unittest.TestCase):
     def test_missing_memory(self):
         g=grid()
         with self.assertRaises(ValueError):R.build(g,blank(),g["built"],{})
+    def test_cloud_handoff(self):
+        import cloud_research_drafts as C
+        g=grid();g["cases"][0]["rows"][0]["deltaPP"]=-2
+        d=H.advance(blank(),g,g["built"])
+        report=R.build(g,d,g["built"],{})
+        def request(cards,endpoint):
+            self.assertEqual(cards[0]["id"],"signal-calibration-sensitivity")
+            self.assertIn("не эмпирическая",cards[0]["limit"])
+            return '{"drafts":[{"ref":"signal-calibration-sensitivity","question":"Какие наблюдения нужны для проверки?","alternative":"Возможна зависимость от структуры выпуска","test":"Сопоставить независимые отраслевые наблюдения"}]}'
+        result=C.build({"schema":1,"agents":[]},{"schema":1,"rows":[]},g["built"],{},True,C.ENDPOINT,requester=request,calibration=report)
+        self.assertEqual(result["status"],"generated")
+        self.assertEqual(result["draft"]["rows"][0]["ref"],"signal-calibration-sensitivity")
+        self.assertIsNone(R.evidence_card(R.build(grid(),H.advance(blank(),grid(),g["built"]),g["built"],{})))
 if __name__=="__main__":unittest.main()
