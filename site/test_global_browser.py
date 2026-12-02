@@ -13,6 +13,11 @@ with sync_playwright() as p:
         errors=[]
         page.on("pageerror",lambda e:errors.append(str(e)))
         page.goto("http://localhost:8765/index.html",wait_until="load")
+        assert page.locator(".home-auto-links a").count()==5
+        assert page.locator(".home-auto-main").get_attribute("href")=="analyst-cockpit.html"
+        assert set(page.locator(".home-auto-links a").evaluate_all("(els)=>els.map(e=>e.getAttribute('href'))"))=={"statistical-discovery.html","open-research.html","automatic-scenarios.html","research-hypotheses.html","cloud-research-drafts.html"}
+        assert page.locator("#health").count()==1
+        assert page.locator("#overview").count()==1
         assert page.locator(".route-grid article").count()==3
         assert page.locator(".route-steps a").count()==12
         assert page.locator(".v-first-visit summary").count()==1

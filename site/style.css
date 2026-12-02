@@ -691,3 +691,16 @@ main :where(.table-scroll,.atlas-table){max-width:100%;min-width:0;overflow-x:au
 #ac-autonomy .ac-auto-card a{margin-top:auto;align-self:flex-start;padding-top:8px}
 #ac-autonomy button{min-height:44px}
 @media(max-width:520px){#ac-autonomy .ac-results-head{align-items:flex-start;flex-wrap:wrap}}
+
+
+/* Home: one clear entry into autonomous research, compact report shortcuts. */
+.home-autonomy .home-auto-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.home-autonomy .home-auto-heading>div{flex:1 1 270px;min-width:0}
+.home-autonomy .home-auto-main{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 18px;text-decoration:none;border:1px solid currentColor;border-radius:10px;font-weight:700}
+.home-autonomy .home-auto-links{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px;margin-block:16px}
+.home-autonomy .home-auto-links a{display:flex;flex-direction:column;justify-content:flex-start;align-items:flex-start;gap:6px;min-width:0;min-height:86px;padding:14px;text-decoration:none;border:1px solid currentColor;border-radius:10px;overflow-wrap:anywhere}
+.home-autonomy .home-auto-links a small{font-weight:400;line-height:1.4}
+.home-autonomy .home-auto-links a:hover,.home-autonomy .home-auto-main:hover{box-shadow:0 0 0 2px currentColor}
+.home-autonomy .home-auto-links a:focus-visible,.home-autonomy .home-auto-main:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+.home-autonomy .home-auto-system{border-top:1px solid currentColor;padding-top:12px}
+@media(max-width:520px){.home-autonomy .home-auto-main{width:100%;box-sizing:border-box}.home-autonomy .home-auto-links{grid-template-columns:1fr}}
