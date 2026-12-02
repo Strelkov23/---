@@ -230,6 +230,12 @@ sme_profile_public.publish(out,Path("../history/published"),os.environ.get("SME_
 district_geo.publish(out,Path("../history/published"),m.now(),"--refresh" in sys.argv)
 for name in ["iv-comparison.html","iv-lab.html","independent-statistics.html","banks.html","company-atlas.html","desk.html","research-projects.html","compare.html","statistics.html","diagnostics.html","diagnostic-backtest.html","scenario.html","plan-feasibility.html","horizon-feasibility.html","cost-decomposition.html","territorial-plan.html","planning-centre.html","plan-register.html","public-plan-fact.html","deviation-monitor.html","plan-comparison.html","plan-diagnostics.html","analyst-cockpit.html","plan-report.html","methodology.html","national.html","historical.html","economic-map.html","news-map.html","facility-map.html","industrial-parks.html","district-map.html","search.html","economic-search.html","glossary.html","industrial.html","sector-passports.html","regional-manufacturing.html","prices.html","technology.html","forecast.html","index-builder.html","report-builder.html"]:
     source=Path(name).read_text()
+    if name=='historical.html':
+        import regional_statistics_access
+        report=regional_statistics_access.build(out,m.now())
+        marker='<form id="hist-form">'
+        if source.count(marker)!=1:raise ValueError('Historical access panel anchor missing or duplicated')
+        source=source.replace(marker,regional_statistics_access.render(report)+marker)
     if name=='banks.html':source=source.replace('<!--BANK_ARCHIVE_SUMMARY-->',bank_archive_summary.render(bank_archive_data))
     if name=='company-atlas.html':source=source.replace('<!--SME_RECONCILIATION_SUMMARY-->',sme_matrix.render_reconciliation(json.loads((out/sme_matrix.FILE).read_text(encoding='utf-8'))))
     if name=='analyst-cockpit.html':
