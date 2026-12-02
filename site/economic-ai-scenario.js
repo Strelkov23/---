@@ -1842,7 +1842,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
      for(const r of admission.rows)if(typeof r.code==="string"&&Object.hasOwn(names,r.state))node("p",r.code+" — "+names[r.state],screen);
      if(supplement?.scope==="reference_supplement_only"&&supplement.planningEligibleCount===0&&Array.isArray(supplement.series)&&supplement.series.length<=16){
       node("p","Справочное дополнение: "+supplement.seriesCount+" рядов, "+supplement.observationCount+" новых наблюдений. Исходный архив не изменён. В расчётное ядро не допущены.",screen);
-      for(const r of supplement.series){if(typeof r.title!=="string"||typeof r.unit!=="string"||!r.values||r.planningEligible!==false)continue;const years=Object.keys(r.values).filter(y=>/^\d{4}$/.test(y)).sort();if(!years.length)continue;const year=years.at(-1);node("p",r.title+" · "+year+" г. · "+String(r.values[year])+" "+r.unit,screen);}
+      for(const r of supplement.series){if(typeof r.title!=="string"||typeof r.unit!=="string"||!r.values||r.planningEligible!==false)continue;const years=Object.keys(r.values).filter(y=>/^\d{4}$/.test(y)).sort();if(!years.length)continue;const year=years.at(-1);node("p",r.title+" · "+year+" г. · "+String(r.values[year])+" "+r.unit+(r.unitOrigin==="provider_title_and_definition"?" · единица подтверждена названием и описанием поставщика":""),screen);}
      }
     }
     const shadow=ex.shadowValidation;
