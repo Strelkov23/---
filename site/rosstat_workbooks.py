@@ -253,8 +253,36 @@ def workbook_sheets(raw):
     else:raise ValueError("Не XLS/XLSX")
     return sheets
 
-def parse(raw,group,url,now_year):
+# These exact URLs were discovered in official catalogues and downloaded,
+# but rejected by the strict parser in the published 2026-12-02 archive.
+PROBE_VERSION=1
+PROBE_FILES={
+ "https://www.rosstat.gov.ru/storage/mediabank/Urov_motsh_2017-2025.xlsx":"capacity",
+ "https://rosstat.gov.ru/storage/mediabank/St_izn_of_ved_2025.xlsx":"capital",
+ "https://rosstat.gov.ru/storage/mediabank/Koef_of-2025.xlsx":"capital",
+}
+def layout_probe(sheets,now_year):
+    """Bounded structural description only; never accepts numeric observations."""
+    def clean(v,n=160):return " ".join(str(v).split())[:n]
+    output=[]
+    for name,rows in sheets[:6]:
+        heads=[]
+        # Footnotes often carry the scope or unit excluded from the header.
+        positions=sorted(set(range(min(16,len(rows))))|set(range(max(0,len(rows)-8),len(rows))))
+        for index in positions:
+            i,row=index+1,rows[index]
+            cells=[{"column":j,"text":clean(v)} for j,v in enumerate(row[:24],1)
+                   if isinstance(v,str) and v.strip() and re.search(r"[А-Яа-яЁёA-Za-z%]",v)][:8]
+            years=[{"column":j,"year":h.year(v)} for j,v in enumerate(row[:150],1)
+                   if h.year(v) and 1990<=h.year(v)<=now_year][:16]
+            if cells or years:heads.append({"row":i,"text_cells":cells,"year_cells":years})
+        output.append({"sheet":clean(name,80),"rows":len(rows),"columns":max((len(r) for r in rows),default=0),"headers":heads})
+    return {"sheet_count":len(sheets),"sheets":output}
+def probe_due(url,group,version,old):
+    return PROBE_FILES.get(url)==group and version!=PROBE_VERSION and old is not None and not old[1]
+def parse(raw,group,url,now_year,diagnostics=None):
     sheets=workbook_sheets(raw)
+    if diagnostics is not None:diagnostics.update(layout_probe(sheets,now_year))
     result=[r for name,rows in sheets for r in parse_sheet(rows,group,name,url,now_year)]
     if not result:raise ValueError("Нет однозначной таблицы нужного показателя, периода и охвата")
     keys=[(r["metric"],h.norm(r["title"]),r.get("period",str(r["year"]))) for r in result]
@@ -293,6 +321,7 @@ def sync(db,stamp,refresh,out):
     db.execute("create table if not exists rosstat_workbook_catalog(grp text primary key,checked text,success text,status text,files text)")
     db.execute("create table if not exists rosstat_catalog_versions(grp text primary key,version integer not null)")
     db.execute("create table if not exists rosstat_workbook_review(url text primary key,meta text not null)")
+    db.execute("create table if not exists rosstat_layout_probes(url text primary key,version integer not null,checked text not null,meta text)")
     historical=json.loads((out/"historical.json").read_text(encoding="utf-8"))
     for group,url in CATALOGS.items():
         source=next((s for s in historical["sources"] if s["url"]==url),None)
@@ -314,21 +343,25 @@ def sync(db,stamp,refresh,out):
         for cat in catalogs:
             for file in candidates(cat["group"],cat["files"]):
                 u=file["url"];old=db.execute("select checked,success,sha,rows from rosstat_workbooks where url=?",(u,)).fetchone()
-                if not old or (date.fromisoformat(stamp[:10])-date.fromisoformat(old[0][:10])).days>=(30 if old[0]==old[1] else 7):
-                    options.append((old is not None,old[0] if old else "",u,cat["group"],old))
+                probe=db.execute("select version from rosstat_layout_probes where url=?",(u,)).fetchone()
+                targeted=probe_due(u,cat["group"],probe[0] if probe else None,old)
+                if targeted or not old or (date.fromisoformat(stamp[:10])-date.fromisoformat(old[0][:10])).days>=(30 if old[0]==old[1] else 7):
+                    options.append((not targeted,old is not None,old[0] if old else "",u,cat["group"],old,targeted))
         # Rotate groups first to prevent a large catalogue starving the others.
         groups=list(CATALOGS);offset=date.fromisoformat(stamp[:10]).toordinal()%len(groups);order=groups[offset:]+groups[:offset]
         queue=[]
         for group in order:
-            pool=sorted((x for x in options if x[3]==group),key=lambda r:r[:3])
+            pool=sorted((x for x in options if x[4]==group),key=lambda r:r[:4])
             if pool:queue.append(pool[0])
-        queue.extend(x for x in sorted(options,key=lambda r:r[:3]) if x not in queue)
-        for _,__,url,group,old in queue[:3]:
+        queue.extend(x for x in sorted(options,key=lambda r:r[:4]) if x not in queue)
+        for _,__,___,url,group,old,targeted in queue[:3]:
+            diagnostic={} if targeted else None
+            digest=None
             try:
                 raw,_=h.get(url,12_000_000)
                 digest=hashlib.sha256(raw).hexdigest();meta=None
                 if group=="cost" and url==REVIEWED_COST_URL and digest==REVIEWED_COST_SHA:rows,meta=reviewed_cost(raw,url)
-                else:rows=parse(raw,group,url,int(stamp[:4]))
+                else:rows=parse(raw,group,url,int(stamp[:4]),diagnostic)
                 candidate=dict(url=url,group=group,success=stamp,sha256=digest,rows=rows,review=meta)
                 quality(dict(schema=1,files=[candidate]))
                 if old and old[3]:
@@ -338,10 +371,15 @@ def sync(db,stamp,refresh,out):
                     db.execute("insert or replace into rosstat_workbooks values(?,?,?,?,?,?,?)",(url,group,stamp,stamp,"Частичный импорт: см. паспорт" if meta else "Импортировано",digest,json.dumps(rows,ensure_ascii=False,allow_nan=False)))
                     if meta:db.execute("insert or replace into rosstat_workbook_review values(?,?)",(url,json.dumps(meta,ensure_ascii=False,allow_nan=False)))
                     else:db.execute("delete from rosstat_workbook_review where url=?",(url,))
+                    if url in PROBE_FILES:db.execute("insert or replace into rosstat_layout_probes values(?,?,?,null)",(url,PROBE_VERSION,stamp))
             except Exception as e:
                 db.execute("insert or replace into rosstat_workbooks values(?,?,?,?,?,?,?)",(url,group,stamp,old[1] if old else None,"Ошибка: "+str(e)[:180],old[2] if old else None,old[3] if old else "[]"))
+                if targeted:
+                    meta=dict(sha256=digest,layout=diagnostic or None)
+                    db.execute("insert or replace into rosstat_layout_probes values(?,?,?,?)",(url,PROBE_VERSION,stamp,json.dumps(meta,ensure_ascii=False,allow_nan=False)))
     reviews={u:json.loads(m) for u,m in db.execute("select url,meta from rosstat_workbook_review")}
-    return dict(schema=1,built=stamp,catalogs=catalogs,files=[dict(url=u,group=g,checked=c,success=s,status=t,sha256=sha,rows=json.loads(r),**({"review":reviews[u]} if u in reviews else {})) for u,g,c,s,t,sha,r in db.execute("select url,grp,checked,success,status,sha,rows from rosstat_workbooks order by grp,url")])
+    probes=[dict(url=u,version=v,checked=c,**json.loads(m)) for u,v,c,m in db.execute("select url,version,checked,meta from rosstat_layout_probes order by url") if m is not None]
+    return dict(schema=1,built=stamp,catalogs=catalogs,layout_probes=probes,files=[dict(url=u,group=g,checked=c,success=s,status=t,sha256=sha,rows=json.loads(r),**({"review":reviews[u]} if u in reviews else {})) for u,g,c,s,t,sha,r in db.execute("select url,grp,checked,success,status,sha,rows from rosstat_workbooks order by grp,url")])
 def quality(d):
     if d.get("schema")!=1:raise ValueError("schema")
     urls=set();count=0
@@ -385,5 +423,20 @@ def publish(page,out,d):
             body+="</tbody></table><details><summary>Исключённые строки: "+str(len(review["excluded"]))+"</summary><ul>"
             for e in review["excluded"]:body+="<li>"+escape(str(e["year"])+" · "+e["title"]+" · "+e["reason"]+" · невязка: "+str(e.get("residual","—")))+"</li>"
             body+="</ul></details>"
+        body+="</section>"
+    probes=d.get("layout_probes",[])
+    if probes:
+        body+="<section><h2>Диагностика отклонённых форматов</h2><p>Фрагменты заголовков, последних строк листа и расположение годов на дату диагностики; не принятые наблюдения и не новые статистические ряды.</p>"
+        for p in probes:
+            body+="<details><summary>"+escape(p["url"].rsplit("/",1)[-1])+" · "+escape(p["checked"])+"</summary><p>SHA-256 полученного файла: "+escape(p["sha256"] or "—")+"</p>"
+            if not p["layout"]:body+="<p>Структуру прочитать не удалось.</p>"
+            else:
+                for sheet in p["layout"]["sheets"]:
+                    body+="<h3>"+escape(sheet["sheet"])+"</h3><ul>"
+                    for row in sheet["headers"]:
+                        cells=["C"+str(c["column"])+": "+c["text"] for c in row["text_cells"]]+["C"+str(c["column"])+": "+str(c["year"]) for c in row["year_cells"]]
+                        body+="<li>"+escape("R"+str(row["row"])+" · "+" | ".join(cells))+"</li>"
+                    body+="</ul>"
+            body+="</details>"
         body+="</section>"
     page("rosstat-workbooks.html",body)
