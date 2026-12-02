@@ -59,3 +59,20 @@ console.log('Research worklist: separate states, verified source contracts, safe
  assert.match(html,/<option value="scenarios">/);
  console.log('Scenario research worklist: binding constraints, unverified resources, source hashes and safe routing OK');
 }
+
+{
+ const counts=Q.overview(rows);
+ assert.deepEqual(counts,{all:3,urgent:1,normal:1,later:1});
+ assert.deepEqual(Q.filter(rows,'all','all','','urgent').map(r=>r.id),['review-quality']);
+ assert.equal(Q.filter(rows,'models','all','','urgent').length,0);
+ assert.throws(()=>Q.filter(rows,'all','all','','invalid'));
+ assert.throws(()=>Q.overview([{priority:0}]));
+ const dataset=Array.from({length:25},(_,i)=>({id:i}));
+ assert.deepEqual(Q.pageRows(dataset,2).rows.map(r=>r.id),Array.from({length:12},(_,i)=>12+i));
+ assert.equal(Q.pageRows(dataset,5).page,3);
+ assert.equal(Q.pageRows([],1).pages,1);
+ assert.throws(()=>Q.pageRows(dataset,0));
+ for(const id of ['arq-overview','arq-reset','arq-pager','arq-prev','arq-next','arq-page'])assert.equal(html.split('id="'+id+'"').length,2,id);
+ for(const key of ['all','urgent','normal','later'])assert.equal(html.split('data-priority="'+key+'"').length,2,key);
+ console.log('Research dashboard priority navigation and bounded pagination OK');
+}
