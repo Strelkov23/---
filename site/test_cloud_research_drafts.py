@@ -45,4 +45,34 @@ class CloudResearchTests(unittest.TestCase):
             self.assertEqual(C.prior_draft(p),report["draft"])
             (p/C.FILE).write_text("{}")
             self.assertIsNone(C.prior_draft(p))
+
+    def test_scientific_evidence_requires_license_and_preserves_attribution(self):
+        import economic_abstracts as A
+        # Construct an eligible record using the same license contract as the importer.
+        from unittest.mock import patch
+        p={"doi":"10.1234/eligible","title":"Research on productivity","authors":"A. Author","journal":"Journal","published":"2025-01-01","licensed_abstract":{"text":"A published abstract about sector productivity. "*40}}
+        q=dict(p,doi="10.1234/denied")
+        with patch.object(A,"eligible",side_effect=lambda row,stamp:row["doi"]==p["doi"]):
+            cards=C.evidence(AGENTS,BRIEF,{"articles":[p,q]},STAMP)
+        science=[r for r in cards if r["kind"]=="paper"]
+        self.assertEqual(len(science),1)
+        self.assertEqual(science[0]["doi"],p["doi"])
+        self.assertEqual(science[0]["authors"],p["authors"])
+        self.assertEqual(science[0]["license"],A.LICENSE)
+        self.assertLessEqual(len(science[0]["abstract_excerpt"]),900)
+        self.assertIn("не полный текст",science[0]["scope"])
+        self.assertIn("signal-trade",[r["id"] for r in cards])
+        row=dict(ROW,ref="paper-1")
+        with patch.object(A,"eligible",return_value=True):
+            result=C.build(AGENTS,BRIEF,STAMP,HASHES,True,C.ENDPOINT,requester=lambda *_:answer(row),literature={"articles":[p]})
+        self.assertEqual(result["status"],"generated")
+        self.assertIn("CC BY 4.0",C.render(result))
+        self.assertIn("A. Author",C.render(result))
+    def test_scientific_evidence_is_bounded(self):
+        from unittest.mock import patch
+        papers=[{"doi":"10.1234/p"+str(i),"title":"Paper "+str(i),"authors":"A. Author","licensed_abstract":{"text":"Sample abstract."}} for i in range(10)]
+        with patch.object(C.economic_abstracts,"eligible",return_value=True):
+            cards=C.evidence(AGENTS,BRIEF,{"articles":papers},STAMP)
+        self.assertEqual(sum(r["kind"]=="paper" for r in cards),3)
+        self.assertLessEqual(len(cards),12)
 if __name__=="__main__":unittest.main()
