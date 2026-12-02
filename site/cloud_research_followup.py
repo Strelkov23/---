@@ -37,7 +37,7 @@ def collect(history,coord,stamp,hashes):
                         if not isinstance(model,str) or not re.fullmatch(r"[a-z0-9-]+",model) or route["state"] not in MODEL_STATES:raise ValueError("Invalid current model route")
                         r["routes"].append(dict(model=model,title=route["title"],state=route["state"],href="planning-centre.html?"+urlencode({"task":ident,"model":model})+"#modeling-agent"))
             elif c["kind"]=="paper":
-                r.update(state="review_literature",href="papers.html")
+                r.update(state="review_literature",href="open-research.html" if c.get("catalogue")=="doaj" else "papers.html")
             else:
                 r.update(state="review_source",href="monitoring.html")
             result.append(r)

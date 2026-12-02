@@ -10,6 +10,45 @@ FILE="cloud-research-drafts.json"
 ENDPOINT="https://economic-review-ai.talekseevic46.workers.dev/v1/chat"
 NOTE="Черновики языковой модели по открытым заголовкам, диагностическим вопросам и научным метаданным; фрагменты аннотаций используются только при подтверждённой декларации CC BY 4.0. Контроль формата и ссылок не подтверждает истинность текста. Полные тексты не изучены; гипотезы не проверены и не являются прогнозами."
 MAX_RESPONSE=65536
+DOAJ_FILE="economic-doaj-discovery.json"
+BASE_HASHES={"economic-ai-agents.json","research-synthesis.json"}
+OPTIONAL_HASHES={"literature.json","calibration-research.json",DOAJ_FILE}
+def valid_hashes(hashes):
+    return isinstance(hashes,dict) and BASE_HASHES<=set(hashes)<=BASE_HASHES|OPTIONAL_HASHES and all(isinstance(v,str) and re.fullmatch(r"[a-f0-9]{64}",v) for v in hashes.values())
+def paper_source(card,hashes):
+    if card.get("catalogue","literature")=="doaj":
+        return DOAJ_FILE in hashes and card.get("scope")=="metadata_only" and "abstract_excerpt" not in card and "license" not in card and bool(normalize(card.get("doi"))) and card.get("url")=="https://doi.org/"+quote(card["doi"],safe="/")
+    return card.get("catalogue","literature")=="literature" and "literature.json" in hashes
+def doaj_cards(doaj,context,stamp,excluded):
+    """Select only topic-relevant DOI records from the existing public catalogue."""
+    import economic_doaj as D
+    D.validate(doaj)
+    topics={
+        "macro":r"ввп|макроэконом|экономическ.{0,8} рост|gdp|macroeconom|economic growth",
+        "planning":r"межотрасл|планирован|input.output|economic planning",
+        "finance":r"кредит|долг|бюджет|инфляц|финанс|monetary|financial|inflation|credit",
+        "industry":r"промышлен|производств|мощност|капиталоёмк|industrial|manufactur|capacity|production",
+        "labor":r"занятос|труд|зарплат|производительност|labou?r|employment|productivity",
+        "regions":r"регион|территор|regional",
+        "agriculture":r"аграр|сельскохозяй|продовольств|agricultur|food security",
+        "forecast":r"прогноз|forecast",
+    }
+    query=" ".join(c.get("title","")+" "+c.get("question","") for c in context).lower()
+    relevant={k for k,p in topics.items() if re.search(p,query)}
+    if not relevant:return []
+    candidates=[]
+    for r in doaj["rows"].values():
+        doi=normalize(r["doi"])
+        hits=len(relevant&set(r["topics"]))
+        if not hits or not doi or len(doi)>180 or doi in excluded or r["year"]>int(stamp[:4]):continue
+        card=dict(id="paper-"+provenance.sha(doi.encode("utf-8"))[:16],kind="paper",title=clean(r["title"],350),authors=clean(", ".join(r["authors"]),350),source=clean(r["journal"],160),date=str(r["year"]),topics=", ".join(r["topics"]),doi=doi,url="https://doi.org/"+quote(doi,safe="/"),scope="metadata_only",catalogue="doaj")
+        candidates.append((hits,r["year"],doi,card))
+    result=[];seen=set(excluded)
+    for *_,card in sorted(candidates,key=lambda x:x[:3],reverse=True):
+        if card["doi"] in seen:continue
+        seen.add(card["doi"]);result.append(card)
+        if len(result)==3:break
+    return result
 def clean(s,n):
     if not isinstance(s,str):return ""
     return " ".join(s.split())[:n]
@@ -47,7 +86,7 @@ def science_cards(literature,context,stamp):
         seen.add(card["doi"]);result.append(card)
         if len(result)==3:break
     return result
-def evidence(agents,brief,literature=None,stamp=None):
+def evidence(agents,brief,literature=None,stamp=None,doaj=None,extra_context=()):
     if agents.get("schema")!=1 or brief.get("schema")!=1:raise ValueError("Invalid sources")
     result=[]
     research=next((a for a in agents["agents"] if a["id"]=="research"),None)
@@ -62,8 +101,13 @@ def evidence(agents,brief,literature=None,stamp=None):
         if r.get("state")!="research_draft" or r.get("blockers") or r["observation"].get("status")!="signal":continue
         if not re.fullmatch(r"[a-z0-9-]+",r["id"]):continue
         result.append(dict(id="signal-"+r["id"],kind="signal",title=clean(r["title"],350),question=clean(r["question"],500),limit=clean(r["observation"]["limit"],400),url="diagnostics.html"))
-    if literature is not None and stamp is not None:
-        papers=science_cards(literature,result,stamp)
+    if stamp is not None and (literature is not None or doaj is not None):
+        context=result+list(extra_context)
+        papers=science_cards(literature,context,stamp) if literature is not None else []
+        if doaj is not None:
+            extra=doaj_cards(doaj,context,stamp,{p["doi"] for p in papers})
+            # Reserve one relevant complementary catalogue record when available.
+            if extra:papers=papers[:2]+extra[:3-len(papers[:2])]
         if papers:
             # Reserve up to three slots for scientific material, keep verified signals first.
             signals=[r for r in result if r["kind"]=="signal"]
@@ -110,12 +154,12 @@ def prior_draft(previous):
         if len(raw)>MAX_RESPONSE or manifest["files"][FILE]!={"sha256":provenance.sha(raw),"bytes":len(raw)}:return None
         old=json.loads(raw);d=old["draft"]
         if old.get("schema")!=1 or not d or not isinstance(d["generated"],str) or not 1<=len(d["evidence"])<=12:return None
-        if set(d["hashes"]) not in ({"economic-ai-agents.json","research-synthesis.json"},{"economic-ai-agents.json","research-synthesis.json","literature.json"},{"economic-ai-agents.json","research-synthesis.json","literature.json","calibration-research.json"}) or any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v) for v in d["hashes"].values()):return None
+        if not valid_hashes(d["hashes"]):return None
         ids=set()
         for c in d["evidence"]:
             if not isinstance(c,dict) or not isinstance(c["id"],str) or c["id"] in ids or not isinstance(c["title"],str) or not isinstance(c["url"],str):return None
             if c.get("kind")=="paper":
-                if "literature.json" not in d["hashes"] or not normalize(c.get("doi")) or c["url"]!="https://doi.org/"+quote(c["doi"],safe="/") or c.get("scope") not in ("metadata_only","licensed_abstract_excerpt"):return None
+                if not paper_source(c,d["hashes"]) or not normalize(c.get("doi")) or c["url"]!="https://doi.org/"+quote(c["doi"],safe="/") or c.get("scope") not in ("metadata_only","licensed_abstract_excerpt"):return None
                 if c["scope"]=="licensed_abstract_excerpt":
                     if c.get("license")!=economic_abstracts.LICENSE or not c.get("authors") or not isinstance(c.get("abstract_excerpt"),str) or not 1<=len(c["abstract_excerpt"])<=1000 or type(c.get("excerpt_truncated")) is not bool:return None
                 elif "abstract_excerpt" in c:return None
@@ -123,14 +167,18 @@ def prior_draft(previous):
         validate(json.dumps({"drafts":d["rows"]},ensure_ascii=False),d["evidence"])
         return d
     except (OSError,ValueError,TypeError,KeyError,AttributeError):return None
-def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=cloud_request,literature=None,calibration=None):
+def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=cloud_request,literature=None,calibration=None,doaj=None):
     result=dict(schema=1,built=stamp,note=NOTE,status="not_scheduled",draft=previous)
     if not enabled:return result
-    cards=evidence(agents,brief,literature,stamp)
+    card=None
     if calibration is not None:
         import calibration_research
         card=calibration_research.evidence_card(calibration)
-        if card:cards=[card]+cards[:11]
+    cards=evidence(agents,brief,literature,stamp,doaj,[card] if card else ())
+    if card:
+        papers=[r for r in cards if r["kind"]=="paper"]
+        others=[r for r in cards if r["kind"]!="paper"]
+        cards=[card]+others[:11-len(papers)]+papers
     if not cards:result["status"]="no_evidence";return result
     if endpoint!=ENDPOINT:result["status"]="endpoint_not_approved";return result
     try:
@@ -144,10 +192,14 @@ def publish(out,previous,stamp,enabled,endpoint):
     names=("economic-ai-agents.json","research-synthesis.json","literature.json")
     raw={n:(out/n).read_bytes() for n in names}
     calibration=None
+    doaj=None
+    if (out/DOAJ_FILE).exists():
+        raw[DOAJ_FILE]=(out/DOAJ_FILE).read_bytes()
+        doaj=json.loads(raw[DOAJ_FILE])
     if (out/"calibration-research.json").exists():
         raw["calibration-research.json"]=(out/"calibration-research.json").read_bytes()
         calibration=json.loads(raw["calibration-research.json"])
-    report=build(*(json.loads(raw[n]) for n in names[:2]),stamp,{n:provenance.sha(raw[n]) for n in names},enabled,endpoint,prior_draft(previous),literature=json.loads(raw[names[2]]),calibration=calibration)
+    report=build(*(json.loads(raw[n]) for n in names[:2]),stamp,{n:provenance.sha(b) for n,b in raw.items()},enabled,endpoint,prior_draft(previous),literature=json.loads(raw[names[2]]),calibration=calibration,doaj=doaj)
     (out/FILE).write_text(json.dumps(report,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     return report
 def render(data):
@@ -164,7 +216,7 @@ def render(data):
             parts.append('<p>Научная публикация: '+e(c.get("authors",""))+' · '+e(c.get("source",""))+' · '+e(c.get("date",""))+' · DOI '+e(c.get("doi",""))+'</p>')
             if c.get("scope")=="licensed_abstract_excerpt":
                 parts.append('<details><summary>Фрагмент лицензированной аннотации</summary><p>'+e(c["abstract_excerpt"])+('</p><p>Фрагмент сокращён.</p>' if c["excerpt_truncated"] else '</p>')+'<p>Лицензия: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>; оформление нормализовано. Авторство и DOI указаны выше.</p></details>')
-            else:parts.append('<p>Доступны только библиографические сведения; содержание статьи не проверено.</p>')
+            else:parts.append('<p>'+('Дополнительный каталог DOAJ. ' if c.get("catalogue")=="doaj" else '')+'Доступны только библиографические сведения; содержание статьи не проверено.</p>')
         u=urlsplit(c["url"])
         if c["url"]=="diagnostics.html" or u.scheme in ("https","http") and u.hostname and not u.username and not u.password:parts.append('<p><a href="'+e(c["url"])+'" rel="noopener noreferrer">Исходный материал</a></p>')
         parts.append('</article>')

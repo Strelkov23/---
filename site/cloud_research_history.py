@@ -26,14 +26,14 @@ def check_draft(d):
     if not isinstance(d,dict) or set(d)!={"generated","hashes","evidence","rows"}:raise ValueError("Invalid draft")
     stamp(d["generated"])
     keys=set(d["hashes"])
-    if keys not in ({"economic-ai-agents.json","research-synthesis.json"},{"economic-ai-agents.json","research-synthesis.json","literature.json"},{"economic-ai-agents.json","research-synthesis.json","literature.json","calibration-research.json"}) or any(not isinstance(v,str) or not re.fullmatch(r"[a-f0-9]{64}",v) for v in d["hashes"].values()):raise ValueError("Missing source provenance")
+    if not C.valid_hashes(d["hashes"]):raise ValueError("Missing source provenance")
     cards=d["evidence"]
     if not isinstance(cards,list) or not 1<=len(cards)<=12:raise ValueError("Invalid evidence count")
     ids=set()
     for c in cards:
         if not isinstance(c,dict) or not isinstance(c.get("id"),str) or not re.fullmatch(r"[a-z0-9-]{1,100}",c["id"]) or c["id"] in ids or not isinstance(c.get("title"),str) or not c["title"].strip() or not safe_url(c.get("url")) or c.get("kind") not in ("news","signal","paper"):raise ValueError("Invalid evidence")
         if c["kind"]=="paper":
-            if "literature.json" not in keys or c.get("scope") not in ("metadata_only","licensed_abstract_excerpt") or not isinstance(c.get("doi"),str):raise ValueError("Invalid scientific evidence")
+            if not C.paper_source(c,d["hashes"]) or c.get("scope") not in ("metadata_only","licensed_abstract_excerpt") or not isinstance(c.get("doi"),str):raise ValueError("Invalid scientific evidence")
             if c["scope"]=="licensed_abstract_excerpt" and (c.get("license")!="https://creativecommons.org/licenses/by/4.0/" or not c.get("authors") or not isinstance(c.get("abstract_excerpt"),str) or not 1<=len(c["abstract_excerpt"])<=1000):raise ValueError("Invalid abstract")
             if c["scope"]=="metadata_only" and "abstract_excerpt" in c:raise ValueError("Unexpected abstract")
         ids.add(c["id"])
