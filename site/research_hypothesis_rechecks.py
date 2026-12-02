@@ -26,6 +26,8 @@ def validate(d):
         if r["current_value"] is not None and not M.finite(r["current_value"]):raise ValueError("Invalid current value")
         if r["current_status"] not in (None,"signal","ordinary","missing","short","constant","unavailable"):raise ValueError("Invalid statistical state")
         if not re.fullmatch("[a-f0-9]{64}",r["origin_sha256"]):raise ValueError("Invalid origin digest")
+    c=Counter(r["state"] for r in d["rows"])
+    if d["counts"]!={s:c[s] for s in STATES}:raise ValueError("Invalid history counts")
     return d
 def blank():
     return dict(schema=1,built=None,note=NOTE,hashes={},rows=[],counts={s:0 for s in STATES})
@@ -36,11 +38,12 @@ def collect(old,hypotheses,diagnostics,data,catalog,stamp,hashes):
     if closed!=int(stamp[:4])-1:raise ValueError("Wrong closed year")
     diag={r["id"]:r for r in diagnostics["rows"]}
     if len(diag)!=len(diagnostics["rows"]) or set(diag)!=set(M.RULES):raise ValueError("Incomplete diagnostic coverage")
+    audits={r["id"]:r["state"] for r in M.audit(diagnostics,data,catalog)}
     rows={r["id"]:dict(r) for r in old["rows"]}
     for h in hypotheses["rows"]:
         ident=h["id"];o=h["observation"];y=o["year"];q=diag[ident]
         if h["hypothesis"]!=H.RULES[ident][0] or h["test_result"]!="not_run" or y!=q["year"] or q["status"]!="signal" or not M.equal(o["value"],q["value"]) or o["codes"]!=q["codes"]:raise ValueError("Inconsistent original hypothesis")
-        if not all(isinstance(s,str) and s for s in q["sources"]):continue
+        if audits[ident]!="reproduced" or not all(isinstance(s,str) and s for s in q["sources"]):continue
         key=f"{ident}-{y}"
         if key not in rows:
             rows[key]=dict(id=key,rule=ident,year=y,original_value=o["value"],unit=o["unit"],formula=o["formula"],codes=o["codes"],sources=q["sources"],hypothesis=h["hypothesis"],first_seen=stamp,origin_sha256=hashes["research-hypotheses.json"],causal_test="not_run")
@@ -49,7 +52,7 @@ def collect(old,hypotheses,diagnostics,data,catalog,stamp,hashes):
         r.update(last_checked=stamp,current_value=None,current_status=None,delta=None,state="unavailable")
         if q["sources"]!=r["sources"] or q["codes"]!=r["codes"] or q["formula"]!=r["formula"] or q["unit"]!=r["unit"]:
             r["state"]="source_changed";continue
-        if y>closed:continue
+        if y>closed or audits[ident]!="reproduced":continue
         check=M.reproduce(data,M.RULES[ident],y)
         if check["year"]!=y or not M.finite(check["value"]):continue
         v=check["value"]
