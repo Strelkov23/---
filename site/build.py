@@ -373,6 +373,8 @@ adaptive_review=adaptive_forecast_review.publish(out,m.now())
 page('adaptive-forecast-review.html',adaptive_forecast_review.render(adaptive_review))
 import economic_corporate_review
 economic_corporate_review.publish(out,Path('../history/published'),m.now())
+import corporate_production
+corporate_production.publish(page,out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
 import economic_search
 economic_search.publish(out,m.now())
 import economic_vector_public

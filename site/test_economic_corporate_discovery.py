@@ -28,4 +28,51 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(d["rows"],{})
     def test_empty(self):
         with self.assertRaises(ValueError):parse(KEY,b"<html>empty</html>","utf-8",STAMP)
+class ProductionTests(unittest.TestCase):
+    def fixture(self):
+        import corporate_production as P
+        data=[["DAP/MAP","4 545,0","4 592,0","4 567,7"],["NPK","2 463,8","3 038,5","3 513,9"],["NPS","806,9","640,1","640,6"],["APP","199,7","193,0","148,8"],["MCP","373,3","410,6","492,0"],["Итого","8 388,7","8 874,2","9 363,0"]]
+        header='<tr><th>Показатель</th><th>2023</th><th>2024</th><th>2025</th><th>Изменение 2025/2024, %</th></tr>'
+        table='<table>'+header+header+''.join('<tr>'+''.join('<td>'+v+'</td>' for v in row+["0,0"])+'</tr>' for row in data)+'</table>'
+        return ('<h3>'+P.TITLE+'</h3>'+table+'<h3>Объем продаж, тыс. т</h3>'+table.replace("3 513,9","3 528,3")).encode()
+    def test_extract_and_scope(self):
+        import corporate_production as P
+        rows=P.parse(self.fixture())
+        self.assertEqual(len(rows),18)
+        self.assertEqual(next(r["value"] for r in rows if r["metric"]=="npk" and r["year"]==2025),3513.9)
+        for raw in (self.fixture().replace(b"9 363,0",b"9 000,0",1),self.fixture().replace(b"<th>2024</th>",b"<th>2022</th>"),self.fixture().replace(P.TITLE.encode(),b"sales")):
+            with self.assertRaises(ValueError):P.parse(raw)
+    def test_cache_and_retry(self):
+        import corporate_production as P
+        rows=P.parse(self.fixture())
+        d=P.advance(P.blank(),STAMP,True,lambda:("a"*64,rows))
+        self.assertEqual(d["status"],"extracted")
+        def fail():raise Blocked("blocked")
+        d=P.advance(d,"2026-12-01T15:00:00+00:00",True,fail)
+        self.assertEqual(d["status"],"extracted")
+        d=P.advance(d,"2026-12-28T15:00:00+00:00",True,fail)
+        self.assertEqual(d["status"],"blocked")
+        self.assertEqual(d["rows"],rows)
+        self.assertIn("сохранённая редакция",P.render(d))
+class PolyusTests(unittest.TestCase):
+    def fixture(self):
+        return ('<h2>Основные показатели за 2025 год</h2><ul><li>Объем производства золота снизился на 16% год к году и составил 2 528,8 тыс. унций</li><li>Объем вскрыши в 2025 году достиг рекордного уровня 189 465 тыс. м<sup>3</sup></li><li>Общий объем реализации золота составил 2 535 тыс. унций</li><li>Капитальные затраты в 2025 году выросли на 73% в годовом сопоставлении и достигли рекордного уровня в $2 180 млн</li></ul><h2>Социальная ответственность, местные сообщества и персонал</h2>').encode()
+    def test_exact_metrics(self):
+        import corporate_polyus_production as P
+        rows=P.parse(self.fixture())
+        self.assertEqual({r["metric"]:r["value"] for r in rows},{"gold_output":2528.8,"overburden":189465,"capex":2180})
+        self.assertEqual({r["year"] for r in rows},{2025})
+        self.assertEqual(len({r["unit"] for r in rows}),3)
+        with self.assertRaises(ValueError):P.parse(self.fixture().replace("производства золота".encode(),"реализации золота".encode()))
+        with self.assertRaises(ValueError):P.parse(self.fixture().replace(b"2 528,8",b"0,0"))
+    def test_preserve_cache(self):
+        import corporate_polyus_production as P
+        rows=P.parse(self.fixture())
+        d=P.advance(P.blank(),STAMP,True,lambda:("a"*64,rows))
+        self.assertEqual(d["status"],"extracted")
+        def fail():raise Blocked("blocked")
+        d=P.advance(d,"2026-12-28T15:00:00+00:00",True,fail)
+        self.assertEqual(d["status"],"blocked")
+        self.assertEqual(d["rows"],rows)
+        self.assertIn("Сохранённая редакция",P.render(d))
 if __name__=="__main__":unittest.main()
