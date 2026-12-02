@@ -29,3 +29,48 @@ assert.ok(constrained.bottlenecks.every(v=>v.slack>=-1e-6*Math.max(1,v.limit)));
 const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'horizon-feasibility.html'),'utf8');
 for(const id of ['hf-bottleneck-kind','hf-bottleneck-state','hf-bottleneck-status','hf-bottleneck-table','hf-bottleneck-export'])assert.equal(html.split('id="'+id+'"').length,2,id);
 console.log('Horizon constraint diagnostics: fixed-calendar gaps, zero limits, units and filter controls OK');
+
+{
+ const C=require('./horizon-calendar.js'),p2={...p,spare:0,floors:[0,0,100],budgets:[20,0,7],depreciation:100};
+ const result=C.compare(m,p2,R.solve,H.calculate);
+ assert.equal(result.total,27);assert.equal(result.eligiblePeriods,2);assert.equal(result.automaticSelection,false);
+ assert.equal(result.rows.length,5);assert.ok(result.rows.every(v=>v.state==='calculated'));
+ assert.deepEqual(result.rows.slice(0,4).map(v=>v.budgets),[[20,0,7],[10,10,7],[20,0,7],[0,20,7]]);
+ near(result.rows[0].beta,0);near(result.rows[3].beta,20/33.1);near(result.rows[3].deltaPP,100*20/33.1);
+ assert.ok(result.rows.every(v=>v.calendar[2].investment===0));
+ near(result.rows[4].beta,20/33.1);assert.ok(result.rows[4].spent<=20+1e-6);assert.ok(result.rows[4].beta>=Math.max(...result.rows.slice(0,4).map(v=>v.beta))-1e-6);
+ const variants=C.envelopes({years:4,lag:1,budgets:[80000,90000,0,123]});
+ assert.deepEqual(variants[2].budgets,[100000,70000,0,123]);
+ assert.deepEqual(variants[3].budgets,[0,70000,100000,123]);
+ assert.ok(variants.every(v=>v.budgets.reduce((a,b)=>a+b,0)===170123));
+ assert.deepEqual(C.envelopes({years:1,lag:2,budgets:[42]}).map(v=>v.budgets),[[42],[42],[42],[42]]);
+ const bad=C.compare(m,p2,R.solve,()=>{throw Error('test')});
+ assert.ok(bad.rows.every(v=>v.state==='unavailable'&&v.beta===null&&v.deltaPP===null));
+ assert.throws(()=>C.envelopes({years:1,lag:1,budgets:[-1]}));
+ const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'horizon-feasibility.html'),'utf8');
+ for(const id of ['hf-calendar-compare','hf-calendar-status','hf-calendar-results','hf-calendar-export'])assert.equal(html.split('id="'+id+'"').length,2,id);
+ console.log('Calendar comparison: equal budgets, lag, depreciation, annual cap, unavailable calculation and UI controls OK');
+}
+
+const totalLimited=H.calculate(m,{...p,spare:0,floors:[0,0,100],budgets:[100,100,0],totalBudget:10},R.solve);
+near(totalLimited.beta,10/33.1);assert.ok(totalLimited.rows.reduce((a,r)=>a+r.investment,0)<=10+1e-6);
+assert.throws(()=>H.calculate(m,{...p,totalBudget:-1},R.solve));
+
+{
+ const N=require('./horizon-requirements.js');
+ const inputs={...p,spare:0,floors:[0,0,100],budgets:[20,0,7],depreciation:100};
+ const result=N.build(H.calculate(m,inputs,R.solve),inputs);
+ near(result.minimumInvestment,33.1);near(result.rows[1].investment,33.1);near(result.totalGap,13.1);
+ assert.equal(result.annualCapsRespected,false);assert.equal(result.jointFeasibilityEstablished,false);
+ const early=N.build(H.calculate(m,p,R.solve),p);
+ assert.equal(early.minimumInvestment,null);near(early.early[0].gap,5);
+ const resP={...p,spare:100,importLimits:[0,100,100],resources:[resource]};
+ const res=N.build(H.calculate(m,resP,R.solve),resP);
+ near(res.rows[0].importGap,1);near(res.rows[1].resources[0].gap,32);assert.equal(res.resourceGaps,true);
+ const zeroP={...p,years:1,floors:[0],budgets:[0],importLimits:[0]};
+ const zero=N.build(H.calculate(m,zeroP,R.solve),zeroP);
+ near(zero.minimumInvestment,0);assert.equal(zero.resourceGaps,false);
+ const html=require('node:fs').readFileSync(require('node:path').join(__dirname,'horizon-feasibility.html'),'utf8');
+ for(const id of ['hf-needs-results','hf-needs-status','hf-needs-export'])assert.equal(html.split('id="'+id+'"').length,2,id);
+ console.log('Full target requirements: capital minimum, early commissioning impossibility, resource gaps and controls OK');
+}
