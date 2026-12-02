@@ -44,7 +44,7 @@ def coordinate(planning,agents,audit,catalog,hashes):
             blockers=[]
             if t["state"]=="verify_diagnostic":blockers.append("diagnostic")
             if m["state"]!="needs_assumptions":blockers.append("inputs")
-            if arithmetic in ("mismatch","unavailable") or any(r["state"]!="reproduced" for r in signals):blockers.append("arithmetic")
+            if ("macro" in domains and checks.get(("macro",t["id"]))!="reproduced") or arithmetic in ("mismatch","unavailable") or any(r["state"]!="reproduced" for r in signals):blockers.append("arithmetic")
             state="verify_diagnostic" if "diagnostic" in blockers else "verify_inputs" if "inputs" in blockers else "verify_arithmetic" if "arithmetic" in blockers else "prepare_assumptions"
             routes.append(dict(model=ident,title=m["title"],href=m["href"],state=state,blockers=blockers,arithmetic=arithmetic,limit=m["limit"]))
         rows.append(dict(id=t["id"],title=t["diagnostic"],year=t["year"],question=t["question"],source_codes=t["source_codes"],signals=signals,routes=routes))
