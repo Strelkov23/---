@@ -1,6 +1,7 @@
 """Chromium layout audit of generated pages; screenshots and machine-readable findings."""
 import json, os, sys
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit, unquote
 from playwright.sync_api import sync_playwright, TimeoutError as BrowserTimeout
 
 ROOT=sys.argv[1] if len(sys.argv)>1 else "http://localhost:8765/"
@@ -8,7 +9,13 @@ OUT=Path(sys.argv[2] if len(sys.argv)>2 else "/tmp/layout-audit")
 OUT.mkdir(parents=True,exist_ok=True)
 PAGES=["banks.html","company-atlas.html","index.html","monitoring.html","data-centre.html","sectors.html","analysis-centre.html","research-centre.html","quality-centre.html","freshness.html","stat-revisions.html","statistics.html","national.html","historical.html","economic-map.html","regional-manufacturing.html","news-map.html","facility-map.html","district-map.html","search.html","glossary.html","industrial.html","sector-passports.html","compare.html","diagnostics.html","scenario.html","atlas.html","papers.html","desk.html","methodology.html","links.html","laws.html","week.html","programmes.html","budget-diagnostics.html","programme-evidence.html","labor.html","prices.html","technology.html","forecast.html","capital.html","data-registry.html","method-passports.html","reproducibility.html","index-builder.html","report-builder.html","finance.html","financial-state.html","cost-structure.html","food-balance.html"]
 from navigation import search_entries
-PAGES=list(dict.fromkeys(PAGES+[r["href"].split("#",1)[0] for r in search_entries()]))
+CATALOGUE=search_entries()
+PAGES=list(dict.fromkeys(PAGES+[r["href"].split("#",1)[0] for r in CATALOGUE]))
+ANCHORS={}
+for entry in CATALOGUE:
+    route,separator,anchor=entry["href"].partition("#")
+    if separator and anchor:
+        ANCHORS.setdefault(route,set()).add(unquote(anchor))
 from release_interface_gate import CRITICAL_ROUTES
 PAGES=list(dict.fromkeys(PAGES+sorted(CRITICAL_ROUTES)))
 AUDIT=r"""() => {
@@ -73,6 +80,45 @@ def verify_contrast_probe(browser):
     finally:
         page.close()
 
+def check_catalogue_anchors(page, path):
+    """Report links to missing sections, separately from visual/layout findings."""
+    return page.evaluate(
+        "(ids) => ids.filter(id => !document.getElementById(id) && "
+        "!Array.from(document.getElementsByName(id)).some(e => e.tagName === 'A'))",
+        sorted(ANCHORS.get(path, ())),
+    )
+
+def verify_module_navigation(page):
+    """Exercise a real catalogue filter and click into a local data module."""
+    query=page.locator("#hub-query")
+    cards=page.locator("#hub-tools article")
+    query.wait_for(state="visible",timeout=5000)
+    count=cards.count()
+    if not count:
+        raise RuntimeError("Data centre has no catalogue cards")
+    page.wait_for_function(
+        "(n) => Array.from(document.querySelectorAll('#hub-tools article'))"
+        ".filter(e => e.getClientRects().length > 0).length === n",arg=count)
+    query.fill("zz_no_such_economic_tool_378_zz")
+    page.wait_for_function(
+        "() => Array.from(document.querySelectorAll('#hub-tools article'))"
+        ".every(e => e.getClientRects().length === 0)",timeout=5000)
+    query.fill("")
+    page.wait_for_function(
+        "(n) => Array.from(document.querySelectorAll('#hub-tools article'))"
+        ".filter(e => e.getClientRects().length > 0).length === n",arg=count,timeout=5000)
+    link=page.locator('#hub-tools article h2 a[href="data-registry.html"]')
+    if link.count()!=1:
+        raise RuntimeError("Expected one catalogue link to data registry")
+    destination=urljoin(page.url,link.get_attribute("href"))
+    with page.expect_navigation(wait_until="domcontentloaded",timeout=15000) as navigation:
+        link.click(timeout=5000)
+    response=navigation.value
+    if not response or not response.ok or urlsplit(page.url).path!=urlsplit(destination).path:
+        raise RuntimeError("Data registry navigation did not reach expected module")
+    page.locator("main h1").wait_for(state="visible",timeout=5000)
+    return {"filter_hides_all":True,"clear_restores":count,"destination":"data-registry.html"}
+
 def run():
     report=[]
     with sync_playwright() as p:
@@ -92,6 +138,7 @@ def run():
                     page.evaluate("document.fonts.ready")
                     page.wait_for_timeout(150)
                     record.update(page.evaluate(AUDIT))
+                    record["missingCatalogueAnchors"]=check_catalogue_anchors(page,path)
                     if os.environ.get("AUDIT_BOTH_THEMES")=="1" and page.locator("#theme-mode").count()==1:
                         page.locator("#theme-mode").select_option("dark")
                         page.wait_for_function("document.documentElement.dataset.theme==='dark'")
@@ -101,6 +148,8 @@ def run():
                         page.locator("#theme-mode").select_option("light")
                     if path in ("index.html","historical.html","scenario.html","sector-passports.html","regional-manufacturing.html","papers.html","analysis-centre.html") or record.get("outside") or errors or record.get("svgIssues") or record.get("contrastIssues"):
                         page.screenshot(path=str(OUT/f"{width}-{path.replace('.html','')}.png"),full_page=False,timeout=12000)
+                    if path=="data-centre.html":
+                        record["moduleNavigation"]=verify_module_navigation(page)
                 except Exception as err:record["audit_error"]=str(err)
                 finally:page.close()
                 report.append(record)
@@ -112,6 +161,8 @@ def run():
     svg=[r for r in report if r.get("svgIssues")]
     print(json.dumps({"unnamed_control_pages":sum(bool(r.get("unnamedControls")) for r in report),"dark_layout_errors":len(dark),"contrast_failure_pages":sum(bool(r.get("contrastIssues") or r.get("dark",{}).get("contrastIssues")) for r in report)},ensure_ascii=False))
     hard.extend(r for r in dark if r not in hard)
+    anchor_warnings=[{"page":r["page"],"width":r["width"],"missing":r["missingCatalogueAnchors"]} for r in report if r.get("missingCatalogueAnchors")]
+    print(json.dumps({"catalogue_anchor_warnings":anchor_warnings,"navigation_passes":sum(bool(r.get("moduleNavigation")) for r in report)},ensure_ascii=False))
     print(json.dumps({"pages":len(report),"layout_errors":len(hard),"pages_with_svg_warnings":len(svg),"report":str(OUT/"report.json")},ensure_ascii=False))
     for r in hard:print(json.dumps(r,ensure_ascii=False))
     # SVG warnings are retained for detailed review; page overflow and JS failures are release blockers.
