@@ -4,6 +4,7 @@ No user history, tools, generated numerical assumptions or autonomous policy dec
 import json,html,re
 from datetime import datetime
 from urllib.request import Request,build_opener,HTTPRedirectHandler
+from urllib.error import HTTPError,URLError
 from urllib.parse import urlsplit,quote
 import provenance,economic_abstracts
 from openalex_access import normalize
@@ -166,6 +167,30 @@ def validate(answer,cards):
     return rows
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):raise ValueError("Redirect prohibited")
+FAILURE_LABELS={
+    "input_budget":"Подходящие материалы не помещаются в лимит запроса.",
+    "rate_limited":"Облачный сервис временно ограничил число запросов.",
+    "gateway_rejected":"Облачный сервис отклонил запрос.",
+    "gateway_unavailable":"Облачный сервис временно недоступен.",
+    "timeout":"Облачный сервис не ответил вовремя.",
+    "incomplete_response":"Модель не завершила ответ.",
+    "invalid_response":"Ответ модели не прошёл проверку формата и источников.",
+    "unexpected_failure":"Исследовательский цикл не завершён."
+}
+class CloudCycleError(ValueError):
+    def __init__(self,reason):
+        super().__init__(reason)
+        self.reason=reason
+
+def failure_reason(error):
+    if isinstance(error,CloudCycleError):return error.reason if error.reason in FAILURE_LABELS else "unexpected_failure"
+    if isinstance(error,HTTPError):
+        return "rate_limited" if error.code==429 else "gateway_unavailable" if error.code>=500 else "gateway_rejected"
+    if isinstance(error,(TimeoutError,)) or isinstance(error,URLError) and isinstance(error.reason,TimeoutError):return "timeout"
+    if isinstance(error,(URLError,OSError)):return "gateway_unavailable"
+    if isinstance(error,(ValueError,TypeError,KeyError,IndexError)):return "invalid_response"
+    return "unexpected_failure"
+
 def cloud_payload(cards):
     # Only public metadata and explicitly eligible licensed excerpts; source URLs remain local.
     public=[{k:v for k,v in c.items() if k!="url"} for c in cards]
@@ -178,20 +203,20 @@ def cloud_payload(cards):
         if len(candidate.encode("utf-8"))<=budget:
             selected.append(record)
             messages[1]["content"]=candidate
-    if not selected:raise ValueError("No evidence fits gateway")
+    if not selected:raise CloudCycleError("input_budget")
     return dict(messages=messages,max_tokens=768,temperature=0,stream=False)
 
 def cloud_request(cards,endpoint):
     if endpoint!=ENDPOINT:raise ValueError("Unapproved endpoint")
     body=json.dumps(cloud_payload(cards),ensure_ascii=False).encode("utf-8")
-    if len(body)>24000:raise ValueError("Input budget exceeded")
+    if len(body)>24000:raise CloudCycleError("input_budget")
     req=Request(endpoint,data=body,headers={"Content-Type":"application/json","Accept":"application/json","Origin":"https://strelkov23.github.io"},method="POST")
     with build_opener(NoRedirect()).open(req,timeout=35) as response:
         if response.headers.get_content_type()!="application/json":raise ValueError("Unexpected content type")
         raw=response.read(MAX_RESPONSE+1)
     if len(raw)>MAX_RESPONSE:raise ValueError("Response budget exceeded")
     choice=json.loads(raw)["choices"][0]
-    if choice.get("finish_reason")!="stop":raise ValueError("Incomplete response")
+    if choice.get("finish_reason")!="stop":raise CloudCycleError("incomplete_response")
     answer=choice["message"]["content"]
     sent=json.loads(json.loads(body)["messages"][-1]["content"])
     validate(answer,sent)
@@ -220,7 +245,8 @@ def prior_draft(previous):
 CYCLE_STATES=("generated","no_evidence","endpoint_not_approved","unavailable_or_rejected")
 def valid_cycle(value,stamp):
     try:
-        if not isinstance(value,dict) or set(value)!={"at","status"} or value["status"] not in CYCLE_STATES:return None
+        if not isinstance(value,dict) or set(value) not in ({"at","status"},{"at","status","reason"}) or value["status"] not in CYCLE_STATES:return None
+        if "reason" in value and (value["status"]!="unavailable_or_rejected" or value["reason"] not in FAILURE_LABELS):return None
         dt=datetime.fromisoformat(value["at"]);now=datetime.fromisoformat(stamp)
         if dt.tzinfo is None or now.tzinfo is None or dt>now:return None
         return value
@@ -255,13 +281,19 @@ def build(agents,brief,stamp,hashes,enabled,endpoint,previous=None,requester=clo
         result.update(status="no_evidence",last_cycle={"at":stamp,"status":"no_evidence"});return result
     if endpoint!=ENDPOINT:
         result.update(status="endpoint_not_approved",last_cycle={"at":stamp,"status":"endpoint_not_approved"});return result
+    reason=None
     try:
-        rows=validate(requester(cards,endpoint),cards)
-        result.update(status="generated",draft=dict(generated=stamp,hashes=hashes,evidence=cards,rows=rows))
-    except Exception:
-        # Optional cloud work cannot interrupt economic monitoring. No raw error or response is published.
+        payload=cloud_payload(cards)
+        sent_ids={c["id"] for c in json.loads(payload["messages"][-1]["content"])}
+        sent=[c for c in cards if c["id"] in sent_ids]
+        rows=validate(requester(sent,endpoint),sent)
+        result.update(status="generated",draft=dict(generated=stamp,hashes=hashes,evidence=sent,rows=rows))
+    except Exception as error:
+        # Publish only a fixed diagnostic category, never raw errors, requests or model responses.
         result["status"]="unavailable_or_rejected"
+        reason=failure_reason(error)
     result["last_cycle"]={"at":stamp,"status":result["status"]}
+    if reason:result["last_cycle"]["reason"]=reason
     return result
 def publish(out,previous,stamp,enabled,endpoint):
     names=("economic-ai-agents.json","research-synthesis.json","literature.json")
@@ -286,7 +318,7 @@ def render(data):
     labels={"generated":"Сформирован новый черновик","not_scheduled":"В этой сборке облачный запрос не запланирован","no_evidence":"Нет подходящих новых материалов или сигналов","endpoint_not_approved":"Облачный адрес не разрешён","unavailable_or_rejected":"Облачный ответ недоступен или не прошёл контроль"}
     parts=['<section class="mast"><h1>Облачные исследовательские черновики</h1><p>'+e(data["note"])+'</p><p>'+e(labels[data["status"]])+' · '+e(data["built"])+'</p><p><a href="cloud-research-drafts.json">Отчёт JSON</a> · <a href="analyst-cockpit.html">Кабинет аналитика</a></p></section>']
     cycle=valid_cycle(data.get("last_cycle"),data["built"])
-    parts.append("<section><h2>Последний запланированный цикл</h2><p>"+(e(labels[cycle["status"]])+" · "+e(cycle["at"]) if cycle else "Нет сохранённого результата запланированного цикла.")+"</p><p>Обычные сборки архива не заменяют результат последней попытки.</p></section>")
+    parts.append("<section><h2>Последний запланированный цикл</h2><p>"+(e(labels[cycle["status"]])+" · "+e(cycle["at"]) if cycle else "Нет сохранённого результата запланированного цикла.")+"</p>"+("<p>"+e(FAILURE_LABELS[cycle["reason"]])+"</p>" if cycle and "reason" in cycle else "")+"<p>Обычные сборки архива не заменяют результат последней попытки.</p></section>")
     d=data["draft"]
     if not d:return ''.join(parts)+'<section><p>Проверенный по формату черновик пока отсутствует.</p></section>'
     parts.append('<section><h2>'+("Последний сохранённый черновик" if data["status"]!="generated" else "Новые вопросы для исследования")+'</h2><p>Дата генерации: '+e(d["generated"])+'; материал может относиться к предыдущему архиву.</p>')
