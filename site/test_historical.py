@@ -139,6 +139,35 @@ class HistoricalTests(unittest.TestCase):
         self.assertFalse(any(x["url"].endswith("/index.xlsx") for x in ranked))
         self.assertTrue(ranked[-1]["url"].endswith("/municipal.xlsx"))
 
+    def test_workbook_rotation_preserves_bounded_attempts(self):
+        import sqlite3
+        from unittest.mock import patch
+        spec=historical.SPECS[1]
+        stamp="2026-12-02T00:00:00+00:00"
+        urls=["https://rosstat.gov.ru/storage/mediabank/current"+str(i)+".xlsx" for i in range(5)]
+        sources=[dict(code="investment",success=stamp,files=[dict(url=u,title="Инвестиции в основной капитал",format="xlsx") for u in urls])]
+        calls=[]
+        def fetch(url,limit):
+            calls.append(url)
+            if url!=urls[3]:raise ValueError("404")
+            return b"workbook",""
+        with sqlite3.connect(":memory:") as db:
+            args=(spec[0],spec[2],spec[3],spec[4],sources)
+            with patch.object(historical,"parse_xlsx",return_value=[{"value":10}]):
+                with self.assertRaises(ValueError):
+                    historical.import_candidates(*args,fetch=fetch,db=db,stamp=stamp)
+                self.assertEqual(calls,urls[:3])
+                rows,used,errors=historical.import_candidates(*args,fetch=fetch,db=db,stamp="2026-12-04T00:00:00+00:00")
+                self.assertEqual(used,urls[3])
+                self.assertEqual(calls,urls[:4])
+                self.assertEqual(db.execute("select state from hist_workbook_attempts where url=?",(used,)).fetchone()[0],"parsed")
+                next_urls=[f["url"] for f in historical.workbook_options(db,spec[0],spec[2],spec[4],sources,"2026-12-04T00:00:00+00:00")]
+                self.assertNotIn(used,next_urls)
+                self.assertNotIn(urls[0],next_urls)
+                self.assertIn(urls[4],next_urls)
+                due_urls=[f["url"] for f in historical.workbook_options(db,spec[0],spec[2],spec[4],sources,"2026-12-11T00:00:00+00:00")]
+                self.assertEqual(due_urls[0],used)
+
     def test_import_status_preserves_success(self):
         import sqlite3
         with sqlite3.connect(":memory:") as db:

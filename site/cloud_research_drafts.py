@@ -80,8 +80,19 @@ def science_cards(literature,context,stamp):
     stop={"экономика","экономический","экономические","экономической","исследование","россии","российской","economic","economics","research","study","analysis","russia","russian","российский"}
     def terms(value):
         return {w for w in re.findall(r"[a-zа-яё]{5,}",str(value).lower()) if w not in stop}
-    query=set()
-    for c in context:query.update(terms(c.get("title","")+" "+c.get("question","")))
+    # Controlled bilingual concept vocabulary, not inferred semantic equivalence.
+    concepts=(("капитал","инвестиц","фонд","capital","investment","depreciation","амортизац"),
+              ("производительност","занятост","трудов","productivity","employment","labor","labour"),
+              ("межотрасл","затрат","input-output","interindustry","material cost"),
+              ("импорт","экспорт","торгов","import","export","trade"),
+              ("мощност","capacity","utilization","загрузк"))
+    def tags(value):
+        value=value.lower()
+        return {i for i,words in enumerate(concepts) if any(w in value for w in words)}
+    query=set();query_tags=set()
+    for c in context:
+        value=c.get("title","")+" "+c.get("question","")
+        query.update(terms(value));query_tags.update(tags(value))
     candidates=[]
     for p in literature["articles"]:
         if not isinstance(p,dict):continue
@@ -96,7 +107,7 @@ def science_cards(literature,context,stamp):
             licensed=bool(authors and economic_abstracts.eligible(p,stamp))
         except (ValueError,TypeError,AttributeError,KeyError):
             licensed=False
-        hits=len(query & terms(title+" "+topics))
+        hits=len(query & terms(title+" "+topics))+2*len(query_tags & tags(title+" "+topics))
         card=dict(id="paper-"+provenance.sha(doi.encode("utf-8"))[:16],kind="paper",title=title,authors=authors,source=journal,date=date,topics=topics,doi=doi,url="https://doi.org/"+quote(doi,safe="/"),scope="metadata_only")
         if licensed:
             raw=clean(p["licensed_abstract"]["text"],4000)
