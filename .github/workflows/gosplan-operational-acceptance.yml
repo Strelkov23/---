@@ -24,6 +24,7 @@ jobs:
           python3 - <<'PY'
           import hashlib,json,os,re,subprocess,tempfile
           from pathlib import Path
+          from datetime import datetime
           from urllib.request import Request,urlopen
           from urllib.error import HTTPError
           from html.parser import HTMLParser
@@ -46,6 +47,45 @@ jobs:
                   if code!=200:raise HTTPError(url,code,"",None,None)
                   if not p.is_file() or not 0<p.stat().st_size<=limit:raise ValueError("invalid response size")
                   return p.read_bytes()
+          def archive_file(manifest,name,limit):
+              raw=get(BASE+name,limit)
+              if manifest["files"].get(name)!={"sha256":hashlib.sha256(raw).hexdigest(),"bytes":len(raw)}:
+                  raise ValueError("archive checksum mismatch")
+              return json.loads(raw)
+          def cloud_cycle_evidence(manifest):
+              drafts=archive_file(manifest,"cloud-research-drafts.json",65536)
+              history=archive_file(manifest,"cloud-research-history.json",2500000)
+              if drafts.get("schema")!=1 or history.get("schema")!=1 or drafts["built"]!=manifest["built"] or history["built"]!=manifest["built"]:
+                  raise ValueError("mixed cloud archive")
+              entries=history["entries"]
+              if not isinstance(entries,list) or len(entries)>30:
+                  raise ValueError("invalid cloud history")
+              ids=set()
+              for item in entries:
+                  digest=hashlib.sha256(json.dumps(item["draft"],ensure_ascii=False,allow_nan=False,sort_keys=True,separators=(",",":")).encode("utf-8")).hexdigest()
+                  if item["id"]!=digest or digest in ids:
+                      raise ValueError("invalid archive entry")
+                  ids.add(digest)
+              draft=drafts.get("draft")
+              if draft is not None and not any(item["draft"]==draft for item in entries):
+                  raise ValueError("latest draft missing from history")
+              cycle=drafts.get("last_cycle")
+              status="no_record"
+              at=None
+              if cycle is not None:
+                  status=cycle["status"]
+                  if status not in ("generated","no_evidence","endpoint_not_approved","unavailable_or_rejected"):
+                      raise ValueError("invalid cycle status")
+                  at=cycle["at"]
+                  observed=datetime.fromisoformat(at)
+                  built=datetime.fromisoformat(manifest["built"])
+                  if observed.tzinfo is None or built.tzinfo is None or observed>built:
+                      raise ValueError("invalid cycle time")
+              confirmed=status=="generated" and draft is not None and draft["generated"]==at
+              if status=="generated" and not confirmed:
+                  raise ValueError("generated cycle lacks matching draft")
+              return {"cloud_archive_integrity":"verified","cloud_last_cycle_status":status,"cloud_last_cycle_at":at,
+                      "cloud_retained_drafts":len(entries),"cloud_latest_cycle_has_archived_draft":confirmed}
           class Shell(HTMLParser):
               def __init__(self):
                   super().__init__()
@@ -76,6 +116,19 @@ jobs:
               result["research_evidence_found"]=sum(x["state"]=="evidence_found" for x in e["rows"])
               parser=Shell();parser.feed(get(BASE+"scenario.html",4*1024*1024).decode())
               result["scenario_workspace_present"]={"development-planner","dev-plan-question","dev-plan-run","dev-plan-download","scenario-workspace-nav","dev-plan-examples"}<=parser.ids
+              try:
+                  result.update(cloud_cycle_evidence(manifest))
+              except Exception as exc:
+                  result["cloud_archive_integrity"]="unverified"
+                  result["cloud_archive_error"]=type(exc).__name__
+              current_revision=get(BASE+"source-version.txt",256).decode().strip()
+              current_manifest=json.loads(get(BASE+"data-manifest.json",8*1024*1024))
+              if current_revision!=revision or current_manifest!=manifest:
+                  for key in ("calculated_scenarios","research_tasks","research_evidence_found","scenario_workspace_present","cloud_last_cycle_status","cloud_last_cycle_at","cloud_retained_drafts","cloud_latest_cycle_has_archived_draft"):
+                      result.pop(key,None)
+                  result["archive"]="unverified"
+                  result["cloud_archive_integrity"]="unverified"
+                  raise ValueError("publication changed during observation")
           except Exception as exc:
               result["site_observation_error"]=type(exc).__name__
           try:
