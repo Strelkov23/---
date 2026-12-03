@@ -179,6 +179,11 @@ FAILURE_LABELS={
     "timeout":"Облачный сервис не ответил вовремя.",
     "incomplete_response":"Модель не завершила ответ.",
     "invalid_response":"Ответ модели не прошёл проверку формата и источников.",
+    "invalid_envelope":"Сервис вернул неожиданный формат ответа.",
+    "invalid_draft_json":"Модель не вернула корректный JSON черновика.",
+    "invalid_draft_schema":"Структура черновика не соответствует требованиям.",
+    "invalid_draft_reference":"Черновик ссылается на отсутствующий или повторный источник.",
+    "invalid_draft_content":"Текст черновика нарушает ограничения исследования.",
     "unexpected_failure":"Исследовательский цикл не завершён."
 }
 class CloudCycleError(ValueError):
@@ -248,18 +253,57 @@ def cloud_preflight(endpoint):
         raise CloudCycleError("gateway_status_invalid") from None
     if not status["inference"]:raise CloudCycleError("gateway_disabled")
 
+def decode_cloud_answer(raw,cards):
+    """Distinguish transport envelope, JSON and evidence failures without publishing raw text."""
+    try:
+        envelope=json.loads(raw)
+        choices=envelope["choices"]
+        if not isinstance(choices,list) or not choices or not isinstance(choices[0],dict):
+            raise ValueError("Invalid choices")
+        choice=choices[0]
+        if not isinstance(choice.get("finish_reason"),str):
+            raise ValueError("Missing finish reason")
+    except (ValueError,TypeError,KeyError,IndexError):
+        raise CloudCycleError("invalid_envelope") from None
+    if choice["finish_reason"]!="stop":
+        raise CloudCycleError("incomplete_response")
+    message=choice.get("message")
+    if not isinstance(message,dict) or not isinstance(message.get("content"),str):
+        raise CloudCycleError("invalid_envelope")
+    answer=message["content"]
+    if len(answer)>12000:raise CloudCycleError("invalid_draft_content")
+    # Some models wrap an otherwise valid object in a single JSON code fence.
+    # No prose, partial JSON, extra keys or unverified references are repaired.
+    answer=answer.strip()
+    fenced=re.fullmatch(r"```(?:json)?[ \\t]*\\r?\\n(.*?)\\r?\\n```",answer,re.S|re.I)
+    if fenced:answer=fenced.group(1).strip()
+    try:
+        obj=json.loads(answer)
+    except (ValueError,TypeError):
+        raise CloudCycleError("invalid_draft_json") from None
+    if not isinstance(obj,dict) or set(obj)!={"drafts"} or not isinstance(obj["drafts"],list) or not 1<=len(obj["drafts"])<=3:
+        raise CloudCycleError("invalid_draft_schema")
+    ids={c["id"] for c in cards};seen=set()
+    for row in obj["drafts"]:
+        if not isinstance(row,dict) or set(row)!={"ref","question","alternative","test"}:
+            raise CloudCycleError("invalid_draft_schema")
+        ref=row["ref"]
+        if not isinstance(ref,str) or ref not in ids or ref in seen:
+            raise CloudCycleError("invalid_draft_reference")
+        seen.add(ref)
+    try:validate(answer,cards)
+    except (ValueError,TypeError,KeyError):
+        raise CloudCycleError("invalid_draft_content") from None
+    return answer
+
 def cloud_request(cards,endpoint):
     if endpoint!=ENDPOINT:raise ValueError("Unapproved endpoint")
     body=json.dumps(cloud_payload(cards),ensure_ascii=False).encode("utf-8")
     if len(body)>24000:raise CloudCycleError("input_budget")
     cloud_preflight(endpoint)
     raw=cloud_http(endpoint,"POST",body,MAX_RESPONSE,60)
-    choice=json.loads(raw)["choices"][0]
-    if choice.get("finish_reason")!="stop":raise CloudCycleError("incomplete_response")
-    answer=choice["message"]["content"]
     sent=json.loads(json.loads(body)["messages"][-1]["content"])
-    validate(answer,sent)
-    return answer
+    return decode_cloud_answer(raw,sent)
 def prior_draft(previous):
     try:
         manifest=json.loads((previous/"data-manifest.json").read_bytes())
