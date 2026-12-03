@@ -275,7 +275,7 @@ def decode_cloud_answer(raw,cards):
     # Some models wrap an otherwise valid object in a single JSON code fence.
     # No prose, partial JSON, extra keys or unverified references are repaired.
     answer=answer.strip()
-    fenced=re.fullmatch(r"```(?:json)?[ \\t]*\\r?\\n(.*?)\\r?\\n```",answer,re.S|re.I)
+    fenced=re.fullmatch(r"```(?:json)?[ \t]*\r?\n(.*?)\r?\n```",answer,re.S|re.I)
     if fenced:answer=fenced.group(1).strip()
     try:
         obj=json.loads(answer)
