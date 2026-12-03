@@ -21,7 +21,7 @@ class ProbeTests(unittest.TestCase):
     def test_exact_release(self):
         result = self.run_probe()
         self.assertTrue(result["passed"])
-        self.assertEqual(len(result["checks"]), 1+len(EXACT_SCRIPTS)+len(PAGES))
+        self.assertEqual(len(result["checks"]), 2+len(EXACT_SCRIPTS)+len(PAGES))
 
     def test_stale_revision(self):
         self.payload["source-version.txt"] = ("b"*40).encode()
@@ -53,6 +53,23 @@ class ProbeTests(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertFalse(next(x["pass"] for x in result["checks"] if x["name"]=="economic-model-evidence.js"))
 
+    def test_revision_changes_during_probe(self):
+        reads=0
+        def reader(b,n,r):
+            nonlocal reads
+            if n=="source-version.txt":
+                reads+=1
+                if reads==2:return ("b"*40).encode()
+            return self.payload[n]
+        result=probe(BASE,REV,reader,lambda r,n:n.encode())
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["checks"][-1]["name"],"source-version-final")
+        self.assertFalse(result["checks"][-1]["pass"])
+
+    def test_scientific_page_gate(self):
+        self.payload["research-projects.html"]=HTML.replace(b"gea-question",b"old-question")
+        self.assertFalse(self.run_probe()["passed"])
+
     def test_invalid_inputs(self):
         with self.assertRaises(ValueError):
             probe("http://example.test/", REV)
@@ -68,7 +85,7 @@ class ProbeTests(unittest.TestCase):
             return self.payload[n]
         result = probe(BASE, REV, reader, lambda r,n:n.encode())
         self.assertFalse(result["passed"])
-        self.assertEqual(len(result["checks"]),1+len(EXACT_SCRIPTS)+len(PAGES))
+        self.assertEqual(len(result["checks"]),2+len(EXACT_SCRIPTS)+len(PAGES))
 
 if __name__ == "__main__":
     unittest.main()
