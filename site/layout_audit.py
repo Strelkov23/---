@@ -11,7 +11,7 @@ from navigation import search_entries
 PAGES=list(dict.fromkeys(PAGES+[r["href"].split("#",1)[0] for r in search_entries()]))
 from release_interface_gate import CRITICAL_ROUTES
 PAGES=list(dict.fromkeys(PAGES+sorted(CRITICAL_ROUTES)))
-AUDIT="""() => {
+AUDIT=r"""() => {
  const root=document.documentElement;
  const isVisible=e=>{const r=e.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(e).visibility!=='hidden'};
  const tables=[...document.querySelectorAll('main table')].filter(isVisible);
@@ -37,19 +37,47 @@ AUDIT="""() => {
  const contrastIssues=[];
  const rgb=s=>{const m=s.match(/^rgba?\(([^)]+)\)$/);if(!m)return null;const p=m[1].split(',').map(Number);return p.length>=3&&p.every(Number.isFinite)?p:null};
  const lum=p=>p.slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)}).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
- const background=e=>{for(let n=e;n;n=n.parentElement){const bg=rgb(getComputedStyle(n).backgroundColor);if(bg&&(bg.length===3||bg[3]===1))return bg}return [255,255,255]};
+ // Composite translucent solid surfaces from the page canvas up to the text.
+ const over=(fg,bg)=>{const a=fg.length===4?fg[3]:1;return fg.slice(0,3).map((v,i)=>v*a+bg[i]*(1-a))};
+ const background=e=>{
+  const layers=[];
+  for(let n=e;n;n=n.parentElement){
+   const bg=rgb(getComputedStyle(n).backgroundColor);
+   if(bg){layers.push(bg);if(bg.length===3||bg[3]===1)break}
+  }
+  return layers.reverse().reduce((base,layer)=>over(layer,base),[255,255,255]);
+ };
  for(const e of document.querySelectorAll('#ac-autonomy .ac-auto-card :is(h3,strong,p,small,a,span),#arq-rows :is(td,th,strong,p,a,span),.ac-command a :is(b,small),.hub-grid article :is(h2,a,p),.hub-filter label')){
   if(!isVisible(e)||!e.textContent.trim())continue;
   const fg=rgb(getComputedStyle(e).color);if(!fg)continue;
-  const f=lum(fg),b=lum(background(e)),ratio=(Math.max(f,b)+.05)/(Math.min(f,b)+.05);
-  if(ratio<4.5)contrastIssues.push({text:e.textContent.trim().slice(0,80),ratio:Math.round(ratio*100)/100});
+  const bg=background(e),f=lum(over(fg,bg)),b=lum(bg),ratio=(Math.max(f,b)+.05)/(Math.min(f,b)+.05);
+  if(ratio<4.5)contrastIssues.push({text:e.textContent.trim().slice(0,80),tag:e.tagName,id:e.id,foreground:fg,background:bg.map(Math.round),ratio:Math.round(ratio*100)/100});
  }
  return {contrastIssues,unnamedControls:unnamed,lang:root.lang,mainCount:document.querySelectorAll("main").length,viewport:root.clientWidth,documentWidth:root.scrollWidth,uncontainedTables:uncontained,outside,overflowCandidates,svgIssues:svgIssues.slice(0,40)};
 }"""
+def verify_contrast_probe(browser):
+    """Check that the audit detects a pale overlay and accepts a dark solid surface."""
+    page=browser.new_page()
+    try:
+        page.set_content("""<main id="ac-autonomy" style="background:#000">
+        <article class="ac-auto-card" style="background:rgba(255,255,255,.9)">
+        <p id="bad-overlay" style="color:white">Unreadable overlay</p></article>
+        <article class="ac-auto-card" style="background:#172b3b">
+        <p id="good-solid" style="color:white">Readable surface</p>
+        <p id="bad-alpha" style="color:rgba(255,255,255,.1)">Unreadable text</p></article>
+        </main>""")
+        found={issue["id"] for issue in page.evaluate(AUDIT)["contrastIssues"]}
+        expected={"bad-overlay","bad-alpha"}
+        if found!=expected:
+            raise RuntimeError(f"Contrast probe regression: {found} != {expected}")
+    finally:
+        page.close()
+
 def run():
     report=[]
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=os.environ.get("CHROME_BIN","/usr/bin/google-chrome"),args=["--no-sandbox","--disable-dev-shm-usage"])
+        verify_contrast_probe(browser)
         for width,height in ((320,800),(390,844),(768,1024),(1440,900)):
             context=browser.new_context(viewport={"width":width,"height":height},device_scale_factor=1)
             for path in PAGES:
@@ -68,8 +96,10 @@ def run():
                         page.locator("#theme-mode").select_option("dark")
                         page.wait_for_function("document.documentElement.dataset.theme==='dark'")
                         record["dark"]=page.evaluate(AUDIT)
+                        if path=="analysis-centre.html" or record["dark"].get("contrastIssues"):
+                            page.screenshot(path=str(OUT/f"{width}-{path.replace('.html','')}-dark.png"),full_page=False,timeout=12000)
                         page.locator("#theme-mode").select_option("light")
-                    if path in ("index.html","historical.html","scenario.html","sector-passports.html","regional-manufacturing.html","papers.html","analysis-centre.html") or record.get("outside") or errors or record.get("svgIssues"):
+                    if path in ("index.html","historical.html","scenario.html","sector-passports.html","regional-manufacturing.html","papers.html","analysis-centre.html") or record.get("outside") or errors or record.get("svgIssues") or record.get("contrastIssues"):
                         page.screenshot(path=str(OUT/f"{width}-{path.replace('.html','')}.png"),full_page=False,timeout=12000)
                 except Exception as err:record["audit_error"]=str(err)
                 finally:page.close()
@@ -80,7 +110,7 @@ def run():
     hard=[r for r in report if r.get("audit_error") or r["errors"] or r.get("documentWidth",0)>r.get("viewport",0)+3 or r.get("uncontainedTables",0) or r.get("outside") or r.get("contrastIssues")]
     dark=[r for r in report if r.get("dark") and (r["dark"]["documentWidth"]>r["dark"]["viewport"]+3 or r["dark"]["uncontainedTables"] or r["dark"]["outside"] or r["dark"].get("contrastIssues"))]
     svg=[r for r in report if r.get("svgIssues")]
-    print(json.dumps({"unnamed_control_pages":sum(bool(r.get("unnamedControls")) for r in report),"dark_layout_errors":len(dark)},ensure_ascii=False))
+    print(json.dumps({"unnamed_control_pages":sum(bool(r.get("unnamedControls")) for r in report),"dark_layout_errors":len(dark),"contrast_failure_pages":sum(bool(r.get("contrastIssues") or r.get("dark",{}).get("contrastIssues")) for r in report)},ensure_ascii=False))
     hard.extend(r for r in dark if r not in hard)
     print(json.dumps({"pages":len(report),"layout_errors":len(hard),"pages_with_svg_warnings":len(svg),"report":str(OUT/"report.json")},ensure_ascii=False))
     for r in hard:print(json.dumps(r,ensure_ascii=False))
