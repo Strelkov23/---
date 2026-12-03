@@ -91,6 +91,15 @@ with sync_playwright() as p:
     ready(page,"dev-plan-download")
     assert page.locator("#dev-plan-result table").count()>=5
     assert "Отраслевой стресс-тест рассчитан" in page.locator("#dev-plan-status").inner_text()
+    summary=page.locator("#dev-plan-overview")
+    assert summary.locator("dl > div").count()==4
+    assert "Условная макроальтернатива, не прогноз" in summary.inner_text()
+    assert summary.locator("dd strong").first.inner_text()=="4"
+    for width in (320,390):
+        page.set_viewport_size({"width":width,"height":844})
+        assert summary.evaluate("(e)=>e.scrollWidth<=e.clientWidth+3")
+        assert summary.locator("dl > div").evaluate_all("(els)=>els.every(e=>e.getBoundingClientRect().right<=innerWidth+3)")
+    page.set_viewport_size({"width":1440,"height":900})
     with page.expect_download() as scenario_download:
         page.locator("#dev-plan-download").click()
     scenario=json.loads(Path(scenario_download.value.path()).read_text())

@@ -758,3 +758,14 @@ main :where(.table-scroll,.atlas-table){max-width:100%;min-width:0;overflow-x:au
  #arq-rows td p,.ac-jump a,#arq-overview button span{font-size:.875rem}
  #arq-rows td a{display:inline-flex;align-items:center;min-height:44px}
 }
+
+/* Scenario summary: local, theme-neutral cards; no horizontal overflow. */
+#dev-plan-overview{margin:1rem 0 1.5rem;min-width:0}
+#dev-plan-overview>h3{margin:.5rem 0}
+.dev-plan-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.75rem;margin:.75rem 0}
+.dev-plan-kpis>div{min-width:0;padding:.85rem;border:1px solid currentColor;border-radius:.65rem;overflow-wrap:anywhere}
+.dev-plan-kpis dt{font-size:.85rem;line-height:1.35}
+.dev-plan-kpis dd{margin:.4rem 0 0}
+.dev-plan-kpis strong{display:block;font-size:clamp(1.25rem,3vw,1.8rem);line-height:1.15;font-variant-numeric:tabular-nums}
+.dev-plan-kpis small{display:block;margin-top:.25rem;color:inherit;font-size:.78rem}
+#dev-plan-overview>p{font-size:.9rem;margin:.5rem 0}

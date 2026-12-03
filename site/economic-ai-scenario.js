@@ -2068,6 +2068,14 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     return {label:a.getAttribute("aria-label"),value:a.tagName==="SELECT"?a.selectedOptions[0]?.textContent||"":a.value};
    });
    const fmt=v=>v.toLocaleString("ru-RU",{maximumFractionDigits:2});
+   const focus=plan.variants.find(v=>v.id==="target")||plan.variants.find(v=>v.id==="central")||plan.variants[0];
+   const overview=node("section","");overview.id="dev-plan-overview";
+   node("h3",focus.title+" · "+focus.summary.year+" г.",overview);
+   const kpis=node("dl","",overview);kpis.className="dev-plan-kpis";
+   for(const [label,value,unit] of [["Темп роста ВВП",focus.params.growth,"% в год"],["ВВП в конце горизонта",focus.summary.gdp/1e9,"млрд долл. 2015 г."],["Инвестиционный разрыв за период",focus.summary.gap/1e9,"млрд долл. 2015 г."],["Разрыв занятости",focus.summary.laborGap/1e6,"млн чел."]]){
+    const cell=node("div","",kpis);node("dt",label,cell);const dd=node("dd","",cell);node("strong",fmt(value),dd);node("small",unit,dd);
+   }
+   node("p","Условная макроальтернатива, не прогноз. Совместная выполнимость ресурсов ещё не установлена; подробные ограничения проверяются ниже.",overview);
    node("h3","Сравнение сценариев до "+(plan.base.year+plan.years)+" года");
    node("p","База: "+plan.base.year+" г. · "+plan.changes.length+" годовых изменений · "+plan.changes[0].from+"–"+plan.changes.at(-1).to+" гг.");
    const wrap=node("div","");wrap.className="table-scroll";const table=node("table","",wrap),head=table.createTHead().insertRow();
