@@ -53,6 +53,38 @@ class CloudResearchTests(unittest.TestCase):
             self.assertEqual(bad["status"],"unavailable_or_rejected")
             self.assertEqual(bad["last_cycle"]["reason"],"invalid_response")
 
+    def test_cloud_preflight_and_request_deadline(self):
+        from unittest.mock import patch,MagicMock
+        status=MagicMock()
+        status.headers.get_content_type.return_value="application/json"
+        status.read.return_value=b'{"status":"alive","inference":true}'
+        status.__enter__.return_value=status
+        result=MagicMock()
+        result.headers.get_content_type.return_value="application/json"
+        result.read.return_value=json.dumps({"choices":[{"finish_reason":"stop","message":{"content":answer()}}]}).encode()
+        result.__enter__.return_value=result
+        opener=MagicMock()
+        opener.open.side_effect=[status,result]
+        cards=C.evidence(AGENTS,BRIEF)
+        with patch.object(C,"build_opener",return_value=opener):
+            self.assertEqual(C.cloud_request(cards,C.ENDPOINT),answer())
+        calls=opener.open.call_args_list
+        self.assertEqual([x.args[0].get_method() for x in calls],["GET","POST"])
+        self.assertEqual(calls[0].args[0].full_url,C.ENDPOINT.rsplit("/",1)[0]+"/status")
+        self.assertGreater(calls[1].kwargs["timeout"],45)
+        for payload,reason in [(b'{"status":"alive","inference":false}',"gateway_disabled"),(b'{}',"gateway_status_invalid")]:
+            status.read.return_value=payload
+            opener.reset_mock()
+            opener.open.side_effect=None
+            opener.open.return_value=status
+            with patch.object(C,"build_opener",return_value=opener):
+                with self.assertRaises(C.CloudCycleError) as caught:C.cloud_request(cards,C.ENDPOINT)
+            self.assertEqual(caught.exception.reason,reason)
+            self.assertEqual(opener.open.call_count,1)
+        from urllib.error import HTTPError
+        self.assertEqual(C.failure_reason(HTTPError(C.ENDPOINT,404,"",None,None)),"gateway_not_found")
+        self.assertEqual(C.failure_reason(HTTPError(C.ENDPOINT,403,"",None,None)),"gateway_forbidden")
+
     def test_only_public_cards(self):
         cards=C.evidence(AGENTS,BRIEF)
         self.assertEqual([r["id"] for r in cards],["news-1","signal-trade"])
