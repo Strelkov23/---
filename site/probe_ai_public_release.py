@@ -10,8 +10,8 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 SCRIPTS = ("global-economic-assistant.js", "economic-ai-page-context.js", "economic-ai-scenario.js")
-EXACT_SCRIPTS = SCRIPTS + ("economic-model-evidence.js", "economic-ai-forecast-memory.js")
-PAGES = ("index.html", "historical.html", "papers.html", "analyst-cockpit.html", "scenario.html")
+EXACT_SCRIPTS = SCRIPTS + ("economic-model-evidence.js", "economic-ai-forecast-memory.js", "provenance.js", "analyst-cockpit.js", "research-synthesis-report.js", "literature-evidence.js", "experiment-replay.js", "sector-ai-evidence.js", "technology-appraisal.js")
+PAGES = ("index.html", "historical.html", "papers.html", "analyst-cockpit.html", "scenario.html", "research-projects.html", "technology.html", "report-builder.html", "economic-search.html")
 SCENARIO_IDS = {"scenario-workspace-nav","dev-plan-examples","dev-plan-form","dev-plan-question","dev-plan-run","dev-plan-download","development-planner","scenario-manual","chain-stress","reproduction-plan","resource-plan","dynamic-plan","global-plan"}
 MAX_BYTES = 8 * 1024 * 1024
 
@@ -84,6 +84,8 @@ def probe(base, revision, reader=fetch, source=source_bytes):
                 require(SCENARIO_IDS <= parser.ids, "Scenario workspace controls missing")
                 require("economic-model-evidence.js" in parser.scripts, "Scenario evidence script missing")
         test(name, page_test)
+    # Detect a new publication arriving between the first and last reads.
+    test("source-version-final", revision_test)
     return {"source_revision": revision, "passed": all(x["pass"] for x in results), "checks": results,
             "limit": "Checks exact code and static HTML only. No live model inference or external catalog availability claim."}
 
