@@ -94,3 +94,24 @@ assert.deepEqual(B.handoff('?bm-group=9&bm-supplier=3&bm-buyer=9',19),{'bm-group
 assert.deepEqual(B.handoff('?bm-group=19',19),{'bm-group':18});
 for(const q of ['', '?bm-group=0','?bm-group=20','?bm-group=01','?bm-group=1.5','?bm-group=9&bm-group=3','?bm-group=9&bm-supplier=3','?bm-supplier=1&bm-buyer=9999999999999999999','?bm-group=9&bm-supplier=1&bm-buyer=abc'])assert.equal(B.handoff(q,19),null,q);
 console.log('Balance matrix handoff: validated 1-based selection and rejected malformed parameters');
+
+{
+ const report=L.aggregationSensitivity(real);
+ assert.equal(report.rows.length,19);
+ assert.equal(report.compared,real.demand.filter(x=>x>0).length);
+ for(const row of report.rows.filter(x=>x.state==="compared")){
+  const independent=L.scenario(real,row.group-1,1);
+  assert.ok(Math.abs(row.aggregate-independent.total)<1e-10);
+  assert.ok(Math.abs(row.detailed-independent.detailed.reduce((a,b)=>a+b,0))<1e-10);
+  assert.ok(row.relativeL1>=0&&row.residual<1e-8);
+ }
+ const one={names:["A"],output:[100],demand:[80],flows:[[20]],effects:[[100]]};
+ const r=L.aggregationSensitivity(one).rows[0];
+ assert.ok(Math.abs(r.aggregate-1.25)<1e-12);
+ assert.equal(r.difference,0);assert.equal(r.relativeL1,0);
+ const alternative=L.aggregationSensitivity({...one,effects:[[80]]}).rows[0];
+ assert.equal(alternative.difference,.25);assert.equal(alternative.relativeL1,.25);
+ assert.equal(L.aggregationSensitivity({...one,demand:[0]}).rows[0].state,"unavailable");
+ assert.throws(()=>L.aggregationSensitivity({...one,effects:[[NaN]]}));
+ console.log("Aggregation sensitivity: unit shocks, exact match, divergence, unavailable and real balance checked");
+}
