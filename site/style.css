@@ -758,3 +758,34 @@ main :where(.table-scroll,.atlas-table){max-width:100%;min-width:0;overflow-x:au
  #arq-rows td p,.ac-jump a,#arq-overview button span{font-size:.875rem}
  #arq-rows td a{display:inline-flex;align-items:center;min-height:44px}
 }
+
+/* Analyst contrast: every surface owns its foreground and background. */
+@media screen{
+ .ac-shell{background-color:var(--ac-bg);color-scheme:dark}
+ #ac-autonomy .ac-auto-card{background:var(--ac-panel);color:var(--ac-text);border-color:var(--ac-line)}
+ #ac-autonomy .ac-auto-card :is(h3,strong){color:var(--ac-text)}
+ #ac-autonomy .ac-auto-card :is(p,small){color:var(--ac-muted)}
+ #ac-autonomy .ac-auto-head span{color:var(--ac-text)}
+ #ac-autonomy .ac-auto-card a{color:#9ce2d5}
+ #ac-research-queue .table-scroll{border:1px solid var(--ac-line);border-radius:.5rem}
+ #arq-rows table,#arq-rows tbody,#arq-rows tbody tr{background:var(--ac-panel);color:var(--ac-text)}
+ #arq-rows td{background:var(--ac-panel);color:var(--ac-text);border-color:var(--ac-line)}
+ #arq-rows th{background:#203c50;color:var(--ac-text);border-color:var(--ac-line)}
+ #arq-rows .arq-kind-label{color:var(--ac-muted)}
+ #arq-rows .arq-priority-1{color:#efc58a}
+ #arq-rows a{color:#9ce2d5}
+ .ac-shell .ac-command a.ac-action-primary{background:#a2e3d8;color:#12333d}
+ .ac-shell .ac-command a.ac-action-primary small{color:#254c53}
+ .ac-shell .ac-command a.ac-action-primary :is(b,svg){color:inherit}
+ .ac-shell .ac-command a:not(.ac-action-primary){background:var(--ac-panel);color:var(--ac-text)}
+ .ac-shell .ac-command a:not(.ac-action-primary) small{color:var(--ac-muted)}
+ main:has(#analyst-cockpit)>.ac-panel{background:#fff;color:#182d3b;border:1px solid #ccd9e1;border-radius:.65rem;padding:1rem}
+ main:has(#analyst-cockpit) .ac-panel:not(.ac-shell .ac-panel) .ac-eyebrow{color:#465f70}
+ .hub-filter,.hub-grid article{background:#fff;color:#182d3b;color-scheme:light}
+ .hub-grid article :is(h2,h3){color:#182d3b}
+ .hub-grid article .kicker{color:#465f70}
+ .hub-grid article a{color:#17645f}
+ .hub-grid article svg{color:#17645f}
+ .hub-filter input{background:#fff;color:#182d3b}
+ @media(max-width:720px){#arq-rows tbody td{background:transparent}}
+}
