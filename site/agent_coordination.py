@@ -5,6 +5,14 @@ import provenance
 NOTE="Маршруты связывают диагностические задачи с проверками и паспортами моделей. Совпадение кода ряда означает общий вход, не причинную связь. Готовность означает только возможность подготовить допущения, не выполненное исследование."
 MODEL_DOMAINS={"balance":"sector","feasibility":"sector","capital":"sector","substitution":"sector","price":"sector","forecast":"forecast","labor":None}
 STATES=("verify_diagnostic","verify_inputs","verify_arithmetic","prepare_assumptions")
+def macro_ready(domains,checks,task_id):
+    """Missing, incomplete or unavailable audit evidence cannot clear a task."""
+    domain=domains.get("macro",{})
+    count=sum(1 for name,_ in checks if name=="macro")
+    return (domain.get("state")=="checked" and type(domain.get("count")) is int
+            and domain["count"]==count and count>0
+            and checks.get(("macro",task_id))=="reproduced")
+
 def coordinate(planning,agents,audit,catalog,hashes):
     passports=planning["model_passports"]
     models={r["id"]:r for r in passports["models"]}
@@ -31,6 +39,7 @@ def coordinate(planning,agents,audit,catalog,hashes):
         return "mismatch" if any(v!="reproduced" for v in part) else "reproduced"
     rows=[]
     for t in passports["tasks"]:
+        if not t["models"] or len(set(t["models"]))!=len(t["models"]):raise ValueError("Missing or duplicate model route")
         if t["state"] not in ("verify_diagnostic","verify_model_inputs","prepare_assumptions"):raise ValueError("Unknown task state")
         signals=[]
         for code in sorted(set(t["source_codes"])):
@@ -44,7 +53,7 @@ def coordinate(planning,agents,audit,catalog,hashes):
             blockers=[]
             if t["state"]=="verify_diagnostic":blockers.append("diagnostic")
             if m["state"]!="needs_assumptions":blockers.append("inputs")
-            if ("macro" in domains and checks.get(("macro",t["id"]))!="reproduced") or arithmetic in ("mismatch","unavailable") or any(r["state"]!="reproduced" for r in signals):blockers.append("arithmetic")
+            if not macro_ready(domains,checks,t["id"]) or arithmetic in ("mismatch","unavailable") or any(r["state"]!="reproduced" for r in signals):blockers.append("arithmetic")
             state="verify_diagnostic" if "diagnostic" in blockers else "verify_inputs" if "inputs" in blockers else "verify_arithmetic" if "arithmetic" in blockers else "prepare_assumptions"
             routes.append(dict(model=ident,title=m["title"],href=m["href"],state=state,blockers=blockers,arithmetic=arithmetic,limit=m["limit"]))
         rows.append(dict(id=t["id"],title=t["diagnostic"],year=t["year"],question=t["question"],source_codes=t["source_codes"],signals=signals,routes=routes))
