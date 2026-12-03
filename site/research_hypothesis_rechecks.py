@@ -2,6 +2,7 @@
 import json,html,math,re
 from datetime import datetime
 from collections import Counter
+from statistics import correlation, StatisticsError
 import provenance
 import macro_audit as M
 import research_hypotheses as H
@@ -31,6 +32,49 @@ def validate(d):
     return d
 def blank():
     return dict(schema=1,built=None,note=NOTE,hashes={},rows=[],counts={s:0 for s in STATES})
+DEMOGRAPHIC_SERIES=(
+    ("SP.POP.65UP.TO.ZS","% населения"),
+    ("SP.POP.1564.TO.ZS","% населения"),
+    ("SL.TLF.TOTL.IN","человек"),
+)
+
+def demographic_test(data,catalog,end_year):
+    """Compare adjacent-year changes within the observation period of a proposal."""
+    report={"state":"source_mismatch","through_year":end_year,"r":None,"pairs":[]}
+    values=[]
+    for code,unit in DEMOGRAPHIC_SERIES:
+        source=f"https://api.worldbank.org/v2/country/RUS/indicator/{code}?format=json&per_page=200"
+        meta=catalog.get(code,{})
+        series=data.get(code,{})
+        if (series.get("unit")!=unit or meta.get("unit")!=unit or meta.get("source")!=source
+                or not isinstance(series.get("values"),dict)):
+            return report
+        values.append(series["values"])
+    previous=None
+    for year in range(1991,end_year+1):
+        older,working,labour=(v.get(str(year)) for v in values)
+        if not (all(M.finite(x) for x in (older,working,labour))
+                and 0<=older<=100 and 0<working<=100 and older+working<=100.000001 and labour>0):
+            previous=None
+            continue
+        ratio=100*older/working
+        if previous is not None:
+            change=ratio-previous[0]
+            growth=100*(labour/previous[1]-1)
+            if M.finite(change) and M.finite(growth):
+                report["pairs"].append({"year":year,"dependency_change":change,"labour_growth_pct":growth})
+        previous=(ratio,labour)
+    pairs=report["pairs"]
+    report["state"]="short_series"
+    if len(pairs)>=10:
+        try:
+            coefficient=correlation([r["dependency_change"] for r in pairs],[r["labour_growth_pct"] for r in pairs])
+        except StatisticsError:
+            report["state"]="constant_series"
+        else:
+            report.update(state="calculated",r=coefficient)
+    return report
+
 def collect(old,hypotheses,diagnostics,data,catalog,stamp,hashes):
     validate(old);clock(stamp)
     if hypotheses.get("schema")!=1 or hypotheses.get("template_version")!=H.VERSION or diagnostics.get("schema")!=1:raise ValueError("Invalid current reports")
@@ -49,12 +93,15 @@ def collect(old,hypotheses,diagnostics,data,catalog,stamp,hashes):
             rows[key]=dict(id=key,rule=ident,year=y,original_value=o["value"],unit=o["unit"],formula=o["formula"],codes=o["codes"],sources=q["sources"],hypothesis=h["hypothesis"],first_seen=stamp,origin_sha256=hashes["research-hypotheses.json"],causal_test="not_run")
     for r in rows.values():
         ident=r["rule"];q=diag[ident];y=r["year"]
+        r.pop("demographic_test",None)
         r.update(last_checked=stamp,current_value=None,current_status=None,delta=None,state="unavailable")
         if q["sources"]!=r["sources"] or q["codes"]!=r["codes"] or q["formula"]!=r["formula"] or q["unit"]!=r["unit"]:
             r["state"]="source_changed";continue
         if y>closed or audits[ident]!="reproduced":continue
         check=M.reproduce(data,M.RULES[ident],y)
         if check["year"]!=y or not M.finite(check["value"]):continue
+        if ident=="age-dependency":
+            r["demographic_test"]=demographic_test(data,catalog,y)
         v=check["value"]
         r.update(current_value=v,current_status=check["status"],delta=v-r["original_value"])
         if check["status"]=="signal":r["state"]="retained" if M.equal(v,r["original_value"]) else "revised_signal"
@@ -80,4 +127,24 @@ def render(d):
     for r in d["rows"]:
         parts.append('<tr id="premise-recheck-'+e(r["id"])+'">'+''.join('<td>'+e(v)+'</td>' for v in (r["hypothesis"],r["year"],r["original_value"],r["current_value"],labels[r["state"]]))+'</tr>')
     if not d["rows"]:parts.append('<tr><td colspan="5">Нет сохранённых оснований.</td></tr>')
-    return ''.join(parts)+'</tbody></table></div></section>'
+    parts.append('</tbody></table></div></section>')
+    for row in d["rows"]:
+        check=row.get("demographic_test")
+        if not check:continue
+        parts.append('<section><h2>Возрастная нагрузка и рабочая сила до '+e(row["year"])+' года</h2>')
+        pairs=check["pairs"]
+        if check["state"]=="calculated":
+            value=format(check["r"],".3f").replace(".",",").replace("-","−")
+            parts.append('<p>Корреляция Пирсона <strong>'+e(value)+'</strong>. В выборке '+e(len(pairs))+
+                         ' годовых пар за '+e(pairs[0]["year"])+'–'+e(pairs[-1]["year"])+' годы.</p>')
+        else:
+            reasons={"constant_series":"В одном из рядов нет вариации.",
+                     "short_series":"Для расчёта нужно не менее десяти полных годовых пар.",
+                     "source_mismatch":"Паспорт источника или единица измерения не подтверждены."}
+            parts.append('<p>'+e(reasons[check["state"]])+' Число пар '+e(len(pairs))+'.</p>')
+        parts.append('<p>Сопоставлены годовое изменение числа людей 65 лет и старше на 100 жителей в возрасте 15–64 лет и годовой темп прироста всей рабочей силы России. Расчёт использует только соседние годы с наблюдениями по всем трём рядам WDI.</p>'
+                     '<p>Возрастной состав рабочей силы отличается от группы 15–64 лет. Миграция и участие в рабочей силе отдельно не учтены. Корреляция не устанавливает причинную связь.</p>')
+        titles=["Население 65+","Население 15–64","Рабочая сила"]
+        links=['<a href="https://api.worldbank.org/v2/country/RUS/indicator/'+code+'?format=json&amp;per_page=200">'+title+'</a>' for (code,_),title in zip(DEMOGRAPHIC_SERIES,titles)]
+        parts.append('<p>'+' · '.join(links)+'</p></section>')
+    return ''.join(parts)

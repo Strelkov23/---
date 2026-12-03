@@ -10,6 +10,16 @@ HASHES={"economic-ai-agents.json":"a"*64,"research-synthesis.json":"b"*64}
 ROW={"ref":"news-1","question":"Как изменился состав спроса?","alternative":"Возможна смена состава продукции.","test":"Сопоставить наблюдения одинаковых периодов."}
 def answer(row=ROW):return json.dumps({"drafts":[row]},ensure_ascii=False)
 class CloudResearchTests(unittest.TestCase):
+    def test_gateway_contract(self):
+        cards=[{"id":str(i),"title":"Я"*2000,"url":"https://example.org"} for i in range(12)]
+        payload=C.cloud_payload(cards)
+        self.assertLessEqual(payload["max_tokens"],768)
+        self.assertLessEqual(sum(len(m["content"].encode()) for m in payload["messages"]),16000)
+        sent=json.loads(payload["messages"][-1]["content"])
+        self.assertGreater(len(sent),0)
+        self.assertLess(len(sent),len(cards))
+        self.assertTrue(all("url" not in row for row in sent))
+
     def test_only_public_cards(self):
         cards=C.evidence(AGENTS,BRIEF)
         self.assertEqual([r["id"] for r in cards],["news-1","signal-trade"])

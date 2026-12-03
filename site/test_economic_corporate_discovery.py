@@ -35,6 +35,12 @@ class ProductionTests(unittest.TestCase):
         header='<tr><th>Показатель</th><th>2023</th><th>2024</th><th>2025</th><th>Изменение 2025/2024, %</th></tr>'
         table='<table>'+header+header+''.join('<tr>'+''.join('<td>'+v+'</td>' for v in row+["0,0"])+'</tr>' for row in data)+'</table>'
         return ('<h3>'+P.TITLE+'</h3>'+table+'<h3>Объем продаж, тыс. т</h3>'+table.replace("3 513,9","3 528,3")).encode()
+    def test_display_header_before_body(self):
+        import corporate_production as P
+        raw=self.fixture()
+        duplicate=b'<div class="b-table__sticky-head"><div><table><tr><th>2025</th></tr></table></div></div>'
+        self.assertEqual(P.parse(raw.replace(b'<table>',duplicate+b'<table>')),P.parse(raw))
+
     def test_extract_and_scope(self):
         import corporate_production as P
         rows=P.parse(self.fixture())

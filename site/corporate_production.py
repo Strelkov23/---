@@ -8,7 +8,7 @@ from economic_corporate_monitor import fetch_html,clock,Blocked
 FILE="corporate-production.json"
 URL="https://ar2025.phosagro.ru/perfomance-review/operational-performance/"
 YEARS=(2023,2024,2025)
-PARSER_VERSION=3
+PARSER_VERSION=4
 class ParseError(ValueError):
     pass
 LABELS={"dap/map":"dap_map","npk":"npk","nps":"nps","app":"app","mcp":"mcp","итого":"total"}
@@ -19,9 +19,13 @@ def norm(s):
 class Tables(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True);self.context=[];self.tables=[];self.table=None;self.row=None;self.cell=None;self.skip=0;self.caption=None
+        self.sticky_depth=0
     def handle_starttag(self,tag,attrs):
         if tag in ("script","style","template"):self.skip+=1;return
         if self.skip:return
+        if tag=="div" and (self.sticky_depth or "b-table__sticky-head" in dict(attrs).get("class","").split()):
+            self.sticky_depth+=1
+        if self.sticky_depth:return
         if tag=="table":
             if self.table is not None:raise ValueError("Nested tables")
             self.table=(norm(" ".join(self.context))[-600:],[]);self.context=[]
@@ -30,6 +34,7 @@ class Tables(HTMLParser):
         elif tag in ("td","th") and self.row is not None:self.cell=[]
     def handle_data(self,data):
         if self.skip:return
+        if self.sticky_depth:return
         if self.cell is not None:self.cell.append(data)
         elif self.caption is not None:self.caption.append(data)
         elif self.table is None:
@@ -37,6 +42,9 @@ class Tables(HTMLParser):
     def handle_endtag(self,tag):
         if tag in ("script","style","template") and self.skip:self.skip-=1;return
         if self.skip:return
+        if self.sticky_depth:
+            if tag=="div":self.sticky_depth-=1
+            return
         if tag in ("td","th") and self.cell is not None:
             self.row.append(norm(" ".join(self.cell)));self.cell=None
         elif tag=="tr" and self.row is not None:
@@ -86,7 +94,7 @@ def blank():
     return dict(schema=1,built=None,url=URL,note=NOTE,status="waiting",parser_version=PARSER_VERSION,checked=None,success=None,sha256=None,rows=[],error=None)
 def validate(d):
     if d.get("schema")!=1 or d.get("url")!=URL or d.get("note")!=NOTE or d.get("status") not in ("waiting","extracted","error","blocked"):raise ValueError("Invalid ledger")
-    if d.get("parser_version",1) not in (1,2,PARSER_VERSION):raise ValueError("Invalid parser version")
+    if d.get("parser_version",1) not in (1,2,3,PARSER_VERSION):raise ValueError("Invalid parser version")
     for k in ("checked","success"):
         if d[k] is not None:clock(d[k])
     if d["rows"]:

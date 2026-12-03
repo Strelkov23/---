@@ -421,7 +421,14 @@ import primary_evidence_coverage
 primary_coverage=primary_evidence_coverage.publish(out,m.now())
 page('calibration-centre.html',calibration_centre.render(calibration_report)+calibration_history.render(calibration_memory)+calibration_research.render(calibration_tasks)+calibration_acquisition.render(calibration_needs)+primary_evidence_coverage.render(primary_coverage))
 import cloud_research_drafts
-cloud_report=cloud_research_drafts.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv and os.environ.get('ECONOMIC_AI_AUTONOMOUS')=='1',os.environ.get('ECONOMIC_AI_SERVER_URL',''))
+cloud_mode=os.environ.get('ECONOMIC_AI_AUTONOMOUS','0')
+cloud_previous=Path('../history/published')
+cloud_stamp=m.now()
+# Bootstrap once on a production push. Subsequent ordinary builds preserve
+# the latest outcome, including a failed attempt, until the scheduled cycle.
+cloud_enabled=cloud_mode=='1' or (cloud_mode=='bootstrap' and
+    cloud_research_drafts.prior_cycle(cloud_previous,cloud_stamp) is None)
+cloud_report=cloud_research_drafts.publish(out,cloud_previous,cloud_stamp,'--refresh' in sys.argv and cloud_enabled,os.environ.get('ECONOMIC_AI_SERVER_URL',''))
 import cloud_research_history
 cloud_history=cloud_research_history.publish(out,Path('../history/published'),cloud_report,m.now())
 import cloud_research_followup

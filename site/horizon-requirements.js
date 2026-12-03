@@ -6,6 +6,7 @@ const HorizonRequirements=(()=>{
  function build(result,p){
   const T=p.years,L=p.lag,k=p.capitalRatio,d=1-p.depreciation/100;
   if(!Number.isInteger(T)||T<1||T>15||!Number.isInteger(L)||L<1||L>3||!finite(k)||k<=0||!finite(d)||d<0||d>1||!Array.isArray(result.rows)||result.rows.length!==T)throw Error('Некорректный горизонт');
+  if(p.totalBudget!==undefined&&(!finite(p.totalBudget)||p.totalBudget<0||p.totalBudget>100000*T))throw Error('Некорректный общий инвестиционный лимит');
   const first=result.rows[0].groups,n=first.length;
   if(!n||new Set(first.map(g=>g.name)).size!==n)throw Error('Некорректные группы');
   const stock=Array(n).fill(0),schedule=Array.from({length:T},()=>Array(n).fill(0)),early=[],needs=[];
@@ -32,7 +33,8 @@ const HorizonRequirements=(()=>{
    return {...r,investment,budget,investmentGap:Math.max(0,investment-budget),investmentGroups:first.map((g,i)=>({name:g.name,value:schedule[t][i]}))};
   });
   const productiveBudget=sum(result.rows.slice(0,Math.max(0,T-L)).map(r=>r.budget)),investment=sum(rows.map(r=>r.investment));
-  return {scope:'conditional_full_target_requirements',rows,early,investment,productiveBudget,totalGap:Math.max(0,investment-productiveBudget),minimumInvestment:early.length?null:investment,annualCapsRespected:rows.every(r=>r.investmentGap<=1e-8*Math.max(1,r.budget)),resourceGaps:rows.some(r=>r.importGap>0||r.resources.some(v=>v.gap>0)),jointFeasibilityEstablished:false};
+  const investmentLimit=Math.min(productiveBudget,p.totalBudget??productiveBudget);
+  return {scope:'conditional_full_target_requirements',rows,early,investment,productiveBudget,investmentLimit,totalGap:Math.max(0,investment-investmentLimit),minimumInvestment:early.length?null:investment,annualCapsRespected:rows.every(r=>r.investmentGap<=1e-8*Math.max(1,r.budget)),resourceGaps:rows.some(r=>r.importGap>0||r.resources.some(v=>v.gap>0)),jointFeasibilityEstablished:false};
  }
  return {build};
 })();
