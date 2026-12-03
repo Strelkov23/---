@@ -23,7 +23,7 @@ class ExecutionTests(unittest.TestCase):
             result=x.execute(d,self.m,self.q)
             self.assertTrue(x.validate(result,self.q,self.m))
             self.assertEqual(result["counts"]["evidence_found"],1)
-            self.assertEqual(result["counts"]["not_configured"],1)
+            self.assertEqual(result["counts"]["inputs_unavailable"],1)
             self.assertFalse(result["rows"][0]["taskResolved"])
             (Path(d)/x.OBS).write_bytes(raw+b" ")
             failed=x.execute(d,self.m,self.q)
@@ -31,6 +31,29 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(failed["rows"][0]["findings"],[])
             result["rows"][0]["taskResolved"]=True
             with self.assertRaises(ValueError):x.validate(result,self.q,self.m)
+    def test_contextual_research_routes(self):
+        import regional_manufacturing as R
+        from unittest.mock import patch
+        regional={"rows":[{"group":"total","level":"Регион","year":2024,"region":"A","value":10},{"group":"total","level":"Регион","year":2024,"region":"B","value":None},{"group":"total","level":"Страна","year":2024,"region":"Россия","value":100}]}
+        programmes={"mode":"manual documentary snapshot","rows":[{"id":"social","scope":"Отдельная госпрограмма, федеральный бюджет","unit":"млн руб.","year":2025,"title":"Социальная поддержка граждан","actual":42,"actual_source":"https://base.garant.ru/411685101/"}]}
+        q={"fingerprint":self.q["fingerprint"],"tasks":[{"id":"scenario-regional"},{"id":"scenario-programmes"}]}
+        with tempfile.TemporaryDirectory() as d:
+            for name,data in [(x.REGIONAL,regional),(x.PROGRAMMES,programmes)]:
+                raw=json.dumps(data).encode()
+                (Path(d)/name).write_bytes(raw)
+                self.m["files"][name]={"sha256":hashlib.sha256(raw).hexdigest(),"bytes":len(raw)}
+            with patch.object(R,"quality"):
+                result=x.execute(d,self.m,q)
+                self.assertTrue(x.validate(result,q,self.m))
+                self.assertEqual(result["counts"]["evidence_found"],2)
+                self.assertEqual(result["rows"][0]["findings"][0]["value"],1)
+                self.assertEqual(result["rows"][1]["findings"][0]["value"],42)
+                self.assertTrue(all(not r["taskResolved"] for r in result["rows"]))
+                (Path(d)/x.REGIONAL).write_text("{}")
+                self.assertEqual(x.execute(d,self.m,q)["rows"][0]["state"],"inputs_unavailable")
+            result["rows"][1]["findings"][0]["source"]="https://example.org/"
+            with self.assertRaises(ValueError):x.validate(result,q,self.m)
+
     def test_admission(self):
         code=self.r["series"]
         candidate={"status":"ok","title":self.r["title"],"unit":self.r["unit"],"definition":"Labor force definition","success":"2026-01-01T00:00:00Z","values":{"2024":42,"2025":43,"2026":44}}

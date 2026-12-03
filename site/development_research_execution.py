@@ -12,7 +12,10 @@ from pathlib import Path
 WDI="economic-ai-discovery.json"
 CORP="economic-corporate-discovery.json"
 OBS="normalized-observations.json"
-LIMITS={WDI:16*1024*1024,CORP:4*1024*1024,OBS:96*1024*1024}
+REGIONAL="regional-manufacturing.json"
+PROGRAMMES="programme-budget.json"
+CONTEXT_TASKS={"scenario-regional":REGIONAL,"scenario-programmes":PROGRAMMES}
+LIMITS={WDI:16*1024*1024,CORP:4*1024*1024,OBS:96*1024*1024,REGIONAL:8*1024*1024,PROGRAMMES:256*1024}
 CODES={
     "scenario-investment":("NE.GDI.FTOT.KD","NE.GDI.FTOT.ZS","NE.GDI.TOTL.ZS","NY.GNS.ICTR.ZS","NE.GDI.FTOT.KD.ZG"),
     "scenario-labor":("SL.TLF.TOTL.IN","SL.EMP.TOTL.SP.ZS","SL.UEM.TOTL.ZS","SL.GDP.PCAP.EM.KD"),
@@ -38,6 +41,11 @@ def read_verified(public,manifest,name):
         elif name==CORP:
             import economic_corporate_discovery
             economic_corporate_discovery.validate(data)
+        elif name==REGIONAL:
+            import regional_manufacturing
+            regional_manufacturing.quality(data)
+        elif name==PROGRAMMES:
+            if data.get("mode")!="manual documentary snapshot" or not isinstance(data.get("rows"),list):raise ValueError("Invalid programme budget")
         else:
             if data.get("schema")!=1 or not isinstance(data.get("rows"),list):
                 raise ValueError("Invalid normalized observations")
@@ -327,6 +335,35 @@ def planning_observation_subset(data,codes):
     codes=tuple(codes)
     return {"schema":data.get("schema"),"rows":[r for r in data["rows"] if isinstance(r,dict) and r.get("dataset")=="wdi" and r.get("kind")=="fact" and r.get("frequency")=="annual" and r.get("territory")=="Россия" and r.get("series") in codes]}
 
+def contextual_findings(name,data,closed):
+    """Report reference-only coverage and programme expenditures, never model coefficients."""
+    if not data:return []
+    if name==REGIONAL:
+        import regional_manufacturing as R
+        rows=[r for r in data["rows"] if r["group"]=="total" and r["level"]=="Регион" and r["year"]<=closed and finite_number(r["value"]) is not None]
+        if not rows:return []
+        year=max(r["year"] for r in rows)
+        regions={r["region"] for r in rows if r["year"]==year}
+        return [dict(code="regional-manufacturing-coverage",title="Регионы с числовыми данными об отгрузках обрабатывающих производств",unit="регионов",year=year,value=len(regions),observations=len(regions),source=R.PRIMARY,dataset=name,kind="reference_observation")]
+    if name==PROGRAMMES:
+        result=[]
+        for code in ("social","health"):
+            rows=[r for r in data["rows"] if isinstance(r,dict) and r.get("id")==code and r.get("scope")=="Отдельная госпрограмма, федеральный бюджет" and r.get("unit")=="млн руб." and type(r.get("year")) is int and 1991<=r["year"]<=closed]
+            if not rows:continue
+            year=max(r["year"] for r in rows)
+            selected=[r for r in rows if r["year"]==year]
+            if len(selected)!=1:continue
+            r=selected[0];value=finite_number(r.get("actual"))
+            source=r.get("actual_source")
+            import re
+            if value is None or value<0 or not isinstance(source,str) or not re.fullmatch(r"https://base\.garant\.ru/[0-9]+/",source) or not isinstance(r.get("title"),str) or not 1<=len(r["title"])<=200:continue
+            result.append(dict(code="programme-"+code,title=r["title"]+" — фактические расходы, не оценка эффективности",unit="млн руб.",year=year,value=value,observations=1,source=source,dataset=name,kind="reference_observation"))
+        return result
+    return []
+
+def execution_sources(key):
+    return ([OBS,WDI] if key in CODES else [])+([CORP] if key in CORPORATE_TASKS else [])+([CONTEXT_TASKS[key]] if key in CONTEXT_TASKS else [])
+
 def execute(public,manifest,queue):
     if queue["fingerprint"]!=manifest["data_fingerprint"]:raise ValueError("Mixed archives")
     closed=int(manifest["built"][:4])-1
@@ -335,13 +372,14 @@ def execute(public,manifest,queue):
     required=set()
     if any(t["id"] in CODES for t in tasks):required.update((OBS,WDI))
     if any(t["id"] in CORPORATE_TASKS for t in tasks):required.add(CORP)
+    required.update(CONTEXT_TASKS[t["id"]] for t in tasks if t["id"] in CONTEXT_TASKS)
     datasets={name:read_verified(public,manifest,name) for name in sorted(required)}
     all_codes={code for t in tasks for code in CODES.get(t["id"],())}
     normalized=planning_observation_subset(datasets.get(OBS,(None,None))[1],all_codes|{GDP_GROWTH_CODE})
     rows=[]
     for t in tasks:
         key=t["id"];codes=CODES.get(key,())
-        sources=([OBS,WDI] if codes else [])+([CORP] if key in CORPORATE_TASKS else [])
+        sources=execution_sources(key)
         findings=[]
         if codes:
             current=exact_observations(normalized,codes,closed)
@@ -349,6 +387,9 @@ def execute(public,manifest,queue):
             findings.extend(current)
             findings.extend(discovered_observations(datasets[WDI][1],[k for k in codes if k not in present],closed))
         if key in CORPORATE_TASKS:findings.extend(corporate_candidates(datasets[CORP][1],closed))
+        if key in CONTEXT_TASKS:
+            name=CONTEXT_TASKS[key]
+            findings.extend(contextual_findings(name,datasets[name][1],closed))
         state="evidence_found" if findings else "not_configured" if not sources else "inputs_unavailable" if not any(datasets[n][0]["state"]=="verified" for n in sources) else "no_match"
         rows.append(dict(id=key,state=state,sources=sources,findings=findings,taskResolved=False))
     wd=datasets.get(WDI,(None,None))[1]
@@ -461,7 +502,7 @@ def validate(result,queue,manifest):
         if sources.get(WDI,{}).get("state")!="verified" or not isinstance(acquisition,dict) or set(acquisition)!={"requested","attempted","populated"} or any(not isinstance(v,list) or len(v)>16 or len(set(v))!=len(v) or not set(v)<=allowed for v in acquisition.values()) or not set(acquisition["populated"])<=set(acquisition["attempted"])<=set(acquisition["requested"]) or len(acquisition["attempted"])>8:
             raise ValueError("Invalid acquisition report")
     for r in result["rows"]:
-        expected=([OBS,WDI] if r["id"] in CODES else [])+([CORP] if r["id"] in CORPORATE_TASKS else [])
+        expected=execution_sources(r["id"])
         if r["sources"]!=expected or any(x not in sources for x in expected) or r["taskResolved"] is not False or len(r["findings"])>7:
             raise ValueError("Invalid execution result")
         state="evidence_found" if r["findings"] else "not_configured" if not expected else "inputs_unavailable" if not any(sources[x]["state"]=="verified" for x in expected) else "no_match"
@@ -469,7 +510,14 @@ def validate(result,queue,manifest):
         for f in r["findings"]:
             if f["dataset"] not in expected or sources[f["dataset"]]["state"]!="verified":raise ValueError("Unverified finding")
             if f["kind"]=="reference_observation":
-                if f["dataset"] not in (OBS,WDI) or f["code"] not in CODES.get(r["id"],()) or not 1991<=f["year"]<=result["closedYear"] or finite_number(f["value"]) is None:raise ValueError("Invalid observation")
+                if not 1991<=f["year"]<=result["closedYear"] or finite_number(f["value"]) is None:raise ValueError("Invalid observation")
+                if f["dataset"]==REGIONAL and r["id"]=="scenario-regional":
+                    import regional_manufacturing as R
+                    if f["code"]!="regional-manufacturing-coverage" or f["unit"]!="регионов" or f["source"]!=R.PRIMARY or type(f["value"]) is not int or not 1<=f["value"]<=200 or f["observations"]!=f["value"]:raise ValueError("Invalid regional coverage")
+                elif f["dataset"]==PROGRAMMES and r["id"]=="scenario-programmes":
+                    import re
+                    if f["code"] not in ("programme-social","programme-health") or f["unit"]!="млн руб." or f["value"]<0 or f["observations"]!=1 or not re.fullmatch(r"https://base\.garant\.ru/[0-9]+/",f["source"]):raise ValueError("Invalid programme reference")
+                elif f["dataset"] not in (OBS,WDI) or f["code"] not in CODES.get(r["id"],()):raise ValueError("Invalid observation identity")
             elif f["kind"]!="document_candidate" or f["dataset"]!=CORP or r["id"] not in CORPORATE_TASKS:raise ValueError("Invalid candidate")
     if result["counts"]!={k:sum(r["state"]==k for r in result["rows"]) for k in ("evidence_found","not_configured","inputs_unavailable","no_match")}:
         raise ValueError("Invalid execution counts")
