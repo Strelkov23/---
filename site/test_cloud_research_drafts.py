@@ -20,6 +20,39 @@ class CloudResearchTests(unittest.TestCase):
         self.assertLess(len(sent),len(cards))
         self.assertTrue(all("url" not in row for row in sent))
 
+    def test_cycle_reason_is_bounded_and_persistent(self):
+        def timeout(*_):raise TimeoutError("private diagnostic detail")
+        first=C.build(AGENTS,BRIEF,STAMP,HASHES,True,C.ENDPOINT,requester=lambda *_:answer())
+        report=C.build(AGENTS,BRIEF,STAMP,HASHES,True,C.ENDPOINT,first["draft"],requester=timeout)
+        self.assertEqual(report["last_cycle"]["reason"],"timeout")
+        self.assertEqual(report["draft"],first["draft"])
+        self.assertNotIn("private diagnostic detail",json.dumps(report))
+        self.assertIn(C.FAILURE_LABELS["timeout"],C.render(report))
+        later="2026-12-03T10:00:00+00:00"
+        self.assertEqual(C.build(AGENTS,BRIEF,later,HASHES,False,C.ENDPOINT,last_cycle=report["last_cycle"])["last_cycle"],report["last_cycle"])
+        self.assertIsNone(C.valid_cycle(dict(report["last_cycle"],reason="raw error"),later))
+        rejected=C.build(AGENTS,BRIEF,STAMP,HASHES,True,C.ENDPOINT,requester=lambda *_:"invalid")
+        self.assertEqual(rejected["last_cycle"]["reason"],"invalid_response")
+        from urllib.error import HTTPError
+        self.assertEqual(C.failure_reason(HTTPError(C.ENDPOINT,429,"secret",None,None)),"rate_limited")
+        self.assertEqual(C.failure_reason(HTTPError(C.ENDPOINT,503,"secret",None,None)),"gateway_unavailable")
+
+    def test_archive_records_only_transmitted_evidence(self):
+        from unittest.mock import patch
+        cards=[{"id":"news-"+str(i),"title":"Я"*2000,"url":"https://example.org","kind":"news"} for i in range(1,13)]
+        expected=json.loads(C.cloud_payload(cards)["messages"][-1]["content"])
+        self.assertLess(len(expected),len(cards))
+        def fake(sent,endpoint):
+            self.assertEqual([x["id"] for x in sent],[x["id"] for x in expected])
+            return answer(dict(ROW,ref=sent[0]["id"]))
+        with patch.object(C,"evidence",return_value=cards):
+            result=C.build(AGENTS,BRIEF,STAMP,HASHES,True,C.ENDPOINT,requester=fake)
+            self.assertEqual(result["status"],"generated")
+            self.assertEqual([x["id"] for x in result["draft"]["evidence"]],[x["id"] for x in expected])
+            bad=C.build(AGENTS,BRIEF,STAMP,HASHES,True,C.ENDPOINT,requester=lambda *_:answer(dict(ROW,ref=cards[-1]["id"])))
+            self.assertEqual(bad["status"],"unavailable_or_rejected")
+            self.assertEqual(bad["last_cycle"]["reason"],"invalid_response")
+
     def test_only_public_cards(self):
         cards=C.evidence(AGENTS,BRIEF)
         self.assertEqual([r["id"] for r in cards],["news-1","signal-trade"])
