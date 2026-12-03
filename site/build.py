@@ -424,10 +424,10 @@ import cloud_research_drafts
 cloud_mode=os.environ.get('ECONOMIC_AI_AUTONOMOUS','0')
 cloud_previous=Path('../history/published')
 cloud_stamp=m.now()
-# Bootstrap once on a production push. Subsequent ordinary builds preserve
-# the latest outcome, including a failed attempt, until the scheduled cycle.
-cloud_enabled=cloud_mode=='1' or (cloud_mode=='bootstrap' and
-    cloud_research_drafts.prior_cycle(cloud_previous,cloud_stamp) is None)
+# A legacy failure lacks a diagnostic reason; allow one migration attempt.
+# Once a classified outcome is archived, routine pushes do not repeat it.
+cloud_enabled=cloud_research_drafts.cycle_enabled(cloud_mode,
+    cloud_research_drafts.prior_cycle(cloud_previous,cloud_stamp),cloud_stamp)
 cloud_report=cloud_research_drafts.publish(out,cloud_previous,cloud_stamp,'--refresh' in sys.argv and cloud_enabled,os.environ.get('ECONOMIC_AI_SERVER_URL',''))
 import cloud_research_history
 cloud_history=cloud_research_history.publish(out,Path('../history/published'),cloud_report,m.now())

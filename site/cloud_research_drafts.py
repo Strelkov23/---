@@ -272,6 +272,12 @@ def valid_cycle(value,stamp):
         if dt.tzinfo is None or now.tzinfo is None or dt>now:return None
         return value
     except (ValueError,TypeError,KeyError):return None
+def cycle_enabled(mode,previous,stamp):
+    if mode=="1":return True
+    if mode!="bootstrap":return False
+    cycle=valid_cycle(previous,stamp)
+    return cycle is None or (cycle["status"]=="unavailable_or_rejected" and "reason" not in cycle)
+
 def prior_cycle(previous,stamp):
     try:
         manifest=json.loads((previous/"data-manifest.json").read_bytes())

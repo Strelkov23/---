@@ -85,6 +85,16 @@ class CloudResearchTests(unittest.TestCase):
         self.assertEqual(C.failure_reason(HTTPError(C.ENDPOINT,404,"",None,None)),"gateway_not_found")
         self.assertEqual(C.failure_reason(HTTPError(C.ENDPOINT,403,"",None,None)),"gateway_forbidden")
 
+    def test_legacy_failure_recovery_is_bounded(self):
+        old={"at":STAMP,"status":"unavailable_or_rejected"}
+        later="2026-12-03T10:00:00+00:00"
+        self.assertTrue(C.cycle_enabled("bootstrap",None,later))
+        self.assertTrue(C.cycle_enabled("bootstrap",old,later))
+        self.assertFalse(C.cycle_enabled("0",old,later))
+        self.assertFalse(C.cycle_enabled("bootstrap",dict(old,reason="gateway_disabled"),later))
+        self.assertFalse(C.cycle_enabled("bootstrap",dict(old,status="generated"),later))
+        self.assertTrue(C.cycle_enabled("1",dict(old,reason="timeout"),later))
+
     def test_only_public_cards(self):
         cards=C.evidence(AGENTS,BRIEF)
         self.assertEqual([r["id"] for r in cards],["news-1","signal-trade"])
