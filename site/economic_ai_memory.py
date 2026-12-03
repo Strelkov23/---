@@ -42,6 +42,35 @@ def file_index(folder,stamp):
     # The final manifest includes this memory file; exclude it from its own inventory.
     return {k:v for k,v in provenance.create(folder,stamp)["files"].items() if k!=FILE}
 
+def track_backlog(backlog,saved,stamp):
+    """Remember observed consecutive snapshots; absence does not prove a repaired source."""
+    now=datetime.fromisoformat(stamp)
+    old={}
+    prior_stamp=None
+    if saved is not None:
+        prior_stamp=saved["built"]
+        if datetime.fromisoformat(prior_stamp)>now:
+            raise ValueError("Memory baseline is in the future")
+        old={r["id"]:r for r in saved.get("backlog_tracking",[])}
+        # Legacy snapshots establish only one observation, not historical outage duration.
+        if "backlog_tracking" not in saved:
+            old={r["id"]:dict(id=r["id"],state=r["state"],first_observed=prior_stamp,
+                              last_state_change=prior_stamp,snapshots=1) for r in saved["backlog"]}
+    tracked=[]
+    for r in backlog:
+        ident,state=r["id"],r["state"]
+        p=old.get(ident)
+        tracked.append(dict(id=ident,state=state,
+            first_observed=p["first_observed"] if p else stamp,
+            last_state_change=p["last_state_change"] if p and p["state"]==state else stamp,
+            snapshots=p["snapshots"]+int(datetime.fromisoformat(prior_stamp)<now) if p else 1))
+    ids={r["id"] for r in tracked}
+    summary=dict(baseline_available=saved is not None,
+        entered=len(ids-old.keys()),left=len(old.keys()-ids),
+        state_changed=sum(r["id"] in old and old[r["id"]]["state"]!=r["state"] for r in tracked),
+        persistent=sum(r["snapshots"]>1 for r in tracked))
+    return tracked,summary
+
 def build(out,previous,stamp):
     if not timestamp(stamp):raise ValueError("Build time must have timezone")
     current=inventory(out)
@@ -78,13 +107,16 @@ def build(out,previous,stamp):
                 freshness={k:states[k] for k in STATES},
                 recent_import_events=len(pipeline),recent_rejected=sum(e["result"]=="rejected" for e in pipeline))
     history=[]
+    saved=None
     if (previous/FILE).is_file():
         if not old_manifest.is_file() or provenance.file_info(previous/FILE)!=old["files"].get(FILE):
             raise ValueError("Previous AI memory checksum mismatch")
         saved=read(previous,FILE);validate(saved)
         history=[r for r in saved["history"] if r["time"]!=stamp]
+    tracking,summary=track_backlog(backlog,saved,stamp)
+    latest["backlog_delta"]=summary
     data=dict(schema=1,built=stamp,note=NOTE,files=files,backlog=backlog,
-              latest=latest,history=[latest]+history[:MAX_HISTORY-1])
+              backlog_tracking=tracking,latest=latest,history=[latest]+history[:MAX_HISTORY-1])
     validate(data)
     return data
 
@@ -103,6 +135,23 @@ def validate(data):
     keys(data["backlog"],"id")
     if any(r["state"] not in PRIORITY for r in data["backlog"]) or len(data["backlog"])!=sum(data["latest"]["freshness"][k] for k in PRIORITY):
         raise ValueError("Invalid backlog")
+    if "backlog_tracking" in data:
+        tracking=data["backlog_tracking"]
+        if keys(tracking,"id")!=keys(data["backlog"],"id"):raise ValueError("Tracking coverage mismatch")
+        expected={r["id"]:r["state"] for r in data["backlog"]}
+        for r in tracking:
+            if (r["state"]!=expected[r["id"]] or type(r["snapshots"]) is not int or r["snapshots"]<1
+                or not timestamp(r["first_observed"]) or not timestamp(r["last_state_change"])
+                or not datetime.fromisoformat(r["first_observed"])<=datetime.fromisoformat(r["last_state_change"])<=datetime.fromisoformat(data["built"])):
+                raise ValueError("Invalid backlog tracking")
+        d=data["latest"].get("backlog_delta",{})
+        if d.get("persistent")!=sum(r["snapshots"]>1 for r in tracking):raise ValueError("Invalid persistent count")
+    for item in data["history"]:
+        if "backlog_delta" in item:
+            d=item["backlog_delta"]
+            if (set(d)!={"baseline_available","entered","left","state_changed","persistent"} or type(d["baseline_available"]) is not bool
+                or any(type(d[k]) is not int or d[k]<0 for k in ("entered","left","state_changed","persistent"))):
+                raise ValueError("Invalid backlog delta")
     return {"memory_files":len(data["files"]),"memory_snapshots":len(data["history"]),"memory_backlog":len(data["backlog"])}
 
 def publish(out,previous,stamp):
