@@ -64,6 +64,8 @@ require('./test-analyst-research-queue.js');
  const prior={at:'2026-12-02T09:00:00Z',status:'unavailable_or_rejected'};
  assert.equal(card({...base,last_cycle:prior}).state,'review');
  assert.match(card({...base,last_cycle:prior}).detail,/Последний цикл/);
+ assert.match(card({...base,last_cycle:{...prior,reason:'gateway_disabled'}}).detail,/Генерация отключена/);
+ assert.ok(!card({...base,last_cycle:{...prior,reason:'raw error'}}).detail.includes('raw error'));
  assert.equal(card({...base,last_cycle:{...prior,at:'2027-01-01T00:00:00Z'}}).state,'waiting');
  assert.equal(card({...base,last_cycle:{...prior,status:'generated'},draft:{generated:prior.at,rows:[{}]}}).state,'ready');
  console.log('Cloud autonomy overview retains the last valid scheduled-cycle outcome');
