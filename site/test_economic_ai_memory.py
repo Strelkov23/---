@@ -1,5 +1,5 @@
 import unittest
-from economic_ai_memory import delta,keys,validate,NOTE,STATES,FILE,MAX_HISTORY
+from economic_ai_memory import delta,keys,validate,track_backlog,NOTE,STATES,FILE,MAX_HISTORY
 class MemoryTests(unittest.TestCase):
     def test_delta(self):
         self.assertEqual(delta({"a","b"},{"b","c","d"}),{"added":2,"missing":1,"total":3})
@@ -10,6 +10,39 @@ class MemoryTests(unittest.TestCase):
         d={"schema":1,"note":NOTE,"built":row["time"],"latest":row,"history":[row],"files":{},"backlog":[]}
         self.assertEqual(validate(d)["memory_snapshots"],1)
         d["history"].append(row)
+        with self.assertRaises(ValueError):validate(d)
+    def test_backlog_migration_and_transitions(self):
+        a="2026-12-01T00:00:00+00:00"
+        b="2026-12-02T00:00:00+00:00"
+        c="2026-12-03T00:00:00+00:00"
+        old=[{"id":"a","state":"unavailable"},{"id":"b","state":"cached"}]
+        new=[{"id":"a","state":"partial"},{"id":"c","state":"waiting"}]
+        tracked,summary=track_backlog(new,{"built":a,"backlog":old},b)
+        self.assertEqual(summary,dict(baseline_available=True,entered=1,left=1,state_changed=1,persistent=1))
+        self.assertEqual(tracked[0],dict(id="a",state="partial",first_observed=a,last_state_change=b,snapshots=2))
+        saved={"built":b,"backlog":new,"backlog_tracking":tracked}
+        again,summary=track_backlog(new,saved,b)
+        self.assertEqual(again,tracked)
+        later,summary=track_backlog(new,saved,c)
+        self.assertEqual(later[0]["snapshots"],3)
+        self.assertEqual(later[0]["last_state_change"],b)
+        self.assertEqual(summary["persistent"],2)
+        with self.assertRaises(ValueError):track_backlog(new,saved,a)
+    def test_initial_tracking(self):
+        a="2026-12-01T00:00:00+00:00"
+        tracked,summary=track_backlog([{"id":"a","state":"waiting"}],None,a)
+        self.assertFalse(summary["baseline_available"])
+        self.assertEqual(tracked[0]["snapshots"],1)
+        self.assertEqual(summary["persistent"],0)
+    def test_tracking_validation(self):
+        a="2026-12-01T00:00:00+00:00"
+        backlog=[{"id":"a","state":"waiting"}]
+        tracked,summary=track_backlog(backlog,None,a)
+        freshness={k:0 for k in STATES};freshness["waiting"]=1
+        row=dict(time=a,changes={},freshness=freshness,recent_rejected=0,recent_import_events=0,backlog_delta=summary)
+        d=dict(schema=1,note=NOTE,built=a,latest=row,history=[row],files={},backlog=backlog,backlog_tracking=tracked)
+        validate(d)
+        tracked[0]["snapshots"]=0
         with self.assertRaises(ValueError):validate(d)
     def test_self_reference(self):
         row={"time":"2026-11-27T03:17:00+00:00","changes":{},"freshness":{k:0 for k in STATES},"recent_rejected":0,"recent_import_events":0}
