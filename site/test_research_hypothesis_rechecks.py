@@ -40,6 +40,8 @@ class Rechecks(unittest.TestCase):
         result=R.demographic_test(data,catalog,2015)
         self.assertEqual(len(result["pairs"]),15)
         self.assertAlmostEqual(result["r"],1)
+        self.assertEqual(result["sensitivity"]["tested"],15)
+        self.assertAlmostEqual(result["sensitivity"]["minimum"],1)
         self.assertEqual(result["pairs"][-1]["year"],2015)
         self.assertEqual(R.demographic_test(data,catalog,2009)["state"],"short_series")
         del working["2004"]
@@ -50,6 +52,25 @@ class Rechecks(unittest.TestCase):
         catalog["SL.TLF.TOTL.IN"]["unit"]="тыс. человек"
         self.assertEqual(R.demographic_test(data,catalog,2015)["state"],"source_mismatch")
 
+    def test_association_sensitivity(self):
+        pairs=[dict(year=2000+i,dependency_change=i,labour_growth_pct=2*i) for i in range(12)]
+        result=R.association_sensitivity(pairs)
+        self.assertEqual(result["state"],"calculated")
+        self.assertEqual(result["tested"],12)
+        self.assertAlmostEqual(result["minimum"],1)
+        self.assertAlmostEqual(result["maximum"],1)
+        self.assertEqual(R.association_sensitivity(pairs[:10])["state"],"short_series")
+        outlier=[dict(year=2000+i,dependency_change=i,labour_growth_pct=i) for i in range(11)]
+        outlier.append(dict(year=2011,dependency_change=100,labour_growth_pct=-100))
+        result=R.association_sensitivity(outlier)
+        self.assertLess(result["minimum"],0)
+        self.assertAlmostEqual(result["maximum"],1)
+        sparse=[dict(year=2000+i,dependency_change=0,labour_growth_pct=i) for i in range(11)]
+        sparse.append(dict(year=2011,dependency_change=1,labour_growth_pct=20))
+        result=R.association_sensitivity(sparse)
+        self.assertEqual(result["state"],"partial")
+        self.assertEqual(result["undefined"],1)
+        self.assertEqual(result["tested"],11)
     def test_revision_and_disappearance(self):
         old=R.collect(R.blank(),*fixture(),STAMP,HASHES)
         self.assertEqual(len(old["rows"]),1)
