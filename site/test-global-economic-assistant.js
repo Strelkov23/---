@@ -3467,9 +3467,9 @@ console.log("16 agent coordination checks passed");}
 (async()=>{
  const assert=require("node:assert/strict"),C=require("./global-economic-assistant.js");
  const fingerprint="a".repeat(64),tasks=[{id:"enterprises",title:"Предприятия",query:"поставки",state:"unknown",priority:2},{id:"labor",title:"Труд",query:"занятость",state:"constraint",priority:1},{id:"fiscal",title:"Бюджет",query:"бюджет",state:"unknown",priority:2}];
- const calls=[],card={title:"Источник",description:"Метаданные",limit:"Не подтверждает факты",href:"scenario.html"};
- const result=await C.developmentResearchBatch(tasks,fingerprint,async q=>{calls.push(q);if(q==="бюджет")return {fingerprint:"b".repeat(64),cards:[card]};return {fingerprint,cards:q==="занятость"?[card,card,card,card]:[]};});
- assert.deepEqual(calls,["занятость","поставки","бюджет"]);assert.deepEqual(result.results.map(r=>r.state),["found","empty","unavailable"]);assert.equal(result.results[0].cards.length,3);assert.equal(result.results[0].cards[0].id,"labor-1");
+ const calls=[],updates=[],card={title:"Источник",description:"Метаданные",limit:"Не подтверждает факты",href:"scenario.html"};
+ const result=await C.developmentResearchBatch(tasks,fingerprint,async q=>{calls.push(q);if(q==="бюджет")return {fingerprint:"b".repeat(64),cards:[card]};return {fingerprint,cards:q==="занятость"?[card,card,card,{...card,description:"Другое описание"},{...card,href:"diagnostics.html"},{...card,href:"compare.html"}]:[]};},()=>true,(done,total,title)=>updates.push([done,total,title]));
+ assert.deepEqual(calls,["занятость","поставки","бюджет"]);assert.deepEqual(result.results.map(r=>r.state),["found","empty","unavailable"]);assert.equal(result.results[0].cards.length,3);assert.equal(result.results[0].cards[0].id,"labor-1");assert.deepEqual(result.results[0].cards.map(x=>x.href),["scenario.html","scenario.html","diagnostics.html"]);assert.equal(result.results[0].cards[1].description,"Другое описание");assert.deepEqual(updates,[[0,3,"Труд"],[1,3,"Предприятия"],[2,3,"Бюджет"]]);
  let active=true;const cancelled=await C.developmentResearchBatch(tasks,fingerprint,async()=>{active=false;return {fingerprint,cards:[card]};},()=>active);assert.equal(cancelled.state,"cancelled");assert.equal(cancelled.results.length,0);
  await assert.rejects(()=>C.developmentResearchBatch([...tasks,tasks[0]],fingerprint,async()=>({fingerprint,cards:[]})));
  await assert.rejects(()=>C.developmentResearchBatch([{...tasks[0],query:"https://example.org"}],fingerprint,async()=>({fingerprint,cards:[]})));
