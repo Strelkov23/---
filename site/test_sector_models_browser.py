@@ -555,6 +555,22 @@ with sync_playwright() as p:
         with page.expect_download() as network_reset:
             page.locator("#dev-plan-download").click()
         assert "supplyNetwork" not in json.loads(Path(network_reset.value.path()).read_text())
+        substitution.get_by_role("button",name="Приоритеты восстановления отраслей").click()
+        with page.expect_download() as restoration_download:
+            page.locator("#dev-plan-download").click()
+        restored=json.loads(Path(restoration_download.value.path()).read_text())
+        assert "supplyCriticality" in restored, substitution.inner_text()
+        c=restored["supplyCriticality"]
+        assert c["state"]=="calculated" and c["enterpriseLinksEstablished"] is False
+        assert sorted(c["restorationOrder"])==list(range(len(c["rows"])))
+        assert c["combined"]["total"]<=c["base"]["total"]+1e-5*max(1,c["target"])
+        assert all(r["isolatedLoss"]>=0 and r["restorationGain"]>=0 for r in c["rows"])
+        if c["laborLimit"] is not None:
+            assert all(x["laborUsed"]<=c["laborLimit"]+1e-5*max(1,c["laborLimit"]) for x in [c["base"],c["combined"]]+[r[k] for r in c["rows"] for k in ["single","restore"]])
+        substitution.get_by_label("Снижение мощности, %").fill("30")
+        with page.expect_download() as restoration_reset:
+            page.locator("#dev-plan-download").click()
+        assert "supplyCriticality" not in json.loads(Path(restoration_reset.value.path()).read_text())
     allocation=scenario["annualAllocation"]
     assert allocation["jointFeasibility"]=="not_established"
     if allocation["state"]=="calculated":
