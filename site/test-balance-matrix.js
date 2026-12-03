@@ -88,3 +88,9 @@ const capReal=L.capacity(real,realShock,Array(19).fill(100),100000);
 assert.equal(capReal.rows.length,19);
 if(capReal.feasible)assert.ok(capReal.rows.every(r=>r.actual>=-1e-5&&r.actual<=r.upper+1e-5));
 console.log("Capacity diagnostics: upper and lower bounds, gross-demand limit, infeasible baseline and actual balance passed");
+
+// Assistant → interactive atlas: preserve the selected group and exact cell.
+assert.deepEqual(B.handoff('?bm-group=9&bm-supplier=3&bm-buyer=9',19),{'bm-group':8,'bm-supplier':2,'bm-buyer':8});
+assert.deepEqual(B.handoff('?bm-group=19',19),{'bm-group':18});
+for(const q of ['', '?bm-group=0','?bm-group=20','?bm-group=01','?bm-group=1.5','?bm-group=9&bm-group=3','?bm-group=9&bm-supplier=3','?bm-supplier=1&bm-buyer=9999999999999999999','?bm-group=9&bm-supplier=1&bm-buyer=abc'])assert.equal(B.handoff(q,19),null,q);
+console.log('Balance matrix handoff: validated 1-based selection and rejected malformed parameters');

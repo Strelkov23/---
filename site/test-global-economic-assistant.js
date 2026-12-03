@@ -68,6 +68,15 @@ A.equal(core.balanceCommand("шок спроса: 9; 21").kind,"invalid");
 A.equal(core.balanceCommand("мрб: 20").kind,"invalid");
 A.equal(core.balanceCommand("выпуск"),null);
 const bal=core.balanceEvidence(core.balanceCommand("мрб: 9"),mm,BM,CS);
+A.equal(bal[0].href,"atlas.html?bm-group=9#balance-matrix");
+for(const r of bal.filter(x=>/^(input|output)\d+$/.test(x.id))){
+ const u=new URL(r.href,"https://example.org/");
+ const selected=BM.handoff(u.search,19);
+ A.equal(selected["bm-group"],8);
+ A.ok(selected["bm-supplier"]===8||selected["bm-buyer"]===8);
+ A.equal(r.title,mm.names[selected["bm-supplier"]]+" → "+mm.names[selected["bm-buyer"]]);
+}
+
 A.equal(bal.length,8);A.ok(bal[0].description.includes("HHI"));
 const shock=core.balanceEvidence(core.balanceCommand("шок спроса: 9; 10; предел=0"),mm,BM,CS);
 A.ok(shock[0].description.includes("допустимый масштаб 0%"));

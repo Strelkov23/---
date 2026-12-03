@@ -3924,10 +3924,10 @@ function economicIntent(q){
   const d=B.prepare(m,true),p=d.purchase[i],s=d.supply[i];
   const note=base+"Только отечественные промежуточные потоки, включая внутригрупповые; доли не включают импорт или конечный спрос. Отрицательные значения блокируют доли соответствующего знаменателя.";
   const c=S.concentration(d.cells.map(row=>row[i].value));
-  found.push({id:"balance-total",kind:"Межотраслевой баланс",title:m.names[i],description:"Группа "+cmd.group+" · закупки "+fmt(p.total/1000)+" млрд руб. · поставки "+fmt(s.total/1000)+" млрд руб. · HHI закупок "+fmt(c?.hhi)+" · доля трёх групп "+fmt(c?100*c.top3:null)+"%",href:"atlas.html#balance-matrix",limit:note});
+  found.push({id:"balance-total",kind:"Межотраслевой баланс",title:m.names[i],description:"Группа "+cmd.group+" · закупки "+fmt(p.total/1000)+" млрд руб. · поставки "+fmt(s.total/1000)+" млрд руб. · HHI закупок "+fmt(c?.hhi)+" · доля трёх групп "+fmt(c?100*c.top3:null)+"%",href:"atlas.html?bm-group="+cmd.group+"#balance-matrix",limit:note});
   for(const [direction,cells,key] of [["input",d.cells.map(r=>r[i]),"inputs"],["output",d.cells[i],"outputs"]]){
    const ranked=cells.filter(x=>x.value>0).sort((a,b)=>b.value-a.value||a.i-b.i||a.j-b.j).slice(0,3);
-   for(const [j,x] of ranked.entries())found.push({id:direction+(j+1),kind:direction==="input"?"Поставщик группы":"Покупатель группы",title:m.names[x.i]+" → "+m.names[x.j],description:"2021 · "+fmt(x.value/1000)+" млрд руб. · доля "+fmt(x[key])+"%",href:"atlas.html#balance-matrix",limit:note});
+   for(const [j,x] of ranked.entries())found.push({id:direction+(j+1),kind:direction==="input"?"Поставщик группы":"Покупатель группы",title:m.names[x.i]+" → "+m.names[x.j],description:"2021 · "+fmt(x.value/1000)+" млрд руб. · доля "+fmt(x[key])+"%",href:"atlas.html?bm-group="+cmd.group+"&bm-supplier="+(x.i+1)+"&bm-buyer="+(x.j+1)+"#balance-matrix",limit:note});
   }
  }else if(cmd.kind==="shock"||cmd.kind==="multi"){
   const multi=cmd.kind==="multi";

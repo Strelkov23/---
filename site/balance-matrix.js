@@ -28,7 +28,25 @@ const BalanceMatrix=(()=>{
   const total=eligible.reduce((s,c)=>s+c.value,0),shown=edges.reduce((s,c)=>s+c.value,0);
   return {edges,total,shown,coverage:total>0?100*shown/total:null,eligible:eligible.length,comparable:comparable.length};
  }
- return {prepare,scale,band,network};
+ // URL handoff from the assistant: all numbers are public 1-based group IDs.
+ // Reject malformed or duplicate values as one unit rather than applying a partial selection.
+ function handoff(search,n){
+  if(typeof search!=="string"||!Number.isInteger(n)||n<1)return null;
+  const q=new URLSearchParams(search),keys=["bm-group","bm-supplier","bm-buyer"];
+  if(!keys.some(k=>q.has(k)))return null;
+  const result={};
+  for(const key of keys){
+   const values=q.getAll(key);
+   if(!values.length)continue;
+   if(values.length!==1||!/^([1-9][0-9]*)$/.test(values[0]))return null;
+   const value=Number(values[0]);
+   if(!Number.isSafeInteger(value)||value>n)return null;
+   result[key]=value-1;
+  }
+  if(Object.hasOwn(result,"bm-supplier")!==Object.hasOwn(result,"bm-buyer"))return null;
+  return result;
+ }
+ return {prepare,scale,band,network,handoff};
 })();
 if(typeof module!=='undefined')module.exports=BalanceMatrix;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -45,6 +63,14 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   const rowPick=$('bm-supplier'),colPick=$('bm-buyer');
   for(const e of [rowPick,colPick])e.replaceChildren(...names.map((n,i)=>new Option((i+1)+' · '+n,String(i))));
   colPick.value=String(Math.min(1,names.length-1));
+  const selected=BalanceMatrix.handoff(window.location.search,names.length);
+  if(selected){
+   if(Object.hasOwn(selected,"bm-group"))focus.value=String(selected["bm-group"]);
+   if(Object.hasOwn(selected,"bm-supplier")){
+    rowPick.value=String(selected["bm-supplier"]);
+    colPick.value=String(selected["bm-buyer"]);
+   }
+  }
   function draw(){
    const d=BalanceMatrix.prepare(m,self.checked),key=metric.value,max=BalanceMatrix.scale(d.cells,key),logScale=log.checked&&key==='value',selected=focus.value===''?null:Number(focus.value);
    log.disabled=key!=='value';host.replaceChildren();detail.replaceChildren();
