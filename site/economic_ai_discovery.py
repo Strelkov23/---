@@ -174,6 +174,28 @@ def get_series(code):
     from source_registry import fetch
     from observation_contract import json_load
     return json_load(fetch(series.api(code)).raw)
+def coverage_candidates(candidates,rows,slots):
+    """Fill the least represented eligible domains first, within existing capacity.
+    Count retained catalogue entries even when observations are unavailable: an
+    unavailable indicator must not trigger unlimited substitutes in that domain.
+    """
+    if type(slots) is not int or slots<0:raise ValueError("Invalid acquisition capacity")
+    buckets={p:[] for p in PREFIXES}
+    counts={p:0 for p in PREFIXES}
+    for code in rows:
+        counts[next(p for p in PREFIXES if code.startswith(p))]+=1
+    for code in sorted(candidates.keys()-rows.keys()):
+        if not code_ok(code):raise ValueError("Invalid candidate code")
+        buckets[next(p for p in PREFIXES if code.startswith(p))].append(code)
+    selected=[]
+    while len(selected)<slots:
+        available=[p for p in PREFIXES if buckets[p]]
+        if not available:break
+        prefix=min(available,key=lambda p:(counts[p],PREFIXES.index(p)))
+        selected.append(buckets[prefix].pop(0))
+        counts[prefix]+=1
+    return selected
+
 def advance(data,excluded,stamp,refresh,metadata_request=None,series_request=None,priority_codes=()):
     validate(data)
     if dt(stamp).tzinfo is None:raise ValueError("Build time must have timezone")
@@ -203,18 +225,12 @@ def advance(data,excluded,stamp,refresh,metadata_request=None,series_request=Non
             for code in priority_codes:
                 if code in candidates and code not in rows and len(rows)<MAX_SERIES:
                     rows[code]=dict(candidates[code],url=series.api(code),values={},checked=None,success=None,status="waiting",source_updated=None)
-            # Round-robin prefixes to avoid a single domain.
-            buckets={p:[] for p in PREFIXES}
-            for code in sorted(candidates.keys()-rows.keys()):
-                buckets[next(p for p in PREFIXES if code.startswith(p))].append(code)
             # Gradual expansion only after the previous acquisition backlog is manageable.
             # Existing records, reserved planning slots and network request caps are preserved.
             waiting=sum(r["checked"] is None and r["status"]!="metadata_missing" for r in rows.values())
             ceiling=min(GENERAL_LIMIT,max(INITIAL_LIMIT,len(rows)+(EXPANSION_STEP if waiting<=EXPANSION_BACKLOG else 0)))
-            while len(rows)<ceiling and any(buckets.values()):
-                for p in PREFIXES:
-                    if buckets[p] and len(rows)<ceiling:
-                        code=buckets[p].pop(0);rows[code]=dict(candidates[code],url=series.api(code),values={},checked=None,success=None,status="waiting",source_updated=None)
+            for code in coverage_candidates(candidates,rows,max(0,ceiling-len(rows))):
+                rows[code]=dict(candidates[code],url=series.api(code),values={},checked=None,success=None,status="waiting",source_updated=None)
             data["catalog_success"]=stamp;data["catalog_status"]="ok"
         except Exception:
             data["catalog_status"]="error"
