@@ -53,6 +53,30 @@ class CloudResearchTests(unittest.TestCase):
             self.assertEqual(bad["status"],"unavailable_or_rejected")
             self.assertEqual(bad["last_cycle"]["reason"],"invalid_response")
 
+    def test_decode_cloud_contract_and_bounded_diagnostics(self):
+        cards=C.evidence(AGENTS,BRIEF)
+        def envelope(content,finish="stop"):
+            return json.dumps({"choices":[{"finish_reason":finish,"message":{"content":content}}]}).encode()
+        self.assertEqual(C.decode_cloud_answer(envelope(answer()),cards),answer())
+        fenced="```json\n"+answer()+"\n```"
+        self.assertEqual(C.decode_cloud_answer(envelope(fenced),cards),answer())
+        cases=[
+            (b'{}',"invalid_envelope"),
+            (envelope(None),"invalid_envelope"),
+            (envelope(answer(),"length"),"incomplete_response"),
+            (envelope("private text "+fenced),"invalid_draft_json"),
+            (envelope('{"drafts":[]}'),"invalid_draft_schema"),
+            (envelope(answer(dict(ROW,ref="invented"))),"invalid_draft_reference"),
+            (envelope(answer(dict(ROW,test="Проверить изменение на 10%."))),"invalid_draft_content"),
+        ]
+        for raw,reason in cases:
+            with self.subTest(reason=reason):
+                with self.assertRaises(C.CloudCycleError) as caught:
+                    C.decode_cloud_answer(raw,cards)
+                self.assertEqual(C.failure_reason(caught.exception),reason)
+                self.assertEqual(str(caught.exception),reason)
+                self.assertIsNotNone(C.valid_cycle({"at":STAMP,"status":"unavailable_or_rejected","reason":reason},STAMP))
+
     def test_cloud_preflight_and_request_deadline(self):
         from unittest.mock import patch
         status=b'{"status":"alive","inference":true}'
