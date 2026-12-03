@@ -33,7 +33,18 @@ AUDIT="""() => {
  }
  const controls=[...document.querySelectorAll("main input:not([type=hidden]),main select,main textarea,main button")].filter(isVisible);
  const unnamed=controls.filter(e=>!e.getAttribute("aria-label")&&!e.getAttribute("aria-labelledby")&&!e.labels?.length&&!((e.tagName==="BUTTON")&&e.textContent.trim())&&!((e.type==="submit"||e.type==="button"||e.type==="reset")&&e.value)).map(e=>({tag:e.tagName,id:e.id,type:e.type}));
- return {unnamedControls:unnamed,lang:root.lang,mainCount:document.querySelectorAll("main").length,viewport:root.clientWidth,documentWidth:root.scrollWidth,uncontainedTables:uncontained,outside,overflowCandidates,svgIssues:svgIssues.slice(0,40)};
+ // Target the cards and queue where inherited pale text previously landed on white surfaces.
+ const contrastIssues=[];
+ const rgb=s=>{const m=s.match(/^rgba?\(([^)]+)\)$/);if(!m)return null;const p=m[1].split(',').map(Number);return p.length>=3&&p.every(Number.isFinite)?p:null};
+ const lum=p=>p.slice(0,3).map(v=>{v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)}).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0);
+ const background=e=>{for(let n=e;n;n=n.parentElement){const bg=rgb(getComputedStyle(n).backgroundColor);if(bg&&(bg.length===3||bg[3]===1))return bg}return [255,255,255]};
+ for(const e of document.querySelectorAll('#ac-autonomy .ac-auto-card :is(h3,strong,p,small,a,span),#arq-rows :is(td,th,strong,p,a,span),.ac-command a :is(b,small),.hub-grid article :is(h2,a,p),.hub-filter label')){
+  if(!isVisible(e)||!e.textContent.trim())continue;
+  const fg=rgb(getComputedStyle(e).color);if(!fg)continue;
+  const f=lum(fg),b=lum(background(e)),ratio=(Math.max(f,b)+.05)/(Math.min(f,b)+.05);
+  if(ratio<4.5)contrastIssues.push({text:e.textContent.trim().slice(0,80),ratio:Math.round(ratio*100)/100});
+ }
+ return {contrastIssues,unnamedControls:unnamed,lang:root.lang,mainCount:document.querySelectorAll("main").length,viewport:root.clientWidth,documentWidth:root.scrollWidth,uncontainedTables:uncontained,outside,overflowCandidates,svgIssues:svgIssues.slice(0,40)};
 }"""
 def run():
     report=[]
@@ -66,8 +77,8 @@ def run():
             context.close()
         browser.close()
     (OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
-    hard=[r for r in report if r.get("audit_error") or r["errors"] or r.get("documentWidth",0)>r.get("viewport",0)+3 or r.get("uncontainedTables",0) or r.get("outside")]
-    dark=[r for r in report if r.get("dark") and (r["dark"]["documentWidth"]>r["dark"]["viewport"]+3 or r["dark"]["uncontainedTables"] or r["dark"]["outside"])]
+    hard=[r for r in report if r.get("audit_error") or r["errors"] or r.get("documentWidth",0)>r.get("viewport",0)+3 or r.get("uncontainedTables",0) or r.get("outside") or r.get("contrastIssues")]
+    dark=[r for r in report if r.get("dark") and (r["dark"]["documentWidth"]>r["dark"]["viewport"]+3 or r["dark"]["uncontainedTables"] or r["dark"]["outside"] or r["dark"].get("contrastIssues"))]
     svg=[r for r in report if r.get("svgIssues")]
     print(json.dumps({"unnamed_control_pages":sum(bool(r.get("unnamedControls")) for r in report),"dark_layout_errors":len(dark)},ensure_ascii=False))
     hard.extend(r for r in dark if r not in hard)
