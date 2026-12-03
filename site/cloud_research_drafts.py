@@ -1,9 +1,9 @@
 """Bounded scheduled cloud research using public archive metadata and eligible licensed abstracts.
 No user history, tools, generated numerical assumptions or autonomous policy decisions.
 """
-import json,html,re
+import json,html,re,subprocess,tempfile
+from pathlib import Path
 from datetime import datetime
-from urllib.request import Request,build_opener,HTTPRedirectHandler
 from urllib.error import HTTPError,URLError
 from urllib.parse import urlsplit,quote
 import provenance,economic_abstracts
@@ -165,8 +165,6 @@ def validate(answer,cards):
         if not out["question"].endswith("?"):raise ValueError("Question required")
         rows.append(out)
     return rows
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self,*args,**kwargs):raise ValueError("Redirect prohibited")
 FAILURE_LABELS={
     "input_budget":"Подходящие материалы не помещаются в лимит запроса.",
     "rate_limited":"Облачный сервис временно ограничил число запросов.",
@@ -175,6 +173,8 @@ FAILURE_LABELS={
     "gateway_disabled":"Генерация отключена в настройках облачного сервиса.",
     "gateway_not_found":"Адрес облачного сервиса не найден.",
     "gateway_forbidden":"Облачный сервис не разрешил доступ.",
+    "gateway_preflight_forbidden":"Облачный сервис отклонил проверку доступности.",
+    "gateway_inference_forbidden":"Облачный сервис отклонил запрос генерации.",
     "gateway_status_invalid":"Не удалось подтвердить состояние облачного сервиса.",
     "timeout":"Облачный сервис не ответил вовремя.",
     "incomplete_response":"Модель не завершила ответ.",
@@ -210,14 +210,37 @@ def cloud_payload(cards):
     if not selected:raise CloudCycleError("input_budget")
     return dict(messages=messages,max_tokens=768,temperature=0,stream=False)
 
-def cloud_preflight(endpoint,opener=None):
+def cloud_http(url,method,body,limit,timeout):
+    """Use the same curl transport as the successful cloud deployment check.
+    Fixed URLs, no redirects, no retries, bounded response, no raw error logging.
+    """
+    status_url=ENDPOINT.rsplit("/",1)[0]+"/status"
+    if (url,method) not in ((status_url,"GET"),(ENDPOINT,"POST")) or (method=="GET" and body is not None) or (method=="POST" and (not isinstance(body,bytes) or len(body)>24000)):
+        raise ValueError("Unapproved cloud request")
+    with tempfile.TemporaryDirectory() as folder:
+        path=Path(folder)/"response"
+        cmd=["curl","-q","--silent","--show-error","--proto","=https","--connect-timeout","10","--max-time",str(timeout),"--max-filesize",str(limit),"--output",str(path),"--write-out","%{http_code}\\n%{content_type}","--request",method,"--header","Origin: https://strelkov23.github.io","--header","Accept: application/json","--header","Cache-Control: no-cache"]
+        if method=="POST":cmd+=["--header","Content-Type: application/json","--data-binary","@-"]
+        cmd.append(url)
+        try:
+            result=subprocess.run(cmd,input=body if body is not None else b"",stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=timeout+5,check=False)
+        except subprocess.TimeoutExpired:raise CloudCycleError("timeout") from None
+        if result.returncode==28:raise CloudCycleError("timeout")
+        if result.returncode==63:raise CloudCycleError("gateway_status_invalid" if method=="GET" else "invalid_response")
+        if result.returncode:raise CloudCycleError("gateway_unavailable")
+        meta=result.stdout.decode("ascii",errors="replace").split("\n",1)
+        if len(meta)!=2 or not re.fullmatch(r"[1-5][0-9]{2}",meta[0]):raise CloudCycleError("gateway_unavailable")
+        code=int(meta[0])
+        if code in (401,403):raise CloudCycleError("gateway_preflight_forbidden" if method=="GET" else "gateway_inference_forbidden")
+        if code!=200:raise CloudCycleError(failure_reason(HTTPError(url,code,"",None,None)))
+        if meta[1].split(";",1)[0].strip().lower()!="application/json" or not path.is_file() or not 0<path.stat().st_size<=limit:
+            raise CloudCycleError("gateway_status_invalid" if method=="GET" else "invalid_response")
+        return path.read_bytes()
+
+def cloud_preflight(endpoint):
     """Observe the fixed endpoint without consuming an inference attempt."""
     if endpoint!=ENDPOINT:raise ValueError("Unapproved endpoint")
-    req=Request(endpoint.rsplit("/",1)[0]+"/status",headers={"Accept":"application/json","Origin":"https://strelkov23.github.io","Cache-Control":"no-cache"},method="GET")
-    with (opener or build_opener(NoRedirect())).open(req,timeout=15) as response:
-        if response.headers.get_content_type()!="application/json":raise CloudCycleError("gateway_status_invalid")
-        raw=response.read(16385)
-    if len(raw)>16384:raise CloudCycleError("gateway_status_invalid")
+    raw=cloud_http(endpoint.rsplit("/",1)[0]+"/status","GET",None,16384,15)
     try:
         status=json.loads(raw)
         if not isinstance(status,dict) or status.get("status")!="alive" or type(status.get("inference")) is not bool:raise ValueError("Invalid status")
@@ -229,13 +252,8 @@ def cloud_request(cards,endpoint):
     if endpoint!=ENDPOINT:raise ValueError("Unapproved endpoint")
     body=json.dumps(cloud_payload(cards),ensure_ascii=False).encode("utf-8")
     if len(body)>24000:raise CloudCycleError("input_budget")
-    opener=build_opener(NoRedirect())
-    cloud_preflight(endpoint,opener)
-    req=Request(endpoint,data=body,headers={"Content-Type":"application/json","Accept":"application/json","Origin":"https://strelkov23.github.io"},method="POST")
-    with opener.open(req,timeout=60) as response:
-        if response.headers.get_content_type()!="application/json":raise ValueError("Unexpected content type")
-        raw=response.read(MAX_RESPONSE+1)
-    if len(raw)>MAX_RESPONSE:raise ValueError("Response budget exceeded")
+    cloud_preflight(endpoint)
+    raw=cloud_http(endpoint,"POST",body,MAX_RESPONSE,60)
     choice=json.loads(raw)["choices"][0]
     if choice.get("finish_reason")!="stop":raise CloudCycleError("incomplete_response")
     answer=choice["message"]["content"]
@@ -276,7 +294,7 @@ def cycle_enabled(mode,previous,stamp):
     if mode=="1":return True
     if mode!="bootstrap":return False
     cycle=valid_cycle(previous,stamp)
-    return cycle is None or (cycle["status"]=="unavailable_or_rejected" and "reason" not in cycle)
+    return cycle is None or (cycle["status"]=="unavailable_or_rejected" and cycle.get("reason") in (None,"gateway_forbidden"))
 
 def prior_cycle(previous,stamp):
     try:
