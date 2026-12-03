@@ -190,17 +190,49 @@ def candidates_for(code,pat,exclude,sources):
                     not annual, f.get("title_origin")=="filename")
         matches.sort(key=relevance)
     return matches
-def import_candidates(code,pat,unit,exclude,sources,fetch=None):
+def candidate_attempts_setup(db):
+    db.execute("create table if not exists hist_workbook_attempts(code text not null,url text not null,checked text not null,state text not null check(state in ('parsed','failed')),primary key(code,url))")
+
+def workbook_options(db,code,pat,exclude,sources,stamp):
+    """Keep good workbooks eligible; rotate past failing URLs without increasing traffic."""
+    candidate_attempts_setup(db)
+    known={url:(checked,state) for url,checked,state in db.execute("select url,checked,state from hist_workbook_attempts where code=?",(code,))}
+    preferred={"GRP":"accounts","INV":"investment","POP":"population"}[code]
+    catalog={f["url"] for source in sources if source.get("code")==preferred and source.get("success") for f in source["files"]}
+    ranked=[]
+    for i,f in enumerate(candidates_for(code,pat,exclude,sources)):
+        url=f["url"]
+        if not allowed(url):continue
+        old=known.get(url)
+        if old:
+            checked,state=old
+            # A parse is not yet a canonical statistical admission.
+            if due_date(checked,checked if state=="parsed" else None,stamp,7,7)>stamp[:10]:continue
+            priority=0 if state=="parsed" else 3
+        else:priority=1 if url in catalog or (code=="GRP" and url==DIRECT_FILES.get(code)) else 2
+        ranked.append((priority,i,f))
+    return [f for _,__,f in sorted(ranked,key=lambda r:r[:2])][:3]
+
+def workbook_attempt(db,code,url,stamp,state):
+    with db:
+        db.execute("insert or replace into hist_workbook_attempts values(?,?,?,?)",(code,url,stamp,state))
+
+def import_candidates(code,pat,unit,exclude,sources,fetch=None,db=None,stamp=None):
     """Try a bounded set of actual published candidates, not guessed filenames."""
     fetch=fetch or get
+    if db is not None and not stamp:raise ValueError("Missing attempt timestamp")
+    options=workbook_options(db,code,pat,exclude,sources,stamp) if db is not None else candidates_for(code,pat,exclude,sources)[:3]
     errors=[]
-    for f in candidates_for(code,pat,exclude,sources)[:3]:
+    for f in options:
         try:
             raw,_=fetch(f["url"],24_000_000)
             rows=parse_vrp(raw) if code=="GRP" and f["url"]==DIRECT_FILES["GRP"] else parse_xlsx(raw,code,pat,unit,exclude)
             if not rows:raise ValueError("Не распознана однозначная таблица")
+            if db is not None:workbook_attempt(db,code,f["url"],stamp,"parsed")
             return rows,f["url"],errors
-        except Exception as e:errors.append(f["url"]+" · "+str(e)[:100])
+        except Exception as e:
+            if db is not None:workbook_attempt(db,code,f["url"],stamp,"failed")
+            errors.append(f["url"]+" · "+str(e)[:100])
     raise ValueError("; ".join(errors)[:600] or "Нет подходящего файла в каталоге")
 def due_date(checked,success,stamp,success_days=1,failure_days=1):
     """Calendar-day retry policy, independent of repeated deployments."""
@@ -769,11 +801,11 @@ def publish(db,stamp,out,refresh):
         # Try up to three catalogued official workbooks per concept, retaining prior successes.
         for code,title,pat,unit,exclude in SPECS:
             if not due(db,'import_'+code,stamp,7,2):continue
-            matches=candidates_for(code,pat,exclude,sources)
+            matches=workbook_options(db,code,pat,exclude,sources,stamp)
             if not matches:continue
             url=matches[0]["url"]
             try:
-                rows,url,errors=import_candidates(code,pat,unit,exclude,sources)
+                rows,url,errors=import_candidates(code,pat,unit,exclude,sources,db=db,stamp=stamp)
                 n=store(rows,url,title,"Росстат · прямой импорт")
                 if not n:raise ValueError("Нет однозначных наблюдений")
                 sources.append(import_status(db,"import_"+code,title,url,stamp,"Ключей: "+str(n)+(f"; отклонено альтернатив: {len(errors)}" if errors else ""),True,[dict(url=url,title=title,format="xlsx")]))
