@@ -172,4 +172,22 @@ class CloudResearchTests(unittest.TestCase):
             self.assertEqual(C.prior_draft(root),draft)
         report["rows"][0]["admission"]="admitted"
         with self.assertRaises(ValueError):C.acquisition_cards(report,STAMP)
+    def test_bilingual_calibration_relevance(self):
+        papers={"articles":[{"doi":"10.1234/old","title":"Capital investment and capacity utilization","published":"2020"},{"doi":"10.1234/new","title":"Unrelated contemporary topic","published":"2026"}]}
+        cards=C.science_cards(papers,[{"title":"Инвестиции и загрузка мощностей"}],STAMP)
+        self.assertEqual(cards[0]["doi"],"10.1234/old")
+    def test_calibration_keeps_scientific_slots(self):
+        from calibration_research import build
+        from calibration_history import advance
+        from test_calibration_history import grid,blank
+        g=grid();g["cases"][0]["rows"][0]["deltaPP"]=-2
+        report=build(g,advance(blank(),g,g["built"]),g["built"],{})
+        papers={"articles":[{"doi":"10.1234/"+str(i),"title":"Capital investment","published":"2025"} for i in range(3)]}
+        brief={"schema":1,"rows":[dict(BRIEF["rows"][0],id="trade-"+str(i)) for i in range(20)]}
+        def fake(cards,endpoint):
+            self.assertEqual(len(cards),12)
+            self.assertEqual(sum(c["kind"]=="paper" for c in cards),3)
+            self.assertEqual(cards[0]["id"],"signal-calibration-sensitivity")
+            return answer(dict(ROW,ref=cards[0]["id"]))
+        self.assertEqual(C.build(AGENTS,brief,STAMP,HASHES,True,C.ENDPOINT,requester=fake,literature=papers,calibration=report)["status"],"generated")
 if __name__=="__main__":unittest.main()
