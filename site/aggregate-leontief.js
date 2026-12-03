@@ -67,7 +67,38 @@ const AggregateLeontief=(()=>{
   const interaction=shockResponse.map((v,i)=>v-base.x[i]);
   return {names:d.names,supplier,buyer,pct,original,modified:d.A[supplier][buyer],bound:d.bound,reference:reference.x,alternative:alternative.x,impact,shockResponse,interaction,negativeOutput:alternative.x.map((v,i)=>v<0?i:-1).filter(i=>i>=0),residual:Math.max(reference.residual,alternative.residual,alternativeBase.residual),totalImpact:sum(impact)};
  }
- return {prepare,solve,scenario,multi,technology};
+ // Proportional scaling of a fixed signed demand vector under conditional capacity bounds.
+ // Baseline is the independently solved balance; capacities are relative to observed 2021 output.
+ function capacity(m,y,caps,budget=null){
+  const r=multi(m,y),d=prepare(m),n=d.names.length;
+  if(!Array.isArray(caps)||caps.length!==n||caps.some(v=>!finite(v)||v<0||v>100)||budget!==null&&(!finite(budget)||budget<0||budget>1e8))throw Error("Некорректные ограничения");
+  const solved=solve(d.B,m.demand),base=solved.x,upper=m.output.map((v,i)=>v*(1+caps[i]/100));
+  if(!upper.every(finite))throw Error("Некорректные пределы выпуска");
+  const constraints=[];
+  // a*alpha <= b; alpha is the common fraction of the requested shock.
+  for(let i=0;i<n;i++){
+   constraints.push({kind:"capacity",i,a:r.x[i],b:upper[i]-base[i]});
+   constraints.push({kind:"nonnegative",i,a:-r.x[i],b:base[i]});
+  }
+  if(budget!==null)constraints.push({kind:"budget",i:null,a:r.grossDemand,b:budget});
+  let lo=0,hi=1,impossible=false;
+  for(const c of constraints){
+   if(c.a===0){if(c.b< -1e-8*Math.max(1,Math.abs(c.b)))impossible=true;}
+   else if(c.a>0)hi=Math.min(hi,c.b/c.a);
+   else lo=Math.max(lo,c.b/c.a);
+  }
+  const feasible=!impossible&&lo<=hi+1e-10&&hi>=-1e-10&&lo<=1+1e-10;
+  const alpha=feasible?Math.max(0,Math.min(1,hi)):null;
+  const actual=alpha===null?null:base.map((v,i)=>v+alpha*r.x[i]);
+  if(actual&&constraints.some(c=>c.a*alpha-c.b>1e-7*Math.max(1,Math.abs(c.a),Math.abs(c.b))))throw Error("Невыполнимый масштаб сценария");
+  const binding=alpha===null?[]:constraints.filter(c=>c.a>0&&Math.abs(c.a*alpha-c.b)<=1e-7*Math.max(1,Math.abs(c.a),Math.abs(c.b))).map(c=>({kind:c.kind,i:c.i}));
+  const rows=d.names.map((name,i)=>{
+   const requested=base[i]+r.x[i],gap=Math.max(0,requested-upper[i]),negative=Math.max(0,-requested);
+   return {name,observed:m.output[i],base:base[i],capPct:caps[i],upper:upper[i],delta:r.x[i],requested,gap,negative,actual:actual?.[i]??null,slack:actual?upper[i]-actual[i]:null};
+  });
+  return {rows,alpha,lower:feasible?Math.max(0,Math.min(1,lo)):null,feasible,baselineFeasible:constraints.every(c=>c.b>=-1e-8*Math.max(1,Math.abs(c.b))),binding,budget,grossDemand:r.grossDemand,realizedGross:alpha===null?null:alpha*r.grossDemand,requestedGap:sum(rows.map(r=>r.gap)),residual:solved.residual};
+ }
+ return {prepare,solve,scenario,multi,technology,capacity};
 })();
 if(typeof module!=="undefined")module.exports=AggregateLeontief;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
@@ -128,5 +159,39 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
    csv("multisector-leontief.csv",[["Баланс",2021],["Снимок",manifest.data_fingerprint],["SHA-256",verified.sha256],["Единицы","млн ₽"],["Поставщик",r.names[t.supplier]],["Покупатель",r.names[t.buyer]],["Изменение коэффициента, %",t.pct],["Исходный коэффициент",t.original],["Изменённый коэффициент",t.modified],["Граница сходимости",t.bound],["Невязка",t.residual],["Группа","Изменение спроса","Эффект спроса","Выпуск исходный","Выпуск изменённый","Эффект технологии","Изменение реакции на спрос",...r.names.map(n=>"Вклад спроса: "+n)],...r.names.map((n,i)=>[n,r.y[i],r.x[i],t.reference[i],t.alternative[i],t.impact[i],t.interaction[i],...r.contributions.map(c=>c[i])])]);
   };
   host.closest("section").after(section);
+  const capSection=document.createElement("section");capSection.id="al-capacity";section.after(capSection);
+  const capMake=(tag,text,parent=capSection)=>make(tag,text,parent);
+  capMake("h2","Проверка производственных ограничений");
+  capMake("p","Используется вектор изменения спроса из предыдущего раздела. Задайте условный допустимый прирост выпуска относительно наблюдаемого выпуска 2021 года. Это сценарные пределы, не измеренная загрузка мощностей. Лимит суммы модулей изменений спроса — условное денежное ограничение, не инвестиционный бюджет.");
+  const capControls=capMake("div","");capControls.className="project-controls";
+  const capInputs=m.names.map((name,i)=>{const label=capMake("label",name,capControls),e=capMake("input","",label);e.id="al-cap-"+i;e.type="number";e.min="0";e.max="100";e.step="any";e.value="10";return e;});
+  const budgetLabel=capMake("label","Лимит суммы модулей изменений спроса, млрд ₽ (необязательно)",capSection),budget=capMake("input","",budgetLabel);budget.type="number";budget.id="al-cap-budget";budget.min="0";budget.max="100000";budget.step="any";
+  const capRun=capMake("button","Проверить ограничения"),capExport=capMake("button","Скачать расчёт ограничений CSV");capRun.type=capExport.type="button";capRun.id="al-cap-run";capExport.id="al-cap-export";capExport.disabled=true;
+  const capStatus=capMake("p","");capStatus.id="al-cap-status";capStatus.setAttribute("role","status");
+  const capOut=capMake("div","");capOut.id="al-cap-results";capOut.className="table-scroll";capOut.tabIndex=0;
+  let capResult=null;
+  const capInvalidate=()=>{capResult=null;capExport.disabled=true;capOut.replaceChildren();capStatus.textContent="Параметры изменены. Повторите проверку.";};
+  for(const e of [...inputs,...capInputs,budget])e.addEventListener("input",capInvalidate);
+  capRun.onclick=()=>{
+   capInvalidate();
+   try{
+    if([...inputs,...capInputs].some(e=>e.value===""||!e.validity.valid)||!budget.validity.valid)throw Error("Проверьте диапазоны параметров");
+    const y=inputs.map(e=>Number(e.value)*1000),caps=capInputs.map(e=>Number(e.value)),limit=budget.value===""?null:Number(budget.value)*1000;
+    const r=AggregateLeontief.capacity(m,y,caps,limit);capResult={r,y};
+    const bindings=r.binding.map(c=>c.kind==="budget"?"лимит спроса":m.names[c.i]+" ("+(c.kind==="capacity"?"верхний предел":"нулевой выпуск")+")");
+    capStatus.textContent=(r.feasible?"Допустимый масштаб: "+fmt(r.alpha*100)+"% · интервал: "+fmt(r.lower*100)+"–"+fmt(r.alpha*100)+"%":"Нет допустимого масштаба от 0 до 100%")+" · превышение условных пределов при полном сценарии: "+fmt(r.requestedGap/1000)+" млрд ₽"+(!r.baselineFeasible?" · Исходный модельный выпуск уже нарушает ограничения.":"")+(bindings.length?" · Ограничивающие условия: "+bindings.join("; "):"");
+    const table=document.createElement("table"),h=table.createTHead().insertRow(),body=table.createTBody();
+    for(const name of ["Группа","Наблюдаемый выпуск","Модельная база","Предел выпуска","Выпуск при полном спросе","Превышение предела","Недопустимый отрицательный выпуск","Допустимый выпуск","Резерв"]){const th=document.createElement("th");th.textContent=name;th.scope="col";h.append(th);}
+    for(const row of r.rows){const tr=body.insertRow();for(const v of [row.name,...[row.observed,row.base,row.upper,row.requested,row.gap,row.negative,row.actual,row.slack].map(v=>finiteOrDash(v))])tr.insertCell().textContent=v;}
+    capOut.append(table);capExport.disabled=false;
+   }catch(e){capStatus.textContent="Расчёт недоступен: "+e.message;}
+  };
+  const finiteOrDash=v=>Number.isFinite(v)?fmt(v/1000):"—";
+  capExport.onclick=()=>{
+   if(!capResult)return;const {r,y}=capResult;
+   csv("leontief-capacity.csv",[["Баланс",2021],["Снимок",manifest.data_fingerprint],["SHA-256",verified.sha256],["Единицы","млн ₽"],["Допустимый масштаб",r.alpha??""],["Нижняя граница",r.lower??""],["Лимит спроса",r.budget??""],["Исходный сценарий допустим",r.baselineFeasible],["Группа","Изменение спроса","Предел прироста, %","Наблюдаемый выпуск","Модельная база","Предел","Полный сценарий","Превышение","Отрицательный выпуск","Допустимый выпуск","Резерв"],...r.rows.map((v,i)=>[v.name,y[i],v.capPct,v.observed,v.base,v.upper,v.requested,v.gap,v.negative,v.actual??"",v.slack??""])]);
+  };
+  capMake("p","Все значения таблицы — млрд ₽ в оценке 2021 года. Превышение предела — необходимое дополнительное увеличение условного предела, а не стоимость инвестиций. Масштабирование сохраняет пропорции сценария и не оптимизирует распределение ресурсов.");
+
  }catch(e){status.textContent="Модель недоступна: "+e.message;}
 });
