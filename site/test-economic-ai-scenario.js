@@ -1124,3 +1124,25 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>A.screen({...m,output:[0,0]},planning,coord,'2026-12-02T09:00:00Z',{}));
  console.log('Automatic scenario experiments: bounded cases, resource checks, baseline differences and task eligibility');
 }
+
+
+{
+ const R=require("./resource-plan.js"),matrix={names:["A","B"],demand:[1000,1000],imports:[0,0],effects:[[1000,1000],[0,1000]],flows:[[10,20],[0,10]]};
+ const mix={state:"calculated",variants:[{id:"uniform",params:{importLimit:10},rows:[{year:1,groups:[{name:"A",demand:10,available:20},{name:"B",demand:10,available:10}]}]}]};
+ const r=core.developmentSupplyCriticality(matrix,mix,R.solve,{cut:50,importCut:0});
+ assert.equal(r.state,"calculated");assert.equal(r.base.total,20);assert.equal(r.combined.total,10);
+ assert.equal(r.rows[0].name,"A");assert.equal(r.rows[0].isolatedLoss,10);
+ assert.equal(r.rows[0].restorationGain,5);assert.equal(r.rows[1].isolatedLoss,5);assert.equal(r.rows[1].restorationGain,0);
+ assert.deepEqual(r.restorationOrder,[0,1]);assert.deepEqual(r.rows[0].directCustomers,[{name:"B",share:1}]);
+ assert.equal(r.enterpriseLinksEstablished,false);
+ assert.throws(()=>core.developmentSupplyCriticality(matrix,mix,R.solve,{cut:0,importCut:0}));
+ const full=core.developmentSupplyCriticality(matrix,mix,R.solve,{cut:100,importCut:0});assert.equal(full.combined.total,0);
+ const laborMix=structuredClone(mix);laborMix.variants[0].params.labor={cap:4,productivity:0,intensity:[1,1]};
+ const constrained=core.developmentSupplyCriticality(matrix,laborMix,R.solve,{cut:50,importCut:0});
+ assert.equal(constrained.laborLimit,4);assert.ok(constrained.base.laborUsed<=4+1e-6);
+ assert.ok(constrained.rows.every(x=>x.single.laborUsed<=4+1e-6&&x.restore.laborUsed<=4+1e-6));
+ laborMix.variants[0].params.labor.cap=0;
+ const zero=core.developmentSupplyCriticality(matrix,laborMix,R.solve,{cut:50,importCut:0});
+ assert.equal(zero.base.total,0);assert.ok(zero.rows.every(x=>x.restorationGain===0));
+ console.log("Supply criticality: exhaustive disruption and restoration, direct flow exposure, labor and zero capacity");
+}
