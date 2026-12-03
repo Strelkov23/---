@@ -17,7 +17,15 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
   const states={ok:"Успешная загрузка",cached:"Сохранённые данные",partial:"Частичный импорт",overdue:"Просрочено",waiting:"Ожидание",unavailable:"Недоступно",archive:"Архив"};
   add(host,"p",Object.entries(x.freshness).map(([k,v])=>(states[k]||k)+": "+v).join(" · "));
   add(host,"p","Очередь внимания: "+d.backlog.length+"; последние события импорта (ограниченный журнал): "+x.recent_import_events+", отклонено "+x.recent_rejected+".");
-  const list=$("backlog");list.replaceChildren();for(const r of d.backlog.slice(0,20))add(list,"li",(r.title||r.id)+" — "+(states[r.state]||r.state)+" · "+(r.next_check||"срок не указан"));
+  const tracking=new Map((d.backlog_tracking||[]).map(r=>[r.id,r]));
+  if(x.backlog_delta){
+   const b=x.backlog_delta;
+   add(host,"p",b.baseline_available?("Вошли в очередь: "+b.entered+" · вышли: "+b.left+" · изменили статус: "+b.state_changed+" · повторяются в сборках: "+b.persistent+". Выход из очереди не доказывает восстановление источника."):"Первый снимок истории очереди.");
+  }
+  const list=$("backlog");list.replaceChildren();for(const r of d.backlog.slice(0,20)){
+   const t=tracking.get(r.id);
+   add(list,"li",(r.title||r.id)+" — "+(states[r.state]||r.state)+" · "+(r.next_check||"срок не указан")+(t?" · в очереди с "+t.first_observed.slice(0,10)+" · снимков подряд: "+t.snapshots:""));
+  }
   if(!d.backlog.length)add(list,"li","Нет записей в очереди.");
   const history=$("history");history.replaceChildren();for(const b of d.history.slice(0,14))add(history,"li",b.time+" · "+(b.initial?"первичный снимок":("новые записи: ряды "+b.changes.series.added+", новости "+b.changes.news.added+", статьи "+b.changes.papers.added)));
   $("status").textContent="Память сверена с SHA-256 манифеста. Источники обновляются существующими загрузчиками по расписанию.";
