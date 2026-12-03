@@ -8,6 +8,18 @@ def observation(code):
 class DiscoveryTests(unittest.TestCase):
     def test_discovery(self):
         self.assertEqual(set(discover({"SL.TEST"},metadata)),{"NY.TEST"})
+    def test_coverage_candidates_prioritize_underrepresented_domains(self):
+        rows={"NY.OLD1":{},"NY.OLD2":{},"SL.OLD":{}}
+        candidates={code:{} for code in ("NY.OLD1","NY.NEW","SL.NEW1","SL.NEW2","EG.NEW1","EG.NEW2")}
+        self.assertEqual(coverage_candidates(candidates,rows,4),["EG.NEW1","SL.NEW1","EG.NEW2","NY.NEW"])
+        self.assertEqual(coverage_candidates(candidates,rows,0),[])
+        self.assertEqual(len(coverage_candidates(candidates,rows,100)),5)
+        self.assertEqual(len(rows),3)
+        with self.assertRaises(ValueError):coverage_candidates(candidates,rows,-1)
+    def test_coverage_selection_keeps_existing_records(self):
+        rows={"NY.A":{"status":"metadata_missing"}}
+        candidates={"NY.A":{},"NY.B":{},"SL.A":{}}
+        self.assertEqual(coverage_candidates(candidates,rows,1),["SL.A"])
     def test_import(self):
         data=advance(blank(),{"SL.TEST"},STAMP,True,metadata,observation)
         self.assertEqual(validate(data)["discovery_observations"],1)
