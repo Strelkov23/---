@@ -20,6 +20,17 @@ class PublishContractTests(unittest.TestCase):
         self.assertEqual(generated,verified)
         self.assertTrue({"style.css","interface.js","papers.html","literature.json","journal-evidence.json","literature-journals.csv","literature-years.csv","literature-topics.csv"}<=verified)
 
+    def test_scientific_publication_assets(self):
+        source=(Path(__file__).resolve().parents[1]/".github/workflows/publish.yml").read_text(encoding="utf-8")
+        required={"research-projects.html","research-projects.js","research-experiments.js","research-synthesis-report.js","literature-evidence.js","experiment-replay.js","provenance.js","sector-ai-evidence.js","technology.html","technology.js","technology-appraisal.js","sector-investment.js","sector-policy.js","sector-fiscal.js","sector-credit.js","sector-integrated.js","report-builder.html","report-builder.js","data-registry.js","economic-search.html","economic-search.js","cloud-research-drafts.json","aggregate-leontief.js"}
+        for key in ("names","expected_names"):
+            found=re.findall(r"^\s*"+key+r"=(\[\"analyst-cockpit\.html\".*\])$",source,re.M)
+            self.assertEqual(len(found),1,key)
+            self.assertTrue(required<=set(ast.literal_eval(found[0])))
+        pages=re.findall(r"^\s*assistant_pages=(\{[^\n]+\})$",source,re.M)
+        self.assertEqual(len(pages),1)
+        self.assertTrue({"research-projects.html","technology.html","report-builder.html","economic-search.html"}<=ast.literal_eval(pages[0]))
+
     def test_assistant_release_gate(self):
         root=Path(__file__).resolve().parents[1]
         source=(root/".github/workflows/publish.yml").read_text(encoding="utf-8")
