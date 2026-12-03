@@ -606,17 +606,26 @@ function chatModeRoute(question,history,follow){
  }
  // Execute a bounded research queue on one caller-supplied verified archive.
  // Hits remain discovery leads, never newly verified planning inputs.
- async function developmentResearchBatch(tasks,fingerprint,lookup,active=()=>true){
+ async function developmentResearchBatch(tasks,fingerprint,lookup,active=()=>true,progress=()=>{}){
   if(!Array.isArray(tasks)||tasks.length<1||tasks.length>8||!/^[a-f0-9]{64}$/.test(fingerprint||"")||typeof lookup!=="function"||new Set(tasks.map(t=>t?.id)).size!==tasks.length)throw Error("Некорректная очередь исследования");
   if(tasks.some(t=>!t||!["investment","labor","sector","capacity","regional","fiscal","programmes","enterprises"].includes(t.id)||typeof t.title!=="string"||!t.title.trim()||t.title.length>100||typeof t.query!=="string"||!t.query.trim()||t.query.length>240||/[\p{Cc}\p{Cs}]|https?:\/\//u.test(t.query)||!["constraint","unknown"].includes(t.state)||t.priority!==(t.state==="constraint"?1:2)))throw Error("Некорректная задача");
   const results=[];
   for(const task of [...tasks].sort((a,b)=>a.priority-b.priority)){
    if(!active())break;
+   progress(results.length,tasks.length,task.title);
    try{
     const r=await lookup(task.query);
     if(!active())break;
     if(!r||r.fingerprint!==fingerprint||!Array.isArray(r.cards))throw Error("Версия архива не совпадает");
-    const cards=r.cards.filter(x=>x&&typeof x.title==="string"&&typeof x.description==="string"&&typeof x.limit==="string"&&(internal(x.href)||external(x.href))).slice(0,3).map((x,i)=>({id:task.id+"-"+(i+1),title:x.title.slice(0,240),description:x.description.slice(0,800),limit:x.limit.slice(0,300),href:x.href}));
+    const cards=[],seen=new Set();
+    for(const x of r.cards){
+     if(!x||typeof x.title!=="string"||typeof x.description!=="string"||typeof x.limit!=="string"||(!internal(x.href)&&!external(x.href)))continue;
+     const card={title:x.title.slice(0,240),description:x.description.slice(0,800),limit:x.limit.slice(0,300),href:x.href},key=JSON.stringify(card);
+     // Keep different descriptions of the same source; remove only identical evidence.
+     if(seen.has(key))continue;
+     seen.add(key);cards.push({id:task.id+"-"+(cards.length+1),...card});
+     if(cards.length===3)break;
+    }
     results.push({id:task.id,title:task.title,state:cards.length?"found":"empty",cards});
    }catch{if(!active())break;results.push({id:task.id,title:task.title,state:"unavailable",cards:[]});}
   }
@@ -4768,7 +4777,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     const eligible=new Set(hits.filter(r=>r.kind==="paper").map(r=>r.href));
     const abstracts=Array.isArray(data.papers)&&eligible.size?EconomicSearch.researchEvidence(data.index,data.papers,query,live.manifest.built.slice(0,7),2).filter(r=>eligible.has(r.href)):[];
     return {fingerprint:live.manifest.data_fingerprint,cards:C.localKnowledgeCards(hits,abstracts,3)};
-   },active);
+   },active,(done,total,title)=>{if(active())status.textContent="Исследовательские задачи: "+done+" из "+total+" · "+title;});
    live.register=C.developmentResearchRegister(live.research);
    status.textContent=live.research.state==="cancelled"?"Исследование остановлено.":"Исследование по архиву завершено.";
   }catch{status.textContent=active()?"Исследовательский архив недоступен.":"Исследование остановлено.";}
