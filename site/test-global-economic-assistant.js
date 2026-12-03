@@ -3534,3 +3534,21 @@ console.log("16 agent coordination checks passed");}
  A.throws(()=>C.premiseCards({...report,hashes:{...hashes,"compare.json":"b".repeat(64)}},manifest,"Гипотезы"));
  console.log("Assistant retrieves relevant historical statistical checks without promoting causal hypotheses");
 }
+
+{
+ const tools=core.taskToolRegistry();
+ A.equal(tools.length,11);
+ A.equal(new Set(tools.map(t=>t.id)).size,tools.length);
+ A.ok(tools.every(t=>core.internal(t.href)&&t.access==="read_only"&&t.execution==="validated_command"));
+ const templates=tools.flatMap(t=>t.templates);
+ A.equal(templates.length,8);
+ A.ok(templates.every(t=>core.planningPrompt("test")[0].content.includes(t)));
+ const byId=Object.fromEntries(tools.map(t=>[t.id,t]));
+ A.deepEqual(byId.horizon.templates,[]);
+ A.equal(byId.company.inputs[0],"ИНН");
+ tools[0].inputs.push("fake");tools[0].templates.length=0;tools[0].title="fake";
+ A.ok(!core.taskToolRegistry()[0].inputs.includes("fake"));
+ A.notEqual(core.taskToolRegistry()[0].title,"fake");
+ A.equal(core.taskToolRegistry().flatMap(t=>t.templates).length,8);
+ console.log("Assistant tool registry: unique tools, read-only scope, planning templates and detached copies checked");
+}
