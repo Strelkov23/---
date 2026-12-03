@@ -54,36 +54,45 @@ class CloudResearchTests(unittest.TestCase):
             self.assertEqual(bad["last_cycle"]["reason"],"invalid_response")
 
     def test_cloud_preflight_and_request_deadline(self):
-        from unittest.mock import patch,MagicMock
-        status=MagicMock()
-        status.headers.get_content_type.return_value="application/json"
-        status.read.return_value=b'{"status":"alive","inference":true}'
-        status.__enter__.return_value=status
-        result=MagicMock()
-        result.headers.get_content_type.return_value="application/json"
-        result.read.return_value=json.dumps({"choices":[{"finish_reason":"stop","message":{"content":answer()}}]}).encode()
-        result.__enter__.return_value=result
-        opener=MagicMock()
-        opener.open.side_effect=[status,result]
+        from unittest.mock import patch
+        status=b'{"status":"alive","inference":true}'
+        response=json.dumps({"choices":[{"finish_reason":"stop","message":{"content":answer()}}]}).encode()
         cards=C.evidence(AGENTS,BRIEF)
-        with patch.object(C,"build_opener",return_value=opener):
+        with patch.object(C,"cloud_http",side_effect=[status,response]) as transport:
             self.assertEqual(C.cloud_request(cards,C.ENDPOINT),answer())
-        calls=opener.open.call_args_list
-        self.assertEqual([x.args[0].get_method() for x in calls],["GET","POST"])
-        self.assertEqual(calls[0].args[0].full_url,C.ENDPOINT.rsplit("/",1)[0]+"/status")
-        self.assertGreater(calls[1].kwargs["timeout"],45)
+        calls=transport.call_args_list
+        self.assertEqual([x.args[1] for x in calls],["GET","POST"])
+        self.assertEqual(calls[0].args[0],C.ENDPOINT.rsplit("/",1)[0]+"/status")
+        self.assertGreater(calls[1].args[4],45)
         for payload,reason in [(b'{"status":"alive","inference":false}',"gateway_disabled"),(b'{}',"gateway_status_invalid")]:
-            status.read.return_value=payload
-            opener.reset_mock()
-            opener.open.side_effect=None
-            opener.open.return_value=status
-            with patch.object(C,"build_opener",return_value=opener):
+            with patch.object(C,"cloud_http",return_value=payload) as transport:
                 with self.assertRaises(C.CloudCycleError) as caught:C.cloud_request(cards,C.ENDPOINT)
-            self.assertEqual(caught.exception.reason,reason)
-            self.assertEqual(opener.open.call_count,1)
-        from urllib.error import HTTPError
-        self.assertEqual(C.failure_reason(HTTPError(C.ENDPOINT,404,"",None,None)),"gateway_not_found")
-        self.assertEqual(C.failure_reason(HTTPError(C.ENDPOINT,403,"",None,None)),"gateway_forbidden")
+                self.assertEqual(caught.exception.reason,reason)
+                self.assertEqual(transport.call_count,1)
+
+    def test_curl_transport_bounded_and_classified(self):
+        from unittest.mock import patch
+        from pathlib import Path
+        import subprocess
+        url=C.ENDPOINT.rsplit("/",1)[0]+"/status"
+        def fake(cmd,**kwargs):
+            self.assertEqual(cmd[0:2],["curl","-q"])
+            self.assertEqual(cmd[-1],url)
+            self.assertIn("Origin: https://strelkov23.github.io",cmd)
+            self.assertNotIn("--location",cmd)
+            self.assertNotIn("--retry",cmd)
+            self.assertIn("--max-filesize",cmd)
+            self.assertEqual(kwargs["stderr"],subprocess.DEVNULL)
+            Path(cmd[cmd.index("--output")+1]).write_bytes(b'{}')
+            return subprocess.CompletedProcess(cmd,0,b"200\napplication/json; charset=utf-8")
+        with patch.object(C.subprocess,"run",side_effect=fake):
+            self.assertEqual(C.cloud_http(url,"GET",None,16384,15),b"{}")
+        for target,method,body,reason in [(url,"GET",None,"gateway_preflight_forbidden"),(C.ENDPOINT,"POST",b"{}","gateway_inference_forbidden")]:
+            with patch.object(C.subprocess,"run",return_value=subprocess.CompletedProcess([],0,b"403\ntext/html")) as run:
+                with self.assertRaises(C.CloudCycleError) as caught:C.cloud_http(target,method,body,16384,15)
+                self.assertEqual(caught.exception.reason,reason)
+                self.assertEqual(run.call_count,1)
+        with self.assertRaises(ValueError):C.cloud_http("https://example.org/","GET",None,16384,15)
 
     def test_legacy_failure_recovery_is_bounded(self):
         old={"at":STAMP,"status":"unavailable_or_rejected"}
@@ -92,6 +101,9 @@ class CloudResearchTests(unittest.TestCase):
         self.assertTrue(C.cycle_enabled("bootstrap",old,later))
         self.assertFalse(C.cycle_enabled("0",old,later))
         self.assertFalse(C.cycle_enabled("bootstrap",dict(old,reason="gateway_disabled"),later))
+        self.assertTrue(C.cycle_enabled("bootstrap",dict(old,reason="gateway_forbidden"),later))
+        self.assertFalse(C.cycle_enabled("bootstrap",dict(old,reason="gateway_preflight_forbidden"),later))
+        self.assertFalse(C.cycle_enabled("bootstrap",dict(old,reason="gateway_inference_forbidden"),later))
         self.assertFalse(C.cycle_enabled("bootstrap",dict(old,status="generated"),later))
         self.assertTrue(C.cycle_enabled("1",dict(old,reason="timeout"),later))
 
