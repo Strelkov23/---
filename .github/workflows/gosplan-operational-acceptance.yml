@@ -24,6 +24,7 @@ jobs:
           python3 - <<'PY'
           import hashlib,json,os,re
           from urllib.request import Request,urlopen
+          from urllib.error import HTTPError
           from html.parser import HTMLParser
           BASE="https://strelkov23.github.io/---/"
           CLOUD="https://economic-review-ai.talekseevic46.workers.dev/v1/status"
@@ -74,6 +75,13 @@ jobs:
           except Exception as exc:
               result["cloud_gateway"]="unverified"
               result["cloud_observation_error"]=type(exc).__name__
+              if isinstance(exc,HTTPError):result["cloud_status_http_code"]=exc.code
+              try:
+                  health=json.loads(get(CLOUD.replace("/v1/status","/healthz"),16384))
+                  result["cloud_health"]="alive" if health.get("status")=="alive" else "unexpected"
+              except Exception as health_exc:
+                  result["cloud_health"]="unverified"
+                  if isinstance(health_exc,HTTPError):result["cloud_health_http_code"]=health_exc.code
           result["inference_tested"]=False
           result["joint_plan_feasibility_established"]=False
           result["limit"]="Read-only live observation; no cloud inference, no deployment, no model adoption. Trigger revision is informational because the publish workflow checks out main."
