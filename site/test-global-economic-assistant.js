@@ -2762,7 +2762,7 @@ console.log("16 agent coordination checks passed");}
   let payload;
   const make=answer=>async(_url,options)=>{
    payload=JSON.parse(options.body);
-   return new Response(JSON.stringify({choices:[{message:{content:answer}}]}),{headers:{"Content-Type":"application/json"}});
+   return new Response(JSON.stringify({choices:[{message:{content:answer},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}});
   };
   const good=await C.requestServerResearch(url,q,rows,{fetcher:make("Выпуск составил 25 тонн [obs1].")});
   A.equal(good.state,"complete");A.equal(good.check.passed,true);A.deepEqual(payload.messages,plan.messages);
@@ -3615,5 +3615,23 @@ console.log("16 agent coordination checks passed");}
   const v=await C.reviewResearchAnswer("Выпуск 150 тонн [sim].","Выпуск?",{},rows,async()=>"Условный сценарий: 150 тонн [sim].");
   A.equal(v.state,"repair_accepted");
   console.log("Archive research source URL and scenario label checks passed");
+ })().catch(e=>{console.error(e);process.exitCode=1;});
+}
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const rows=[{id:"obs",kind:"Наблюдение",title:"Выпуск",description:"125 тонн",value:125,unit:"тонн",href:"https://example.org/stat"}];
+ const url="https://ai.example.org/v1/chat",q="Выпуск?";
+ const nd=(answer,finish)=>async()=>new Response(JSON.stringify({delta:answer})+"\n"+(finish?JSON.stringify({done:true,finish_reason:finish})+"\n":""),{headers:{"Content-Type":"application/x-ndjson"}});
+ const json=(finish)=>async()=>new Response(JSON.stringify({choices:[{message:{content:"Выпуск 125 тонн [obs]."},finish_reason:finish}]}),{headers:{"Content-Type":"application/json"}});
+ (async()=>{
+  for(const [fetcher,state] of [[nd("Выпуск 125 тонн [obs].","stop"),"complete"],[nd("Выпуск 999 тонн [obs].","stop"),"notice"],[nd("Выпуск 125 тонн [obs].","length"),"notice"],[nd("Выпуск 125 тонн [obs].",null),"notice"],[json(undefined),"notice"],[json("content_filter"),"notice"],[json("stop"),"complete"]]){
+   const published=[];
+   const result=await C.requestServerResearch(url,q,rows,{fetcher,onText:text=>published.push(text)});
+   A.equal(result.state,state);
+   if(state==="complete")A.deepEqual(published,[result.answer]);
+   else{A.deepEqual(published,[]);A.ok(!result.answer.includes("тонн"));}
+   A.equal(result.sources[0].id,"obs");
+  }
+  console.log("Verified archive display and terminal finish checks passed");
  })().catch(e=>{console.error(e);process.exitCode=1;});
 }
