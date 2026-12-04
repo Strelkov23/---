@@ -44,11 +44,13 @@ def summarize(rows):
         if n>=MIN_TARGETS and len(test)>=4 and candidate!="last" and dev[candidate]<dev["last"] and hold[candidate]<hold["last"]:recommendation=candidate
         result.append(dict(code=code,source=source,unit=unit,horizon=h,methods=list(methods),n=n,development_n=len(train),holdout_n=len(test),development=dev,holdout=hold,candidate=candidate,recommendation=recommendation,status="insufficient" if n<MIN_TARGETS else "candidate" if recommendation else "no_improvement"))
     return result
-def advance(d,current,stamp):
-    validate(d)
+def check_build_time(d,stamp):
     now=clock(stamp)
     if d["built"] is not None and now<clock(d["built"]):raise ValueError("Tournament build time moved backwards")
     if any(clock(r["issued"])>now or r["seen"] is not None and clock(r["seen"])>now for r in d["rows"]):raise ValueError("Tournament history is newer than build")
+def advance(d,current,stamp):
+    validate(d)
+    check_build_time(d,stamp)
     known={};new=[]
     for s in current["series"]:
         ident=(s["code"],s["source"],s["unit"])
@@ -88,6 +90,10 @@ def publish(out,previous,stamp,refresh):
         manifest=read(previous/"data-manifest.json")
         if provenance.file_info(path)!=manifest["files"].get(FILE):raise ValueError("Tournament checksum mismatch")
         d=read(path)
+    validate(d)
+    if d["summary"]!=summarize(d["rows"]):raise ValueError("Tournament summary does not match archived observations")
     if refresh:d=advance(d,read(out/"forecast.json"),stamp)
-    else:d["built"]=stamp
+    else:
+        check_build_time(d,stamp)
+        d["built"]=stamp
     validate(d);(out/FILE).write_text(json.dumps(d,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")

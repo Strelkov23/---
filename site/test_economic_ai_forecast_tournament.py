@@ -61,4 +61,35 @@ class TournamentTests(unittest.TestCase):
         self.assertIs(advance(d,{"series":[series]},"2014-01-01T00:00:00+00:00"),d)
         self.assertEqual(len(d["rows"]),2)
         self.assertEqual(next(r for r in d["rows"] if r["target"]=="2012")["actual"],10)
+    def test_publication_rejects_stale_time_and_forged_summary(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        # Synthetic observations only.
+        d=empty()
+        d["rows"]=[row(i) for i in range(12)]
+        d["summary"]=summarize(d["rows"])
+        d["built"]="2013-01-01T00:00:00+00:00"
+        with TemporaryDirectory() as directory:
+            previous=Path(directory)/"previous";previous.mkdir()
+            out=Path(directory)/"out";out.mkdir()
+            path=previous/FILE
+            def archive():
+                path.write_text(json.dumps(d),encoding="utf-8")
+                (previous/"data-manifest.json").write_text(json.dumps({"files":{FILE:provenance.file_info(path)}}),encoding="utf-8")
+            archive()
+            with self.assertRaisesRegex(ValueError,"time moved backwards"):
+                publish(out,previous,"2012-12-31T23:59:59+00:00",False)
+            self.assertFalse((out/FILE).exists())
+            publish(out,previous,"2013-02-01T00:00:00+00:00",False)
+            saved=read(out/FILE)
+            self.assertEqual(saved["rows"],d["rows"])
+            self.assertEqual(saved["summary"],d["summary"])
+            self.assertEqual(saved["built"],"2013-02-01T00:00:00+00:00")
+            prior=(out/FILE).read_bytes()
+            d["summary"][0]["recommendation"]="mean3"
+            archive()
+            for refresh in (False,True):
+                with self.assertRaisesRegex(ValueError,"summary does not match"):
+                    publish(out,previous,"2013-03-01T00:00:00+00:00",refresh)
+                self.assertEqual((out/FILE).read_bytes(),prior)
 if __name__=="__main__":unittest.main()
