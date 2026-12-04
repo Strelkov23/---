@@ -3635,3 +3635,50 @@ console.log("16 agent coordination checks passed");}
   console.log("Verified archive display and terminal finish checks passed");
  })().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const q="Объясни выпуск",url="https://ai.example.org/v1/chat";
+ const knowledge=[{id:"knowledge-1",title:"Выпуск",description:"125 тонн",limit:"Условные тестовые данные",href:"https://example.org/stat"}];
+ const response=(answer,finish,stream=true)=>async()=>stream?new Response(JSON.stringify({delta:answer})+"\n"+(finish?JSON.stringify({done:true,finish_reason:finish})+"\n":""),{headers:{"Content-Type":"application/x-ndjson"}}):new Response(JSON.stringify({choices:[{message:{content:answer},finish_reason:finish}]}),{headers:{"Content-Type":"application/json"}});
+ (async()=>{
+  for(const [text,finish,stream,expected] of [
+   ["Условный выпуск 125 тонн [knowledge-1].","stop",true,"complete"],
+   ["Выпуск 999 тонн [knowledge-1].","stop",true,"notice"],
+   ["Выпуск 125 тонн [knowledge-9].","stop",true,"notice"],
+   ["Выпуск 125 тонн [knowledge-1]. https://example.org/fake","stop",true,"notice"],
+   ["Выпуск 125 тонн [knowledge-1].","length",true,"notice"],
+   ["Выпуск 125 тонн [knowledge-1].",null,true,"notice"],
+   ["Выпуск 125 тонн [knowledge-1].",undefined,false,"notice"],
+   ["Выпуск 125 тонн [knowledge-1].","stop",false,"complete"]
+  ]){
+   const shown=[];
+   const r=await C.requestServerChat(url,q,{knowledge,requireKnowledge:true,onText:t=>shown.push(t),fetcher:response(text,finish,stream)});
+   A.equal(r.state,expected);A.equal(r.sources.length,1);
+   A.equal(C.modelDraftReview(r).passed,expected==="complete");
+   if(expected==="complete")A.deepEqual(shown,[r.answer]);
+   else{A.deepEqual(shown,[]);A.ok(!r.answer.includes("тонн"));}
+  }
+  console.log("Strict knowledge response display and evidence checks passed");
+ })().catch(e=>{console.error(e);process.exitCode=1;});
+}
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const q="Объясни выпуск",url="https://ai.example.org/v1/chat";
+ const knowledge=[{id:"knowledge-1",title:"Выпуск",description:"125 тонн",limit:"Условные тестовые данные",href:"https://example.org/stat"}];
+ const base="Условный выпуск 125 тонн [knowledge-1].\n";
+ (async()=>{
+  for(const [suffix,allowedActions,expected] of [
+   ["Действие: [action-recheck]",["recheck"],"complete"],
+   ["Действие: [action-recheck]",[],"notice"],
+   ["Действие: [action-research]",["recheck"],"notice"],
+   ["Действие: [action-recheck]\nДействие: [action-recheck]",["recheck"],"notice"],
+   ["Действие: [action-recheck] 999",["recheck"],"notice"]
+  ]){
+   const r=await C.requestServerChat(url,q,{knowledge,requireKnowledge:true,allowedActions,fetcher:async()=>new Response(JSON.stringify({choices:[{message:{content:base+suffix},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}})});
+   A.equal(r.state,expected);A.equal(C.modelDraftReview(r).passed,expected==="complete");
+   if(expected==="complete")A.equal(C.decisionActionSelection(r.answer,allowedActions)[0].id,"recheck");
+   else A.ok(!r.answer.includes("[action-"));
+  }
+  console.log("Strict knowledge authorized decision action checks passed");
+ })().catch(e=>{console.error(e);process.exitCode=1;});
+}
