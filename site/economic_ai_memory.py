@@ -154,6 +154,34 @@ def validate(data):
                 raise ValueError("Invalid backlog delta")
     return {"memory_files":len(data["files"]),"memory_snapshots":len(data["history"]),"memory_backlog":len(data["backlog"])}
 
+def finalize_inventory(out,previous):
+    """Complete the preliminary memory after dependent research reports are written.
+    The agent reads counts from the preliminary snapshot; preserve those counts
+    and its timestamp, and never include the memory file in its own hashes.
+    """
+    data=read(out,FILE);validate(data)
+    files=file_index(out,data["built"])
+    old_files={}
+    if not data["latest"]["initial"]:
+        old=read(previous,"data-manifest.json")
+        if old["data_fingerprint"]!=data["latest"]["baseline"]:raise ValueError("Memory baseline changed")
+        old_files={k:v for k,v in old["files"].items() if k!=FILE}
+    latest=data["latest"]
+    latest.update(new_files=sorted(files.keys()-old_files.keys()),
+                  missing_files=sorted(old_files.keys()-files.keys()),
+                  changed_files=sorted(k for k in files.keys()&old_files.keys() if files[k]!=old_files[k]))
+    data["files"]=files
+    data["history"][0]=latest
+    validate(data)
+    (out/FILE).write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
+    return data
+
+def verify_final_inventory(data,manifest):
+    validate(data)
+    if data["files"]!={k:v for k,v in manifest["files"].items() if k!=FILE}:
+        raise ValueError("Final AI memory inventory differs from manifest")
+    return True
+
 def publish(out,previous,stamp):
     data=build(out,previous,stamp)
     (out/FILE).write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")

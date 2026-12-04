@@ -44,6 +44,32 @@ class MemoryTests(unittest.TestCase):
         validate(d)
         tracked[0]["snapshots"]=0
         with self.assertRaises(ValueError):validate(d)
+    def test_final_inventory(self):
+        import json,tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        import economic_ai_memory as M
+        stamp="2026-12-04T06:00:00+00:00"
+        old={"old.json":{"sha256":"a"*64,"bytes":1}}
+        final={**old,"late-report.json":{"sha256":"b"*64,"bytes":2}}
+        row=dict(time=stamp,changes={},freshness={k:0 for k in STATES},
+                 recent_rejected=0,recent_import_events=0,initial=False,baseline="old",
+                 missing_files=["old.json"],new_files=[],changed_files=[])
+        d=dict(schema=1,note=NOTE,built=stamp,latest=row,history=[row],files={},backlog=[])
+        with tempfile.TemporaryDirectory() as root:
+            out=Path(root)/"out";out.mkdir()
+            prev=Path(root)/"previous";prev.mkdir()
+            (out/FILE).write_text(json.dumps(d),encoding="utf-8")
+            (prev/"data-manifest.json").write_text(json.dumps(dict(data_fingerprint="old",files=old)),encoding="utf-8")
+            with patch.object(M,"file_index",return_value=final):
+                result=M.finalize_inventory(out,prev)
+                self.assertEqual(M.finalize_inventory(out,prev),result)
+            self.assertEqual(result["latest"]["missing_files"],[])
+            self.assertEqual(result["latest"]["new_files"],["late-report.json"])
+            self.assertEqual(len(result["history"]),1)
+            self.assertEqual(result["built"],stamp)
+            self.assertTrue(M.verify_final_inventory(result,dict(files={**final,FILE:{"sha256":"c"*64,"bytes":3}})))
+            with self.assertRaises(ValueError):M.verify_final_inventory(result,dict(files=old))
     def test_self_reference(self):
         row={"time":"2026-11-27T03:17:00+00:00","changes":{},"freshness":{k:0 for k in STATES},"recent_rejected":0,"recent_import_events":0}
         d={"schema":1,"note":NOTE,"built":row["time"],"latest":row,"history":[row],"files":{FILE:{"sha256":"0"*64,"bytes":1}},"backlog":[]}
