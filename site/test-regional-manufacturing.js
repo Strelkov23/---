@@ -151,3 +151,15 @@ assert.deepEqual(M.relativeSignal({first:{value:0},shiftShare:ss},10),{score:nul
  assert.equal(M.prepareGeometry([]),null);assert.equal(M.prepareGeometry([{rings:[[[1,0],[1,1]]]}]),null);assert.equal(M.prepareGeometry([{rings:[[[NaN,0],[1,1]]]}]),null);
  console.log('Regional map: one-time path construction preserves geometry and ring order');
 }
+
+// Synthetic mixed-period, mixed-section archive: indexed calculations must match
+// full scans, including missing data, duplicate rows and the total group itself.
+{
+ const mixed={groups,rows:[...dset.rows,r(a,'light',25,{year:2022}),r(b,'heat',null),r(a,'coal',3,{year:2023,edition:'other'})]};
+ const calc=M.createCalculator(mixed,S.sample);
+ for(const g of groups)for(const y of [2022,2023,2024,2025]){
+  assert.deepEqual(calc.calculate(g.id,y),M.calculate(mixed,g.id,y,S.sample));
+  assert.deepEqual(calc.geographicConcentration(g.id,y),M.geographicConcentration(mixed,g.id,y,S.sample));
+ }
+ console.log('Regional atlas: indexed group and year slices match full scans');
+}
