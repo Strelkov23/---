@@ -26,7 +26,14 @@ with sync_playwright() as p:
         assert page.url.endswith("/data-centre.html")
         assert page.locator("#primary-navigation>a[aria-current=page]").get_attribute("href")=="data-centre.html"
         page.goto("http://localhost:8765/index.html",wait_until="load")
-        assert page.locator("h1").inner_text()=="Госплан 2.0"
+        assert page.locator("h1").inner_text()=="Экономический обзор"
+        page.locator(".public-project-link").click()
+        assert page.url.endswith("/planning-centre.html")
+        assert page.locator("h1").inner_text()=="Федеральное агентство стратегического планирования"
+        assert "не государственный орган" in page.locator(".fasp-mast").inner_text()
+        assert page.locator("#model-executor").count()==1
+        page.locator(".fasp-data-links a[href='index.html']").click()
+        assert page.url.endswith("/index.html")
         assert page.locator(".public-start-grid>a").count()==3
         assert set(page.locator(".public-start-grid>a").evaluate_all("(els)=>els.map(e=>e.getAttribute('href'))"))=={"#pulse-title","economic-map.html","scenario.html#development-planner"}
         page.locator(".public-start-grid>a[href='#pulse-title']").click()

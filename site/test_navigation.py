@@ -24,8 +24,8 @@ class NavTests(unittest.TestCase):
                 self.feed(source)
             def handle_starttag(self,tag,attrs):
                 if tag=="a":self.links.append(dict(attrs))
-        expected={"index.html","economic-map.html","analyst-cockpit.html","economic-search.html","search.html"}|{g[0]+".html" for g in n.GROUPS}
-        for page in ("index.html","historical.html","analyst-cockpit.html","search.html","scenario.html"):
+        expected={"index.html","economic-map.html","analyst-cockpit.html","economic-search.html","search.html","planning-centre.html"}|{g[0]+".html" for g in n.GROUPS}
+        for page in ("index.html","historical.html","analyst-cockpit.html","search.html","scenario.html","planning-centre.html"):
             source=n.primary(page)
             links=Routes(source).links
             self.assertEqual(len(links),len(expected))

@@ -941,3 +941,19 @@ html[data-theme=dark]{
  .gea-panel .gea-chat-actions button:not(.gea-chat-primary){min-height:40px;border-radius:7px}
  .gea-panel :focus-visible{outline:3px solid #98601d;outline-offset:2px}
 }
+
+/* Two research projects on one shared data infrastructure. */
+@media screen{
+ .public-project-bridge{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,230px);align-items:center;gap:1rem;padding:1.2rem;margin:1rem 0;background:#172e40;color:#edf5fa;border:1px solid #506d81;border-radius:12px}
+ .public-project-bridge .kicker{color:#a2e3d8;letter-spacing:.07em;font-size:.73rem;margin:0}
+ .public-project-bridge h2{color:#edf5fa;font-size:clamp(1.15rem,2.4vw,1.7rem);line-height:1.3;margin:.35rem 0}
+ .public-project-bridge p{color:#d2e0e9;margin:.35rem 0}
+ .public-project-bridge .public-project-disclaimer{color:#b8cbd9;font-size:.82rem}
+ .public-project-link{display:inline-flex;align-items:center;justify-content:center;text-align:center;min-height:44px;background:#a2e3d8;color:#163b42;border:1px solid #a2e3d8;border-radius:8px;padding:.7rem;font-weight:650;text-decoration:none}
+ .public-project-link:focus-visible{outline:3px solid #ffd28c;outline-offset:3px}
+ .fasp-mast h1{font-size:clamp(1.75rem,4vw,3rem);line-height:1.17}
+ .fasp-lead{font-weight:650;font-size:1.15rem}
+ .fasp-data-links{display:flex;flex-wrap:wrap;gap:.45rem}
+ .fasp-data-links a{display:inline-flex;align-items:center;min-height:44px;padding:.4rem .65rem;border:1px solid currentColor;border-radius:7px}
+ @media(max-width:700px){.public-project-bridge{grid-template-columns:minmax(0,1fr)}}
+}
