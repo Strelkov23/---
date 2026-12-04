@@ -837,6 +837,14 @@ with sync_playwright() as p:
         page.locator("#mx-run").click()
         assert "Расчёт выполнен" in page.locator("#mx-status").inner_text()
         assert page.locator("#mx-result tbody tr").count()==19
+        assert page.locator("#mx-export-csv").is_enabled()
+        with page.expect_download() as model_table:
+            page.locator("#mx-export-csv").click()
+        assert model_table.value.suggested_filename=="executed-model-balance.csv"
+        model_csv=model_table.value.path().read_text(encoding="utf-8-sig")
+        snapshot=json.loads(Path("data-manifest.json").read_text(encoding="utf-8"))
+        assert "УСЛОВНЫЙ РАСЧЁТ" in model_csv and snapshot["data_fingerprint"] in model_csv
+        assert snapshot["files"]["sectors.json"]["sha256"] in model_csv
         with page.expect_download() as executed:
             page.locator("#mx-export").click()
         result=json.loads(executed.value.path().read_text(encoding="utf-8"))
@@ -863,7 +871,7 @@ with sync_playwright() as p:
         page.locator("#mx-run").click()
         assert "Индекс корзины: 110" in page.locator("#mx-result").inner_text()
         page.locator("#mx-passThrough").fill("101")
-        assert page.locator("#mx-export").is_disabled()
+        assert page.locator("#mx-export").is_disabled() and page.locator("#mx-export-csv").is_disabled()
         page.locator("#mx-run").click()
         assert "Расчёт отклонён" in page.locator("#mx-status").inner_text()
 
