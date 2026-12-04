@@ -122,3 +122,21 @@ assert.deepEqual(M.relativeSignal({first:{value:0},shiftShare:ss},10),{score:nul
  const next=M.createCalculator(changed,S.sample);assert.notDeepEqual(next.calculate('light',2024),original);assert.deepEqual(c.calculate('light',2024),original);
  console.log('Regional atlas: snapshot-scoped slice reuse, identical outputs and isolated data revisions');
 }
+
+// Synthetic asynchronous archive transport. No official observations used.
+(async()=>{
+ const calls=[],release={},manifest={data_fingerprint:'a'.repeat(64)},base='snapshot/';
+ const pending=M.loadArchive(manifest,base,(m,name,b)=>{
+  assert.equal(m,manifest);assert.equal(b,base);calls.push(name);
+  return new Promise((resolve,reject)=>{release[name]={resolve,reject};});
+ });
+ await Promise.resolve();
+ assert.deepEqual(calls,['regional-manufacturing.json','regional-mining-energy.json','regional-boundaries.geojson']);
+ const manufacturing={data:{rows:[]},sha256:'b'.repeat(64)},geo={features:[]};
+ release[calls[2]].resolve({data:geo});release[calls[1]].reject(Error('Optional input unavailable'));release[calls[0]].resolve(manufacturing);
+ const result=await pending;
+ assert.equal(result.manufacturing,manufacturing);assert.equal(result.geo,geo);assert.equal(result.extra,null);assert.equal(result.extraError,'Optional input unavailable');
+ for(const name of [calls[0],calls[2]])await assert.rejects(M.loadArchive(manifest,base,async(m,n)=>{if(n===name)throw Error('Required input invalid');return {data:{}}}),/Required input invalid/);
+ const valid=await M.loadArchive(manifest,base,async(m,n)=>({data:{name:n}}));assert.equal(valid.extra.data.name,calls[1]);assert.equal(valid.extraError,'');
+ console.log('Regional atlas: concurrent verified requests, optional and required failure handling');
+})().catch(e=>{console.error(e);process.exitCode=1;});
