@@ -2,7 +2,7 @@
 Compare only identical series/source/unit; never tune models using this ledger.
 """
 import json,math,re
-from datetime import datetime
+from datetime import datetime, timezone
 from collections import defaultdict
 import provenance
 FILE="economic-ai-forecast-memory.json"
@@ -12,9 +12,18 @@ NOTE="Журнал прогнозов, зафиксированных до на�
 def finite(x):return type(x) in (float,int) and math.isfinite(x)
 def read(p):return json.loads(p.read_text(encoding="utf-8"))
 def period_ok(p):return isinstance(p,str) and bool(re.fullmatch(r"\d{4}(?:-(?:0[1-9]|1[0-2]))?",p))
-def time_ok(s):return isinstance(s,str) and datetime.fromisoformat(s).tzinfo is not None
+def clock(s):
+    if not isinstance(s,str):raise ValueError("Invalid timestamp")
+    d=datetime.fromisoformat(s)
+    if d.tzinfo is None:raise ValueError("Missing timezone")
+    return d.astimezone(timezone.utc)
+def time_ok(s):
+    try:clock(s);return True
+    except (ValueError,TypeError,OverflowError):return False
 def before(stamp,p):
-    return period_ok(p) and stamp[:len(p)]<p
+    if not period_ok(p):return False
+    # Compare against UTC calendar period boundaries, not timestamp spelling.
+    return clock(stamp).date().isoformat()[:len(p)]<p
 def identity(r):return (r["code"],r["source"],r["unit"],r["origin"],r["target"],r["horizon"])
 def empty():return {"schema":1,"note":NOTE,"built":None,"rows":[],"dropped":0,"summary":[]}
 def validate(d):
@@ -24,7 +33,7 @@ def validate(d):
         if not time_ok(r["issued"]) or not before(r["issued"],r["target"]) or not period_ok(r["origin"]) or len(r["origin"])!=len(r["target"]) or r["origin"]>=r["target"] or not all(finite(r[k]) for k in ("point","low","high","naive")) or not r["low"]<=r["point"]<=r["high"] or type(r["horizon"]) is not int or r["horizon"]<1:raise ValueError("Invalid frozen forecast")
         if r["first_actual"] is None:
             if r["first_seen"] is not None:raise ValueError("Missing first fact")
-        elif not finite(r["first_actual"]) or not time_ok(r["first_seen"]) or r["first_seen"]<r["issued"] or before(r["first_seen"],r["target"]):raise ValueError("Invalid first fact")
+        elif not finite(r["first_actual"]) or not time_ok(r["first_seen"]) or clock(r["first_seen"])<clock(r["issued"]) or before(r["first_seen"],r["target"]):raise ValueError("Invalid first fact")
         if r["latest_actual"] is not None and not finite(r["latest_actual"]):raise ValueError("Invalid revised fact")
     return len(d["rows"])
 def summarize(rows):
@@ -50,7 +59,10 @@ def summarize(rows):
     return result
 def advance(d,current,stamp,record_new=True):
     validate(d)
-    if not time_ok(stamp):raise ValueError("Invalid build time")
+    now=clock(stamp)
+    # Reject time reversal before modifying the first-observation ledger.
+    if d["built"] is not None and now<clock(d["built"]):raise ValueError("Forecast build time moved backwards")
+    if any(clock(r["issued"])>now or r["first_seen"] is not None and clock(r["first_seen"])>now for r in d["rows"]):raise ValueError("Forecast history is newer than build")
     known={};new=[]
     for s in current["series"]:
         key=(s["code"],s["source"],s["unit"])
@@ -71,7 +83,7 @@ def advance(d,current,stamp,record_new=True):
     for r in new:
         if identity(r) not in ident:rows.append(r);ident.add(identity(r))
     # Preserve pending predictions first; old evaluated rows remain in Git.
-    rows.sort(key=lambda r:(r["first_actual"] is None,r["issued"],identity(r)),reverse=True)
+    rows.sort(key=lambda r:(r["first_actual"] is None,clock(r["issued"]),identity(r)),reverse=True)
     d["dropped"]+=max(0,len(rows)-LIMIT);d["rows"]=rows[:LIMIT];d["summary"]=summarize(d["rows"]);d["built"]=stamp
     validate(d);return d
 def publish(out,previous,stamp,refresh):
