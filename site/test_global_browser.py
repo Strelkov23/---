@@ -45,6 +45,22 @@ with sync_playwright() as p:
             assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
             assert page.locator(".atlas-back").count()>0
         page.goto("http://localhost:8765/analysis-centre.html",wait_until="load")
+        # Shared public catalogue surfaces must be readable in both preferences.
+        for mode in ("light","dark"):
+            page.locator("#theme-mode").select_option(mode)
+            assert page.locator("html").get_attribute("data-theme")==mode
+            contrast=page.locator("#hub-tools article").first.evaluate("""card=>{
+                const rgb=x=>x.match(/[0-9.]+/g).slice(0,3).map(Number);
+                const lum=x=>rgb(x).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+                const bg=lum(getComputedStyle(card).backgroundColor);
+                return [...card.querySelectorAll('h2,a,p')].map(e=>{
+                  const fg=lum(getComputedStyle(e).color);
+                  return (Math.max(bg,fg)+.05)/(Math.min(bg,fg)+.05);
+                });
+            }""")
+            assert contrast and min(contrast)>=4.5,(mode,contrast)
+            assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
+        page.locator("#theme-mode").select_option("light")
         page.locator("#hub-query").fill("финансовая диагностика регионов")
         assert page.locator("#hub-tools article:visible").count()==1
         assert page.locator("#hub-tools article:visible a").get_attribute("href")=="historical.html#enterprise-diagnostics"
