@@ -52,7 +52,7 @@ const GlobalPlan=(()=>{
    const alpha=Math.max(0,Math.min(1,importRatio,q.laborUpper,...cap));
    const invested=sum(plan[t]),realized=q.required.map(v=>v*alpha),actualDemand=q.totalDemand*alpha;
    const next=extra.map((v,i)=>retention*v+plan[t][i]/k);
-   const groups=m.names.map((name,i)=>({name,required:q.required[i],available:available[i],realized:realized[i],investment:plan[t][i],extra:extra[i],nextExtra:next[i]}));
+   const groups=m.names.map((name,i)=>({name,required:q.required[i],available:available[i],realized:realized[i],targetDemand:q.demand[i],actualDemand:q.demand[i]*alpha,investment:plan[t][i],extra:extra[i],nextExtra:next[i]}));
    const violation=Math.max(0,invested-B,q.imports*alpha-p.importLimit,...groups.map(g=>g.realized-g.available));
    maxViolation=Math.max(maxViolation,violation);
    if(invested>B+1e-7*Math.max(1,B)||q.imports*alpha>p.importLimit+1e-7*Math.max(1,p.importLimit)||groups.some(g=>g.realized>g.available+1e-7*Math.max(1,g.available))||p.labor&&q.laborNeed*alpha>p.labor.cap+1e-7*Math.max(1,p.labor.cap)||!finite(actualDemand))throw Error('Reconstructed plan is infeasible');
@@ -71,6 +71,26 @@ const GlobalPlan=(()=>{
   if(variants.some(v=>v.score>score+tolerance))throw Error('Global optimum below feasible reference strategy');
   variants.push({id:'global',label:'Оптимизация всего горизонта',score,terminal:rows.at(-1).actualDemand,investment:sum(rows.map(r=>r.investment)),fractions:rows.map(r=>r.alpha)});
   return {objective,rows,score,upper,primal,dualityGap:lp.gap*z.objectiveScale,normalizedGap:lp.gap,iterations:lp.iterations,variables:z.c.length,constraints:z.b.length,maxViolation,tolerance,variants};
+ }
+ // Demand gap is not a GDP loss; gross output shortfall is a separate accounting total.
+ function targetGaps(result){
+  if(!Array.isArray(result.rows)||!result.rows.length)throw Error('Missing target periods');
+  const names=result.rows[0].groups.map(g=>g.name),near=(a,b)=>Math.abs(a-b)<=1e-7*Math.max(1,Math.abs(a),Math.abs(b));
+  if(!names.length||new Set(names).size!==names.length)throw Error('Invalid target groups');
+  const gaps=result.rows.map((r,t)=>{
+   if(r.year!==t+1||!finite(r.alpha)||r.alpha<0||r.alpha>1||r.groups.length!==names.length)throw Error('Invalid target period');
+   const groups=r.groups.map((g,i)=>{
+    const {targetDemand,actualDemand,required,realized}=g;
+    if(g.name!==names[i]||![targetDemand,actualDemand,required,realized].every(v=>finite(v)&&v>=0)||!near(actualDemand,targetDemand*r.alpha)||!near(realized,required*r.alpha))throw Error('Invalid group target accounting');
+    return {name:g.name,target:targetDemand,actual:actualDemand,gap:Math.max(0,targetDemand-actualDemand),outputGap:Math.max(0,required-realized)};
+   });
+   const target=sum(groups.map(g=>g.target)),actual=sum(groups.map(g=>g.actual)),gap=sum(groups.map(g=>g.gap));
+   if(!near(target,r.demand)||!near(actual,r.actualDemand)||!near(target-actual,gap))throw Error('Target totals mismatch');
+   return {year:r.year,target,actual,gap,coverage:target>0?actual/target:null,groups};
+  });
+  const groups=names.map((name,i)=>({name,target:sum(gaps.map(r=>r.groups[i].target)),actual:sum(gaps.map(r=>r.groups[i].actual)),gap:sum(gaps.map(r=>r.groups[i].gap)),outputGap:sum(gaps.map(r=>r.groups[i].outputGap)),terminalGap:gaps.at(-1).groups[i].gap})).sort((a,b)=>b.gap-a.gap||a.name.localeCompare(b.name,'ru'));
+  const target=sum(gaps.map(r=>r.target)),actual=sum(gaps.map(r=>r.actual)),gap=sum(gaps.map(r=>r.gap));
+  return {periods:gaps,groups,target,actual,gap,coverage:target>0?actual/target:null,terminal:gaps.at(-1)};
  }
  // Summarize the already verified solution, without changing the LP.
  function investmentSchedule(result){
@@ -175,6 +195,7 @@ const GlobalPlan=(()=>{
   const jointA=$('global-joint-a'),jointB=$('global-joint-b'),jointStepA=$('global-joint-step-a'),jointStepB=$('global-joint-step-b'),jointMode=$('global-joint-mode'),jointRun=$('global-joint-run'),jointStatus=$('global-joint-status'),jointGrid=$('global-joint-grid'),jointTable=$('global-joint-table'),jointCsv=$('global-joint-csv');
   const robustHost=$('global-robustness'),robustTable=$('global-robustness-table'),robustPeriod=$('global-robust-period'),robustPeriodTable=$('global-robust-period-table'),robustPeriodCsv=$('global-robust-period-csv');
   let params=null,worker=null,answer=null,serial=0,sensWorker=null,sensSerial=0,jointWorker=null,jointSerial=0;
+  const targetHost=document.createElement('section');targetHost.id='global-target-gaps';comparison.after(targetHost);
   function clearJoint(){
    jointSerial++;if(jointWorker){jointWorker.terminate();jointWorker=null}jointGrid.replaceChildren();jointTable.replaceChildren();robustHost.replaceChildren();robustTable.replaceChildren();robustPeriodTable.replaceChildren();robustPeriod.replaceChildren();robustPeriod.disabled=true;robustPeriodCsv.disabled=true;jointCsv.disabled=true;jointRun.disabled=!answer;
    jointStatus.textContent=answer?'Выберите два разных параметра.':'Сначала рассчитайте основной план.';
@@ -242,7 +263,7 @@ const GlobalPlan=(()=>{
   for(const e of [sensKey,sensMode,sensStep])e.onchange=clearSensitivity;
   const fmt=v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:4}):'—';
   const table=(host,headers,rows)=>{const t=document.createElement('table'),h=t.createTHead().insertRow(),b=t.createTBody();for(const v of headers){const th=document.createElement('th');th.scope='col';th.textContent=v;h.append(th)}for(const row of rows){const tr=b.insertRow();row.forEach(v=>tr.insertCell().textContent=String(v))}host.replaceChildren(t)};
-  function clear(){serial++;if(worker){worker.terminate();worker=null}answer=null;clearSensitivity();clearJoint();for(const e of [results,details,comparison,chart,metrics,timeline,investmentHost])e.replaceChildren();investmentStatus.textContent='';investmentCsv.disabled=true;investmentFocus.disabled=true;investmentFocus.replaceChildren();select.replaceChildren();select.disabled=true;download.disabled=true;button.disabled=!params;status.textContent=params?'Параметры готовы. Нажмите «Рассчитать оптимум».':'Сначала задайте допустимые параметры многолетней модели.'}
+  function clear(){serial++;if(worker){worker.terminate();worker=null}answer=null;clearSensitivity();clearJoint();for(const e of [results,details,comparison,chart,metrics,timeline,investmentHost,targetHost])e.replaceChildren();investmentStatus.textContent='';investmentCsv.disabled=true;investmentFocus.disabled=true;investmentFocus.replaceChildren();select.replaceChildren();select.disabled=true;download.disabled=true;button.disabled=!params;status.textContent=params?'Параметры готовы. Нажмите «Рассчитать оптимум».':'Сначала задайте допустимые параметры многолетней модели.'}
   function setParams(p){params=p?{...p,growth:[...p.growth]}:null;clear()}
   function detail(){if(!answer)return;const r=answer.rows.find(r=>r.year===Number(select.value));if(!r)return;table(details,['Группа продукции','Требуемый прирост','Доступный прирост','Реализуемый прирост','Инвестиции','Мощность следующего периода'],r.groups.map(g=>[g.name,...[g.required,g.available,g.realized,g.investment,g.nextExtra].map(fmt)]))}
   function renderSchedule(){
@@ -281,11 +302,13 @@ const GlobalPlan=(()=>{
    timeline.append(legend);
   }
   function show(r,p){
+   const gaps=targetGaps(r);
    answer=r;button.disabled=false;select.disabled=false;download.disabled=false;
    for(const el of [sensKey,jointA,jointB])el.replaceChildren(...Object.entries(sensitivitySpecs).filter(([key])=>key!=='laborCap'||p.labor).map(([key,spec])=>new Option(spec.label+' · '+spec.unit,key)));jointB.value='importLimit';clearSensitivity();clearJoint();
    status.textContent='Оптимум проверен: '+r.variables+' переменных, '+r.constraints+' ограничений; '+r.iterations+' итераций. Условные расчёты, не прогноз.';
    for(const [label,value] of [['Значение цели, млрд ₽',fmt(r.score)],['Двойственная верхняя граница, млрд ₽',fmt(r.upper)],['Абсолютный разрыв двойственности, млрд ₽',fmt(r.dualityGap)],['Допуск проверки цели, млрд ₽',fmt(r.tolerance)]]){const d=document.createElement('div'),b=document.createElement('b'),s=document.createElement('span');d.className='metric';b.textContent=value;s.textContent=label;d.append(b,s);metrics.append(d)}
    table(results,['Период','Доля спроса, %','Реализуемый конечный спрос, млрд ₽','Прирост валового выпуска, млрд ₽','Импорт, млрд ₽','Доп. человеко-лет','Инвестиции, млрд ₽','Неисп. лимит, млрд ₽','Связывающие ограничения'],r.rows.map(x=>[x.year,...[100*x.alpha,x.actualDemand,x.realized,x.imports,x.labor,x.investment,x.unusedInvestment].map(fmt),x.binding.join('; ')||'—']));
+   const title=document.createElement('h3');title.textContent='Достижение целей по группам продукции';const note=document.createElement('p');note.textContent='Накопленный неудовлетворённый дополнительный конечный спрос: '+fmt(gaps.gap)+' млрд ₽. Единая доля исполнения спроса во всех группах; разница не является потерей ВВП. Условные периоды, не прогноз.';const gt=document.createElement('div');gt.className='table-scroll';targetHost.append(title,note,gt);table(gt,['Группа продукции','Цель за горизонт, млрд ₽','Реализуемый спрос, млрд ₽','Разрыв, млрд ₽','Разрыв последнего периода, млрд ₽'],gaps.groups.map(g=>[g.name,...[g.target,g.actual,g.gap,g.terminalGap].map(fmt)]));
    table(comparison,['Стратегия','Значение выбранной цели, млрд ₽','Спрос в последнем периоде, млрд ₽','Инвестиции до последнего выпуска, млрд ₽'],r.variants.map(v=>[v.label,...[v.score,v.terminal,v.investment].map(fmt)]));
    select.replaceChildren(...r.rows.map(x=>new Option('Период '+x.year,String(x.year))));select.value=String(r.rows.at(-1).year);detail();
    investmentFocus.replaceChildren(new Option('Все группы',''),...m.names.map((n,i)=>new Option(n,String(i))));investmentFocus.disabled=false;renderSchedule();renderTimeline(r);
@@ -300,6 +323,6 @@ const GlobalPlan=(()=>{
   });
   objective.addEventListener('change',clear);select.addEventListener('change',detail);investmentFocus.addEventListener('change',renderSchedule);clear();return {setParams};
  }
- return {problem,solve,mount,investmentSchedule,sensitivityCases,sensitivity,jointCases,jointSensitivity,fixedSchedule,robustness,bottleneck};
+ return {problem,solve,mount,targetGaps,investmentSchedule,sensitivityCases,sensitivity,jointCases,jointSensitivity,fixedSchedule,robustness,bottleneck};
 })();
 if(typeof module!=='undefined')module.exports=GlobalPlan;

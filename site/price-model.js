@@ -50,6 +50,24 @@ const PriceModel=(()=>{
   if(full.some(v=>v< -1e-9))throw Error('Invalid labor multiplier');
   return m.names.map((name,i)=>({name,directHours:direct[i],fullHours:full[i],indirectHours:full[i]-direct[i],conditionalRubles:full[i]*p.rublesPerHour}));
  }
+ // Same domestic final-demand basket, hours per billion RUB in base-year valuation.
+ function laborBasket(m,p){
+  const rows=labor(m,p),n=rows.length;
+  if(m.demand.some(v=>!finite(v)||v<0)||sum(m.demand)<=0)throw Error('Invalid final demand basket');
+  const y=m.demand.map(v=>v/1000);
+  const x=linear(m.A.map((r,i)=>r.map((v,j)=>(i===j?1:0)-v)),y);
+  if(x.some(v=>v< -1e-8||!finite(v)))throw Error('Invalid domestic output');
+  const direct=sum(y.map((v,i)=>v*p.hours[i])),full=sum(y.map((v,i)=>v*rows[i].fullHours));
+  const check=sum(x.map((v,i)=>v*p.hours[i]));
+  if(![direct,full,check].every(finite)||Math.abs(full-check)>1e-8*Math.max(1,Math.abs(full),Math.abs(check)))throw Error('Labor accounting mismatch');
+  return {direct,full,indirect:full-direct,check,conditionalRubles:full*p.rublesPerHour};
+ }
+ // КПЭ: two separate metrics for a single homogeneous product and identical scope.
+ function productionEfficiency(p){
+  const {confirmed,target,hours}=p;
+  if(![confirmed,target,hours].every(v=>finite(v)&&v>=0&&v<=1e15))throw Error('Invalid performance inputs');
+  return {fulfillment:target>0?confirmed/target:null,productivity:hours>0?confirmed/hours:null};
+ }
  function parseHours(text,m){
   const rows=calibration.parseCSV(text),header=['group_id','group_name','year','output_million_rub','annual_hours','source'];
   if(!rows.length||rows.shift().join('\0')!==header.join('\0')||rows.length!==m.names.length)throw Error('Нужен заполненный шаблон по всем группам');
@@ -88,7 +106,7 @@ const PriceModel=(()=>{
   if(rows.some((r,i)=>!finite(r.change)||r.change< -100-1e-7||Math.abs(r.change-r.importEffect-r.residualEffect)>1e-7*Math.max(1,Math.abs(r.change))))throw Error('Не подтверждён баланс индексов');
   return {rows,basket:100+sum(rows.map(r=>r.contribution)),basketImport:sum(rows.map(r=>r.weight*r.importEffect)),basketResidual:sum(rows.map(r=>r.weight*r.residualEffect)),basketRounds:rounds.map(r=>100*sum(r.map((v,i)=>weights[i]*v))),basketTail:100*sum(tail.map((v,i)=>weights[i]*v))};
  }
- return {linear,matrix,calculate,labor,parseHours,transmission};
+ return {linear,matrix,calculate,labor,laborBasket,productionEfficiency,parseHours,transmission};
 })();
 if(typeof module!=='undefined')module.exports=PriceModel;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -122,10 +140,10 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    $('price-labor-results').replaceChildren();$('price-labor-download').disabled=true;
    if(hourRecords&&hours.some((e,i)=>e.value===''||Number(e.value)!==hourRecords[i].intensity)){hourRecords=null;hourStatus.textContent='Часы изменены вручную; привязка к файлу снята.'}
    try{
-    const p={hours:hours.map(e=>e.valueAsNumber),rublesPerHour:$('price-hour-value').valueAsNumber},r=PriceModel.labor(m,p);
-    $('price-labor-status').textContent='Условный трудовой расчёт: только отечественные цепочки, пользовательские часы и оценка часа.';
+    const p={hours:hours.map(e=>e.valueAsNumber),rublesPerHour:$('price-hour-value').valueAsNumber},r=PriceModel.labor(m,p),basket=PriceModel.laborBasket(m,p);
+    $('price-labor-status').textContent='Условный трудовой расчёт: только отечественные цепочки, пользовательские часы и оценка часа. Полные затраты на отечественный конечный спрос 2021: '+fmt(basket.full)+' ч; из них косвенные: '+fmt(basket.indirect)+' ч. Проверено по двойственной системе объёмов.';
     table($('price-labor-results'),['Группа','Прямые часы','Полные часы','Косвенные часы','Условная денежная оценка, ₽'],r.map(x=>[x.name,...[x.directHours,x.fullHours,x.indirectHours,x.conditionalRubles].map(fmt)]));
-    $('price-labor-download').disabled=false;$('price-labor-download').onclick=()=>csv('labor-hour-valuation.csv',[['Модель','На млрд руб. базового отечественного конечного спроса; не рыночная цена'],['Источник баланса',m.source],['Условные рубли за час',p.rublesPerHour],['Происхождение часов',hourRecords?'Пользовательский CSV с источниками':'Ручные допущения'],['Группа','Прямые часы','Полные часы','Косвенные часы','Условная оценка, руб.','Источник годовых часов'],...r.map((x,i)=>[x.name,x.directHours,x.fullHours,x.indirectHours,x.conditionalRubles,hourRecords?.[i]?.source??''])]);
+    $('price-labor-download').disabled=false;$('price-labor-download').onclick=()=>csv('labor-hour-valuation.csv',[['Модель','На млрд руб. базового отечественного конечного спроса; не рыночная цена'],['Источник баланса',m.source],['Условные рубли за час',p.rublesPerHour],['Полные часы корзины',basket.full],['Прямые часы корзины',basket.direct],['Косвенные часы корзины',basket.indirect],['Контроль по объёмам выпуска',basket.check],['Происхождение часов',hourRecords?'Пользовательский CSV с источниками':'Ручные допущения'],['Группа','Прямые часы','Полные часы','Косвенные часы','Условная оценка, руб.','Источник годовых часов'],...r.map((x,i)=>[x.name,x.directHours,x.fullHours,x.indirectHours,x.conditionalRubles,hourRecords?.[i]?.source??''])]);
    }catch(e){$('price-labor-status').textContent='Введите часы по всем группам и условную оценку часа. Пустые данные не считаются нулём.'}
   };
   $('price-form').addEventListener('input',draw);$('price-form').addEventListener('submit',e=>e.preventDefault());$('price-controls').addEventListener('input',draw);$('price-apply').onclick=()=>{const e=$('price-residual');if(e.validity.valid&&Number.isFinite(e.valueAsNumber)){cost.forEach(x=>x.value=e.value);draw()}};$('price-reset').onclick=()=>{$('price-form').reset();cost.forEach(x=>x.value=0);draw()};
@@ -161,4 +179,26 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   EconomicModelEvidence.attach(exp,()=>latest?EconomicModelEvidence.packet('price',latest.r,latest.p,{fingerprint:manifest.data_fingerprint,sha256:entry.sha256}):null,status);
   run.disabled=false;run.onclick();
  }catch(e){status.textContent='Проверенные данные недоступны: '+e.message;}
+});
+
+if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{
+ const host=document.getElementById('price-labor-results');if(!host)return;
+ const section=document.createElement('section');section.id='kpe-production';
+ const add=(tag,text,parent=section)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
+ add('h2','КПЭ 2.0: выполнение цели и производительность труда');
+ add('p','Один однородный продукт, одинаковые единицы, период и границы учёта. Подтверждённый полезный выпуск вводится пользователем; качество и востребованность требуют документального подтверждения. Не рейтинг предприятий и не агрегирование разных продуктов.');
+ const form=add('form',''),fields={};
+ for(const [key,label] of [['confirmed','Подтверждённый полезный выпуск'],['target','Целевой выпуск в тех же единицах'],['hours','Совокупные часы труда за тот же период']]){
+  const l=add('label',label,form),e=add('input','',l);e.type='number';e.min='0';e.max='1000000000000000';e.step='any';e.required=true;fields[key]=e;
+ }
+ const button=add('button','Рассчитать КПЭ',form);button.type='submit';
+ const status=add('p','Введите три значения.');status.setAttribute('role','status');
+ const fmt=v=>v===null?'не определено':v.toLocaleString('ru-RU',{maximumFractionDigits:4});
+ form.oninput=()=>{status.textContent='Параметры изменены. Выполните расчёт.'};
+ form.onsubmit=e=>{e.preventDefault();try{
+  if(!form.checkValidity())throw Error('Проверьте значения');
+  const r=PriceModel.productionEfficiency(Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.valueAsNumber])));
+  status.textContent='Выполнение цели: '+(r.fulfillment===null?'не определено':fmt(100*r.fulfillment)+'%')+' · полезный выпуск на час: '+fmt(r.productivity)+'.';
+ }catch{status.textContent='Расчёт недоступен. Проверьте исходные данные.';}};
+ host.after(section);
 });

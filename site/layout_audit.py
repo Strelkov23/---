@@ -123,6 +123,7 @@ def run():
     report=[]
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=os.environ.get("CHROME_BIN","/usr/bin/google-chrome"),args=["--no-sandbox","--disable-dev-shm-usage"])
+        browser_version=browser.version
         verify_contrast_probe(browser)
         for width,height in ((320,800),(390,844),(768,1024),(1440,900)):
             context=browser.new_context(viewport={"width":width,"height":height},device_scale_factor=1)
@@ -156,6 +157,12 @@ def run():
             context.close()
         browser.close()
     (OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+    # These workflows serve the built public folder locally. Bind the report
+    # to that folder, not a purported remote deployment.
+    if urlsplit(ROOT).hostname in ("localhost","127.0.0.1") and (Path.cwd()/"data-manifest.json").is_file():
+        from interface_audit_receipt import publish as publish_receipt
+        receipt=publish_receipt(OUT,Path.cwd(),Path(__file__),browser_version,os.environ.get("AUDIT_BOTH_THEMES")=="1")
+        print(json.dumps({"audit_receipt":receipt},ensure_ascii=False))
     from release_interface_gate import repair_queue
     queue=repair_queue(report,PAGES,os.environ.get("AUDIT_BOTH_THEMES")=="1")
     (OUT/"repair-queue.json").write_text(json.dumps(queue,ensure_ascii=False,indent=2),encoding="utf-8")

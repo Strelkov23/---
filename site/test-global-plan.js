@@ -76,3 +76,20 @@ assert.equal(kept.rows[4].fixed.rows.length,p.years);
 near(kept.rows[4].fixed.rows.reduce((s,t)=>s+t.demand,0),schedulePlan.score);
 assert.ok(kept.rows[4].fixed.rows.every(t=>t.demand<=t.requiredDemand+1e-6&&t.imports<=p.importLimit+1e-6));
 assert.throws(()=>G.jointSensitivity(m,p,'cumulative','investment',25,'importLimit',25,'relative',()=>{},baseCalendar.map(row=>row.map(()=>0))));
+
+{
+ const g=G.targetGaps(schedulePlan);
+ near(g.actual,schedulePlan.score);near(g.target-g.actual,g.gap);
+ near(g.groups.reduce((s,x)=>s+x.gap,0),g.gap);
+ near(g.periods[0].gap,10);
+ near(g.terminal.gap,schedulePlan.rows.at(-1).demand-20);
+ assert.equal(g.groups.length,2);
+ const zero=G.targetGaps(G.solve(m,{...p,growth:[0,0]},'cumulative'));
+ assert.equal(zero.coverage,null);near(zero.gap,0);
+ const altered=JSON.parse(JSON.stringify(schedulePlan));altered.rows[0].groups[0].targetDemand+=1;
+ assert.throws(()=>G.targetGaps(altered),/Target totals mismatch/);
+ const actual=G.targetGaps(G.solve(real,realP,'cumulative'));
+ assert.equal(actual.groups.length,19);assert.equal(actual.periods.length,5);
+ near(actual.groups.reduce((s,x)=>s+x.actual,0),actual.actual);
+ if(!process.argv.includes('--reference'))console.log('Strategic target gaps: group/period reconciliation, zero targets and actual balance passed');
+}
