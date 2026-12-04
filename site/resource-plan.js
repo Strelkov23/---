@@ -68,7 +68,20 @@ const ResourcePlan=(()=>{
   });
   return {results,coeff,imp,A,b};
  }
- return {solve,model,constraintDiagnostics};
+ // Re-solve the same LP at explicitly chosen budget endpoints.
+ function budgetSweep(m,p,otherBudget,points,objective){
+  if(!Number.isFinite(otherBudget)||otherBudget<0||otherBudget>100000||otherBudget===p.budget||!Number.isInteger(points)||points<2||points>11||!Number.isInteger(objective)||objective<0||objective>2)throw Error("Invalid budget sweep");
+  const base=model(m,p),c=base.results[objective].objectiveCoefficients;
+  const lo=Math.min(p.budget,otherBudget),hi=Math.max(p.budget,otherBudget);
+  const rows=Array.from({length:points},(_,i)=>{
+   const budget=i===0?lo:i===points-1?hi:lo+(hi-lo)*i/(points-1);
+   const b=[...base.b];b[0]=budget;
+   const r=solve(base.A,b,c);
+   return {budget,direct:sum(r.x),imports:dot(base.imp,r.x),gross:sum(base.coeff.map(row=>dot(row,r.x))),objective:r.objective,shadowPrice:Math.max(0,r.dual[0]),unusedBudget:r.slack[0],gap:r.gap};
+  });
+  return {criterion:base.results[objective].name,rows};
+ }
+ return {solve,model,constraintDiagnostics,budgetSweep};
 })();
 if(typeof module!=='undefined')module.exports=ResourcePlan;
 
@@ -87,7 +100,32 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   restore(fields);
   let latest=null,params=null;
   const constraintHost=node('section','');constraintHost.id='opt-constraint-diagnostics';detail.after(constraintHost);
+  const sweepHost=node('section','');sweepHost.id='opt-budget-sensitivity';constraintHost.after(sweepHost);
+  sweepHost.append(node('h3','Чувствительность плана к лимиту спроса'),node('p','Условные варианты: меняется только лимит конечного спроса. Остальные параметры и выбранный критерий фиксированы; каждый вариант решается заново. Это не прогноз бюджета.'));
+  const sweepLabel=node('label','Другой лимит спроса, млрд ₽ '),sweepInput=field('',0,100000,'Другой лимит спроса, млрд ₽');sweepInput.step='any';sweepInput.id='opt-sweep-budget';sweepLabel.append(sweepInput);sweepHost.append(sweepLabel);
+  const sweepRun=node('button','Сравнить 6 вариантов'),sweepExport=node('button','Скачать сравнение CSV'),sweepStatus=node('p',''),sweepTable=node('div','');
+  sweepRun.type=sweepExport.type='button';sweepRun.id='opt-sweep-run';sweepExport.id='opt-sweep-export';sweepStatus.id='opt-sweep-status';sweepStatus.setAttribute('role','status');sweepTable.className='table-scroll';
+  sweepHost.append(sweepRun,sweepExport,sweepStatus,sweepTable);
+  let sweep=null;
+  function clearSweep(){sweep=null;sweepExport.disabled=true;sweepRun.disabled=!latest;sweepTable.replaceChildren();sweepStatus.textContent='Укажите другой лимит и запустите расчёт.';}
+  sweepInput.oninput=clearSweep;
+  sweepRun.onclick=()=>{
+   clearSweep();
+   try{
+    if(!latest||sweepInput.value===''||!sweepInput.validity.valid)throw Error('Введите другой допустимый лимит');
+    sweep=ResourcePlan.budgetSweep(m,params,sweepInput.valueAsNumber,6,Number(select.value)||0);
+    table(sweepTable,['Лимит, млрд ₽','Спрос, млрд ₽','Выпуск, млрд ₽','Импорт, млрд ₽','Целевая функция, усл. ед.','Двойственная оценка','Остаток лимита, млрд ₽'],sweep.rows.map(r=>[r.budget,r.direct,r.gross,r.imports,r.objective,r.shadowPrice,r.unusedBudget].map(fmtValue)));
+    sweepStatus.textContent=sweep.criterion+' · 6 условных вариантов. Двойственная оценка относится только к соответствующему оптимуму.';
+    sweepExport.disabled=false;
+   }catch(e){sweepStatus.textContent='Расчёт отклонён: '+e.message;}
+  };
+  sweepExport.onclick=()=>{
+   if(!sweep)return;
+   csv('resource-budget-sensitivity-2021.csv',[['Статус','Условный сценарий'],['Источник','https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx'],['Версия',version||''],['Критерий',sweep.criterion],['Лимит импорта, млрд ₽',params.importLimit],['Штраф импорта',params.penalty],['Группа','Вес','Предел спроса, %','Предел выпуска, %'],...m.names.map((name,i)=>[name,params.priority[i],params.maxDemand[i],params.cap[i]]),['Лимит спроса, млрд ₽','Спрос, млрд ₽','Выпуск, млрд ₽','Импорт, млрд ₽','Целевая функция','Двойственная оценка','Остаток лимита, млрд ₽','Невязка оптимальности'],...sweep.rows.map(r=>[r.budget,r.direct,r.gross,r.imports,r.objective,r.shadowPrice,r.unusedBudget,r.gap])]);
+  };
+  clearSweep();
   function showDetail(){
+   clearSweep();
    constraintHost.replaceChildren();if(!latest)return;const r=latest.results[Number(select.value)||0];
    table(detail,['Группа','Прирост спроса, млрд ₽','Прирост спроса, % базы','Прирост выпуска, млрд ₽','Прирост выпуска, % базы','Импорт от спроса группы, млрд ₽','Остаток условного лимита выпуска, млрд ₽'],m.names.map((name,i)=>[name,fmtValue(r.x[i]),fmtValue(r.x[i]*100000/m.demand[i]),fmtValue(r.output[i]),fmtValue(r.output[i]*100000/m.output[i]),fmtValue(r.x[i]*latest.imp[i]),fmtValue(Math.max(0,r.capacitySlack[i]))]));
    constraintHost.append(node('h3','Ограничения выбранного плана'),node('p','Двойственная оценка — локальная оценка изменения выбранной цели при увеличении лимита на 1 млрд руб. Остаток лимита и двойственная оценка не доказывают возможность расширения мощности. Нулевой остаток может иметь нулевую оценку. При значительных изменениях требуется новый расчёт.'));
@@ -96,7 +134,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    table(host,['Ограничение','Лимит, млрд ₽','Использовано, млрд ₽','Остаток, млрд ₽','Активно','Двойственная оценка'],ordered.map(x=>[x.label,fmtValue(x.limit),fmtValue(x.used),fmtValue(x.slack),x.binding?'Да':'Нет',fmtValue(x.shadowPrice)]));
   }
   function draw(){
-   constraintHost.replaceChildren();results.replaceChildren();detail.replaceChildren();$('opt-chart').replaceChildren();download.disabled=true;latest=null;
+   constraintHost.replaceChildren();results.replaceChildren();detail.replaceChildren();$('opt-chart').replaceChildren();download.disabled=true;latest=null;clearSweep();
    const all=[...priority,...cap,...maximum,...fields.map($)];
    if(all.some(x=>!x.value||!x.validity.valid||!Number.isFinite(x.valueAsNumber))){status.textContent='Проверьте допустимые пределы и веса.';return}
    const p={budget:$('opt-budget').valueAsNumber,importLimit:$('opt-import').valueAsNumber,penalty:$('opt-penalty').valueAsNumber,priority:priority.map(x=>x.valueAsNumber),maxDemand:maximum.map(x=>x.valueAsNumber),cap:cap.map(x=>x.valueAsNumber)};
