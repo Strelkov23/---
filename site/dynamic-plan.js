@@ -260,7 +260,9 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  const fmtNum=v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:3}):'—';
  const table=(host,headers,rows)=>{const t=document.createElement('table'),h=t.createTHead().insertRow(),b=t.createTBody();for(const v of headers){const th=document.createElement('th');th.scope='col';th.textContent=v;h.append(th)}for(const r of rows){const tr=b.insertRow();r.forEach(v=>{const c=tr.insertCell();if(v instanceof Node)c.append(v);else c.textContent=String(v)})}host.replaceChildren(t)};
  try{
-  const m=await load('sectors.json');
+  let m,globalMeta=null;
+  try{const manifest=await Provenance.validateManifest(await load('data-manifest.json')),entry=await Provenance.get(manifest,'sectors.json',root);m=entry.data;globalMeta={fingerprint:manifest.data_fingerprint,sha256:entry.sha256};}
+  catch{m=await load('sectors.json');} // Standalone calculations remain available; no AI evidence without verified inputs.
   const fields=m.names.map(name=>{const e=document.createElement('input');e.type='number';e.min=0;e.max=20;e.step=.1;e.value=3;e.setAttribute('aria-label','Годовой прирост спроса: '+name);return e});
   const laborFields=m.names.map(name=>{const e=document.createElement('input');e.type='number';e.min=0;e.max=1000000;e.step='any';e.placeholder='Не задано';e.disabled=true;e.setAttribute('aria-label','Человеко-лет на млрд ₽: '+name);return e});
   table(controls,['Группа продукции','Годовой прирост целевого спроса, %','Доп. человеко-лет на млрд ₽ выпуска в базе (гипотеза)'],m.names.map((n,i)=>[n,fields[i],laborFields[i]]));
@@ -282,7 +284,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
     const goal=qs.get("global-objective");if(["cumulative","terminal"].includes(goal))$("global-objective").value=goal;
    }else calibrationStatus.textContent="Параметры переданного плана некорректны; сохранены исходные значения.";
   }
-  const global=typeof GlobalPlan!=='undefined'?GlobalPlan.mount(m):null;
+  const global=typeof GlobalPlan!=='undefined'?GlobalPlan.mount(m,globalMeta):null;
   function showDetail(){const r=rows.find(r=>r.year===Number(select.value));if(!r){detail.replaceChildren();return}table(detail,['Группа','Требуемый прирост выпуска','Доступный прирост','Реализуемый прирост','Прямой целевой спрос','Инвестиции для следующего года','Доп. мощность следующего года','Ограничение'],r.groups.map(g=>[g.name,...[g.required,g.available,g.realized,g.demand,g.invest,g.nextExtra].map(fmtNum),g.binding?'Связывает сценарий':'—']))}
   function draw(){
    for(const e of [metrics,out,detail,chart,alternatives,sensitivityHost,compareChart])e.replaceChildren();download.disabled=true;compareDownload.disabled=true;rows=[];if(global)global.setParams(null);
