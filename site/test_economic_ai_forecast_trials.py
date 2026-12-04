@@ -63,4 +63,21 @@ class TrialTests(unittest.TestCase):
         equivalent[-1]["seen"]="2014-12-31T23:00:00-01:00"
         advance(d,source(equivalent),"2015-01-03T00:00:00+00:00")
         self.assertEqual(d["trials"],saved["trials"])
+    def test_summary_must_match_archived_observations(self):
+        from copy import deepcopy
+        rows=[row(y,10) for y in range(2000,2012)]
+        valid=source(rows)
+        for change in ({"n":99},{"recommendation":None},{"holdout":{"last":0,"trend8":0}}):
+            altered=deepcopy(valid)
+            altered["summary"][0].update(change)
+            ledger=empty()
+            original=deepcopy(ledger)
+            with self.assertRaisesRegex(ValueError,"Tournament summary"):
+                advance(ledger,altered,"2013-01-01T00:00:00+00:00")
+            self.assertEqual(ledger,original)
+        altered=deepcopy(valid)
+        altered["summary"]=[]
+        with self.assertRaisesRegex(ValueError,"Tournament summary"):
+            advance(empty(),altered,"2013-01-01T00:00:00+00:00")
+        self.assertEqual(len(advance(empty(),valid,"2013-01-01T00:00:00+00:00")["trials"]),1)
 if __name__=="__main__":unittest.main()
