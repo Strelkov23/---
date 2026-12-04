@@ -1370,6 +1370,31 @@ with sync_playwright() as p:
         page.wait_for_function("document.querySelector('#site-search-status').textContent.startsWith('Найдено записей: 0')",timeout=30000)
         assert page.locator("#site-search-results article").count()==0
         assert "Нет подходящих инструментов" in page.locator("#site-search-results").inner_text()
+        # Compare actual saved observations in a matched regional endpoint sample.
+        page.goto("http://localhost:8765/historical.html",wait_until="load")
+        page.wait_for_function("document.querySelector('#rd-status').textContent.startsWith('Территорий с данными')",timeout=45000)
+        page.locator("#rd-span").evaluate("(el)=>{for(let p=el.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;}")
+        page.locator("#rd-span").select_option("5")
+        years=page.locator("#rd-year option").evaluate_all("(els)=>els.map(e=>e.value)")
+        for year in years:
+            page.locator("#rd-year").select_option(year)
+            if page.locator("#rd-paired-csv").count():
+                break
+        assert page.locator("#rd-paired-csv").count()==1
+        with page.expect_download() as paired:
+            page.locator("#rd-paired-csv").click()
+        assert paired.value.suggested_filename.startswith("regional-paired-")
+        content=paired.value.path().read_text(encoding="utf-8-sig")
+        dialect=csv.Sniffer().sniff(content[:4096],delimiters=";,")
+        matched=list(csv.DictReader(io.StringIO(content),dialect=dialect))
+        assert matched and len({r["Ключ территории"] for r in matched})==len(matched)
+        for r in matched:
+            assert int(r["Конечный год"])-int(r["Начальный год"])==4
+            assert r["Источник в начале"] and r["Источник в конце"]
+            start=float(r["Начальное значение"].replace(",","."))
+            end=float(r["Конечное значение"].replace(",","."))
+            delta=float(r["Разность"].replace(",","."))
+            assert abs(end-start-delta)<=1e-8*max(1,abs(start),abs(end))
         page.goto("http://localhost:8765/economic-map.html",wait_until="load")
         page.wait_for_function("!document.querySelector('#geo-status').textContent.startsWith('Загрузка')")
         if page.locator("#geo-series option").count():
