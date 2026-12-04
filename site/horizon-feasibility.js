@@ -2,6 +2,25 @@
    Investment is commissioned after an explicit lag; only additional capacity is depreciated. */
 const HorizonFeasibility=(()=>{
  const finite=Number.isFinite,sum=a=>a.reduce((s,v)=>s+v,0),dot=(a,b)=>sum(a.map((v,i)=>v*b[i]));
+ // Recheck the primal and dual certificates from the solver's returned vectors.
+ // This is a numerical certificate of the stated conditional LP, not evidence
+ // that the real economy can deliver the assumed capacities and resources.
+ function verifyCertificate(A,b,c,lp){
+  const n=c.length,m=b.length;
+  const vector=(v,length)=>Array.isArray(v)&&v.length===length&&Array.from(v).every(finite);
+  if(!lp||!vector(lp.x,n)||!vector(lp.dual,m)||!Number.isSafeInteger(lp.iterations)||lp.iterations<1||
+     ![lp.objective,lp.dualObjective,lp.gap].every(finite)||lp.gap<0||lp.x.some(v=>v<0)||lp.dual.some(v=>v< -1e-7))
+   throw Error('Некорректный сертификат оптимизации');
+  const residual=b.map((rhs,i)=>rhs-dot(A[i],lp.x));
+  if(residual.some((v,i)=>!finite(v)||v< -1e-6*Math.max(1,b[i])))throw Error('Прямые ограничения не подтверждены');
+  const dualResidual=c.map((v,j)=>sum(A.map((row,i)=>row[j]*lp.dual[i]))-v);
+  if(dualResidual.some((v,j)=>!finite(v)||v< -1e-7*Math.max(1,Math.abs(c[j]))))throw Error('Двойственные ограничения не подтверждены');
+  const objective=dot(c,lp.x),upper=dot(b,lp.dual),gap=Math.abs(upper-objective);
+  const close=(a,b)=>Math.abs(a-b)<=1e-8*Math.max(1,Math.abs(a),Math.abs(b));
+  if(![objective,upper,gap].every(finite)||!close(objective,lp.objective)||!close(upper,lp.dualObjective)||!close(gap,lp.gap)||
+     gap>1e-6*Math.max(1,Math.abs(objective)))throw Error('Оптимальность не подтверждена');
+  return {objective,upper,gap};
+ }
  function calculate(m,p,solve){
   const n=m.names?.length,T=p.years,L=p.lag,k=p.capitalRatio,d=1-p.depreciation/100;
   const range=(v,lo,hi)=>finite(v)&&v>=lo&&v<=hi,vec=(a,N,lo,hi)=>Array.isArray(a)&&a.length===N&&a.every(v=>range(v,lo,hi));
@@ -35,7 +54,7 @@ const HorizonFeasibility=(()=>{
    for(let s=0;s<S;s++)for(let i=0;i<n;i++)a[idx(s,i)]=p.budgets[s];
    add(a,p.totalBudget,'Общий инвестиционный лимит');
   }
-  const c=row();c[0]=1;const lp=solve(A,b,c,{signed:true,fast:true});
+  const c=row();c[0]=1;const lp=solve(A,b,c,{signed:true,fast:true}),certificate=verifyCertificate(A,b,c,lp);
   const beta=Math.max(0,Math.min(1,lp.x[0])),schedule=Array.from({length:T},(_,s)=>m.names.map((_,i)=>s<S?lp.x[idx(s,i)]*p.budgets[s]:0));
   // Reconstruct without using the simplex tableau; check in original units.
   const near=(v,limit)=>v<=limit+1e-6*Math.max(1,limit);
@@ -52,9 +71,9 @@ const HorizonFeasibility=(()=>{
    return {period:t+1,target:q.demand,actual:beta*q.demand,imports,requiredImports:q.imports,importLimit:p.importLimits[t],investment,budget:p.budgets[t],commissioned:sum(groups.map(g=>g.commissioned)),groups,resources:resourceUse};
   });
   if(p.totalBudget!==undefined&&!near(sum(rows.map(r=>r.investment)),p.totalBudget))throw Error('Нарушен общий инвестиционный лимит');
-  if(!finite(beta)||Math.abs(beta-lp.objective)>1e-6||lp.dualObjective<beta-1e-6||lp.gap>1e-6)throw Error('Оптимальность не подтверждена');
+  if(!finite(beta)||Math.abs(beta-certificate.objective)>1e-6||certificate.upper<beta-1e-6||certificate.gap>1e-6)throw Error('Оптимальность не подтверждена');
   const full=beta>=1-1e-7;
-  return {beta,full,rows,upper:lp.dualObjective,gap:lp.gap,variables:size,constraints:b.length,iterations:lp.iterations,labels,bottlenecks:constraintsReport(rows),totalBudget:p.totalBudget??null};
+  return {beta,full,rows,upper:certificate.upper,gap:certificate.gap,variables:size,constraints:b.length,iterations:lp.iterations,labels,bottlenecks:constraintsReport(rows),totalBudget:p.totalBudget??null};
  }
  // Slack in the reconstructed feasible calendar, not a causal ranking or shadow price.
  // A full-target gap uses this calendar unchanged; reoptimization can alter it.
