@@ -1171,3 +1171,25 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  for(const v of [{...saved,fingerprint:"c".repeat(64)},{...saved,source:{...saved.source,sha256:"c".repeat(64)}},{...saved,source:{...saved.source,name:"price-data.json"}}])assert.equal(E.verify(v,manifest,entry).state,"snapshot_mismatch");
  console.log("Executed model replay: protocol and snapshot checks");
 }
+
+// Simultaneous demand shocks: one elimination, exact decomposition by active group.
+{
+ const L=require("./aggregate-leontief.js");
+ const m={names:["A","B","C"],output:[100,100,100],demand:[80,70,100],flows:[[20,10,0],[0,20,10],[0,0,0]]};
+ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-10);
+ for(const y of [[80,0,0],[80,-16,8],[0,0,0],[0,0,16]]){
+  const r=L.multi(m,y),d=L.prepare(m),direct=L.solve(d.B,y);
+  r.x.forEach((v,i)=>close(v,direct.x[i]));
+  y.forEach((v,j)=>{
+   const part=L.solve(d.B,y.map((z,i)=>i===j?z:0));
+   r.contributions[j].forEach((z,i)=>close(z,part.x[i]));
+   if(v===0)assert.deepEqual(r.contributions[j],[0,0,0]);
+  });
+  assert.ok(r.residual<1e-10);
+ }
+ const r=L.multi(m,[80,-16,8]);
+ close(r.x[2],8);close(r.x[1],-19);close(r.x[0],97.625);
+ assert.throws(()=>L.solve([[1,1],[1,1]],[1,2]));
+ assert.throws(()=>L.solve([[1,0],[0,1]],[1]));
+ console.log("Batched Leontief elimination: signed shocks, zero columns and independent residual checks");
+}
