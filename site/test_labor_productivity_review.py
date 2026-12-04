@@ -39,6 +39,30 @@ class LaborReviewTests(unittest.TestCase):
         self.assertEqual(flat["candidate"],1)
         with self.assertRaises(ValueError):B.calibrate({2025:float("nan")})
         self.assertEqual(self.row(fixture())["window_calibration"]["state"],"insufficient")
+    def test_independent_productivity_audit(self):
+        import copy
+        import agent_verification as A
+        data=fixture()
+        for row in data["broad"]:
+            row["productivity_usd2015_per_worker"]*=1+0.01*(row["year"]%3)
+            row["workers_per_million_usd2015_va"]=1e6/row["productivity_usd2015_per_worker"]
+        report=L.collect(data,STAMP,{})
+        rows=A.check_productivity(report,data)
+        self.assertEqual(len(rows),3)
+        self.assertTrue(all(r["state"]=="reproduced" for r in rows))
+        for key in ("median","actual","last"):
+            altered=copy.deepcopy(report)
+            altered["rows"][1]["reference_test"]["rows"][0][key]+=1
+            self.assertEqual(A.check_productivity(altered,data)[1]["state"],"mismatch")
+        altered=copy.deepcopy(report)
+        altered["rows"][1]["reference_test"]["mae"]["median"]+=1
+        self.assertEqual(A.check_productivity(altered,data)[1]["state"],"mismatch")
+        altered=copy.deepcopy(report)
+        altered["rows"][1]["reference_test"]["rows"].clear()
+        self.assertEqual(A.check_productivity(altered,data)[1]["state"],"mismatch")
+        altered=copy.deepcopy(report)
+        altered["rows"][1]["reference_test"]["rows"][0]["train_years"]=[2023,2024,2025]
+        self.assertEqual(A.check_productivity(altered,data)[1]["state"],"mismatch")
     def test_gap_and_source(self):
         d=fixture();d["broad"].pop(2)
         self.assertEqual(self.row(d)["state"],"short_history")
