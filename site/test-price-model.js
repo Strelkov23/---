@@ -59,3 +59,17 @@ const execCapital=executor.run('capital',eb,{years:2,budget:0,ratio:1,depreciati
 near(execCapital.result.rows[1].alpha,.81);
 assert.throws(()=>executor.run('capital',eb,{years:1.5,budget:0,ratio:1,depreciation:10,growth:0,objective:'terminal'}));
 if(!process.argv.includes('--reference'))console.log('Allowlisted model executor: four model engines, units and strict parameters verified');
+
+{
+ const basket=P.laborBasket(m,{hours:[100,200],rublesPerHour:500});
+ near(basket.direct,30);near(basket.full,basket.check);near(basket.indirect,basket.full-basket.direct);near(basket.conditionalRubles,500*basket.full);
+ const whole=P.laborBasket(data,{hours:data.names.map(()=>1000),rublesPerHour:400});
+ near(whole.full,whole.check);
+ assert.ok(whole.full>=whole.direct);
+ assert.throws(()=>P.laborBasket({...m,demand:[0,0]},{hours:[100,200],rublesPerHour:0}));
+ assert.deepEqual(P.productionEfficiency({confirmed:80,target:100,hours:40}),{fulfillment:.8,productivity:2});
+ assert.deepEqual(P.productionEfficiency({confirmed:0,target:0,hours:0}),{fulfillment:null,productivity:null});
+ assert.throws(()=>P.productionEfficiency({confirmed:NaN,target:10,hours:1}));
+ assert.throws(()=>P.productionEfficiency({confirmed:1,target:-1,hours:1}));
+ if(!process.argv.includes('--reference'))console.log('Labor basket and separate performance indicators checked');
+}
