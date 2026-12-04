@@ -259,3 +259,18 @@ console.log('Model evidence: bounded cards, provenance and checked results verif
  assert.throws(()=>P.build(Buffer.from(JSON.stringify({names:Array(19).fill('duplicate')})),'2026-12-02T09:00:00Z'));
  console.log('Scheduled calibration artifact rejects invalid timestamps and duplicate balance groups');
 }
+
+{
+ const S=require('./automatic-scenario-screen.js');
+ const cases=S.CASES.map(c=>({id:c.id,params:{...S.BASE,...c.changes},variants:[{id:'maximin',terminalShare:{base:.8,import:.6,capacity:.7,joint:.5,investment:.9}[c.id],cumulativeDemand:{base:100,import:80,capacity:90,joint:75,investment:110}[c.id]}]}));
+ const v=S.interaction(cases)[0];
+ near(v.terminalPP.interaction,0);near(v.cumulativeDemand.importLoss,20);near(v.cumulativeDemand.capacityLoss,10);near(v.cumulativeDemand.jointLoss,25);near(v.cumulativeDemand.interaction,-5);
+ const bad=JSON.parse(JSON.stringify(cases));bad.find(r=>r.id==='joint').params.growth=4;
+ assert.throws(()=>S.interaction(bad));
+ assert.throws(()=>S.interaction(cases.filter(r=>r.id!=='joint')));
+ const broken=JSON.parse(JSON.stringify(cases));broken.find(r=>r.id==='import').variants[0].terminalShare=NaN;
+ assert.throws(()=>S.interaction(broken));
+ const report=S.screen(m,{schema:1,rows:[]},{schema:1,rows:[]},'2026-12-04T06:00:00Z',{});
+ assert.equal(report.interaction.length,3);assert.deepEqual(report.interaction,S.interaction(report.rows));
+ console.log('Joint scenario interaction: matched assumptions, contrasts and scheduled report verified');
+}
