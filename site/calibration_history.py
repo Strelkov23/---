@@ -37,6 +37,28 @@ def validate_grid(g):
     return g
 def key(g):
     return digest({k:v for k,v in g.items() if k!="built"})
+def _quality_review(d):
+    """Check all retained comparable results, not just the preceding revision.
+    The report gates interpretation; it does not approve any coefficient.
+    """
+    entries=d["entries"]
+    if not entries:
+        return dict(state="insufficient_history",current=None,matched=0,conflicts=[],planningEligible=False,reviewRequired=True)
+    current=entries[0];g=current["grid"];identity=g.get("modelIdentity")
+    def cells(grid):
+        return {(c["capitalRatio"],c["depreciation"],r["id"]):(r["deltaPP"],r["deltaDemand"]) for c in grid["cases"] for r in c["rows"]}
+    reference=cells(g);matched=0;conflicts=[]
+    if identity:
+        for e in entries[1:]:
+            old=e["grid"]
+            if old["hashes"]!=g["hashes"] or old.get("modelIdentity")!=identity:continue
+            matched+=1;prior=cells(old)
+            if set(prior)!=set(reference):raise ValueError("Nonmatching quality cells")
+            changed=sum(any(not math.isclose(x,y,rel_tol=1e-8,abs_tol=1e-8) for x,y in zip(reference[k],prior[k])) for k in reference)
+            if changed:conflicts.append(dict(id=e["id"],changed=changed))
+    state=("legacy_identity" if not identity else "reproduction_conflict" if conflicts else
+           "consistent_archive" if matched else "changed_context" if len(entries)>1 else "insufficient_history")
+    return dict(state=state,current=current["id"],matched=matched,conflicts=conflicts,planningEligible=False,reviewRequired=state!="consistent_archive")
 def validate(d):
     if d.get("schema")!=1 or d.get("note")!=NOTE or type(d["dropped"]) is not int or d["dropped"]<0 or len(d["entries"])>LIMIT:raise ValueError("Invalid history")
     ids=set()
@@ -44,6 +66,7 @@ def validate(d):
         g=validate_grid(e["grid"])
         if e["id"]!=key(g) or e["id"] in ids:raise ValueError("Invalid history identity")
         ids.add(e["id"])
+    if "qualityReview" in d and d["qualityReview"]!=_quality_review(d):raise ValueError("Quality review inconsistent with archive")
     return d
 def advance(d,g,built):
     validate(d);validate_grid(g)
@@ -56,6 +79,7 @@ def advance(d,g,built):
     d["entries"].insert(0,prior if prior is not None else {"id":k,"grid":g})
     d["dropped"]+=max(0,len(d["entries"])-LIMIT)
     d["entries"]=d["entries"][:LIMIT];d["built"]=built
+    d["qualityReview"]=_quality_review(d)
     return validate(d)
 def publish(out,previous,built):
     d={"schema":1,"note":NOTE,"entries":[],"dropped":0}
@@ -118,9 +142,20 @@ def render_comparison(d):
         table+='<tr>'+''.join('<td>'+html.escape(str(v))+'</td>' for v in (x["capitalRatio"],x["depreciation"],names[x["strategy"]],format(x["changePP"],".8g"),format(x["changeDemand"],".8g")))+'</tr>'
     table+='</tbody></table></div>'
     return '<h3>Повторная оценка расчётов</h3><p>'+html.escape(labels[r["state"]])+'. Изменились '+str(r["changed"])+' из 27 сопоставленных ячеек. '+('Требуется исследовательская проверка.' if r["reviewRequired"] else 'Численных расхождений сверх допуска не выявлено.')+'</p><p>Сравниваются последние два различных сохранённых результата, в порядке последней оценки, а не обязательно соседние календарные публикации. Хеш файла не доказывает изменение конкретного показателя; совпадение хеша кода не гарантирует совпадение среды. Различия эффектов не подтверждают новые коэффициенты и не принимаются автоматически.</p><details><summary>Все 27 сопоставлений</summary>'+table+'</details>'
+def render_quality(d):
+    validate(d)
+    r=_quality_review(d)
+    labels={"legacy_identity":"Неизвестен отпечаток кода","reproduction_conflict":"Расхождения в сопоставимых результатах",
+            "consistent_archive":"Сохранённые сопоставимые результаты согласуются в пределах допуска",
+            "changed_context":"Нет сопоставимой прежней записи с теми же данными и кодом",
+            "insufficient_history":"Недостаточно сохранённых результатов"}
+    return ('<h3>Контроль качества экспериментов</h3><p>'+html.escape(labels[r["state"]])+'. Сопоставимых прежних записей: '+str(r["matched"])+
+            '; записей с расхождениями: '+str(len(r["conflicts"]))+'.</p><p>'+
+            ('Требуется исследовательская проверка. ' if r["reviewRequired"] else 'Численных расхождений сверх допуска не выявлено. ')+
+            'Допуск сравнения: 1e-8 относительный и абсолютный. История ограничена последними 30 уникальными результатами; повторный запуск с тождественным результатом не образует независимого свидетельства. Ни один эксперимент не допущен к изменению плановых коэффициентов.</p>')
 def render(d):
     legacy=sum("modelIdentity" not in e["grid"] for e in d["entries"])
     versions={e["grid"]["modelIdentity"]["fingerprint"] for e in d["entries"] if "modelIdentity" in e["grid"]}
     current=d["entries"][0]["grid"].get("modelIdentity") if d["entries"] else None
     detail=('<p>Отпечаток последнего сохранённого эксперимента: <code>'+html.escape(current["fingerprint"])+'</code>.</p>') if current else ''
-    return '<section><h2>Память экспериментов</h2><p>'+html.escape(NOTE)+'</p><p>Уникальных наборов: '+str(len(d["entries"]))+'; удалено при ротации: '+str(d["dropped"])+'. Повторные расчёты на неизменных данных и коде не дублируются.</p><p>Версий расчётного кода: '+str(len(versions))+'; старых записей без отпечатка кода: '+str(legacy)+'. Отпечаток связывает четыре файла реализации, но не гарантирует идентичность среды выполнения.</p>'+detail+render_comparison(d)+'<p><a href="'+FILE+'">История результатов (JSON)</a></p></section>'
+    return '<section><h2>Память экспериментов</h2><p>'+html.escape(NOTE)+'</p><p>Уникальных наборов: '+str(len(d["entries"]))+'; удалено при ротации: '+str(d["dropped"])+'. Повторные расчёты на неизменных данных и коде не дублируются.</p><p>Версий расчётного кода: '+str(len(versions))+'; старых записей без отпечатка кода: '+str(legacy)+'. Отпечаток связывает четыре файла реализации, но не гарантирует идентичность среды выполнения.</p>'+detail+render_quality(d)+render_comparison(d)+'<p><a href="'+FILE+'">История результатов (JSON)</a></p></section>'
