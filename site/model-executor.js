@@ -9,6 +9,7 @@ const ModelExecutor=(()=>{
  const bounds=(v,l,h)=>Number.isFinite(v)&&v>=l&&v<=h;
  const definitions={
   balance:{title:"Изменение конечного спроса",file:"sectors.json",fields:[["group","Группа","group"],["amount","Изменение спроса, млрд ₽","number",-10000,10000]],limit:"Валовой выпуск, не ВВП. Фиксированная технология 2021; без ресурсных ограничений."},
+  capacity:{title:"Выполнимость заданного спроса",file:"sectors.json",fields:[["group","Группа конечного спроса","group"],["amount","Изменение спроса, млрд ₽","number",-10000,10000],["spare","Допустимый прирост выпуска, %","number",0,100],["budget","Лимит модуля изменения спроса, млрд ₽","number",0,100000]],limit:"Условные единые пределы выпуска относительно баланса 2021. Масштабируется заданный спрос, а не оптимизируется его структура. Не фактическая загрузка мощностей и не прогноз."},
   technology:{title:"Чувствительность технологии",file:"sectors.json",fields:[["group","Группа конечного спроса","group"],["amount","Изменение спроса, млрд ₽","number",-10000,10000],["supplier","Поставщик","group"],["buyer","Покупатель","group"],["pct","Изменение коэффициента затрат, %","number",-100,100]],limit:"Условное изменение одного коэффициента при фиксированном конечном спросе и остальных коэффициентах баланса 2021. Не прогноз, не оценка стоимости перехода или физической заменяемости."},
   price:{title:"Перенос затрат",file:"price-data.json",fields:[["importShock","Изменение импортных затрат, %","number",-100,300],["residualShock","Изменение остаточных затрат, %","number",-100,300],["passThrough","Доля переноса затрат, %","number",0,100]],limit:"Одинаковые параметры для всех групп. Индекс отечественного конечного спроса, не ИПЦ."},
   substitution:{title:"Замещение промежуточного импорта",file:"price-data.json",fields:[["buyer","Покупатель","group"],["supplier","Отечественный поставщик","group"],["share","Доля замещения, %","number",0,100],["costRatio","Коэффициент стоимости","number",.1,3],["growth","Прирост спроса, %","number",0,20],["spare","Резерв выпуска, %","number",0,100],["importLimit","Лимит импорта, млрд ₽","number",0,10000000]],limit:"Один маршрут замещения; не подтверждает физическую заменяемость. Стоимость перехода не моделируется."},
@@ -28,6 +29,12 @@ const ModelExecutor=(()=>{
    const y=fill(0);y[p.group]=p.amount*1000;result=A.multi(m,y);
    summary=[["Изменение спроса, млрд ₽",result.netDemand/1000],["Изменение выпуска, млрд ₽",result.total/1000],["Невязка, млн ₽",result.residual],["Отрицательный выпуск, групп",result.negativeOutput.length]];
    headers=["Группа","Изменение спроса, млрд ₽","Изменение выпуска, млрд ₽"];rows=result.names.map((name,i)=>[name,result.y[i]/1000,result.x[i]/1000]);
+  }else if(id==="capacity"){
+   const y=fill(0);y[p.group]=p.amount*1000;result=A.capacity(m,y,fill(p.spare),p.budget*1000);
+   summary=[["Допустимое решение (1 — да, 0 — нет)",Number(result.feasible)],["Выполнимость исходной базы (1 — да, 0 — нет)",Number(result.baselineFeasible)],["Запрошенное изменение спроса, млрд ₽",result.grossDemand/1000],["Превышение лимитов при полном запросе, млрд ₽",result.requestedGap/1000]];
+   if(result.feasible)summary.push(["Допустимая доля запроса, %",100*result.alpha],["Реализуемый модуль изменения спроса, млрд ₽",result.realizedGross/1000]);
+   headers=["Группа","Базовый выпуск, млрд ₽","Запрошенный выпуск, млрд ₽","Предел выпуска, млрд ₽","Допустимый выпуск, млрд ₽","Остаток лимита, млрд ₽"];
+   rows=result.rows.map(r=>[r.name,r.base/1000,r.requested/1000,r.upper/1000,r.actual===null?"—":r.actual/1000,r.slack===null?"—":r.slack/1000]);
   }else if(id==="technology"){
    const y=fill(0);y[p.group]=p.amount*1000;result=A.technology(m,y,p.supplier,p.buyer,p.pct);
    summary=[["Исходный коэффициент",result.original],["Изменённый коэффициент",result.modified],["Эффект технологии, млрд ₽",result.totalImpact/1000],["Невязка, млн ₽",result.residual],["Отрицательный выпуск, групп",result.negativeOutput.length]];
