@@ -571,5 +571,24 @@ jobs:
           print("Exact public assistant source and shells verified:",os.environ["EXPECTED_SOURCE_REVISION"],len(assistant_pages))
           print("Exact public analytics files verified:",len(analytics))
           print("Exact public manifest and atlas files verified:",len(names)+7)
+          # Only emit a recovery receipt after all public checks and a final version check.
+          from datetime import datetime,timezone
+          from pathlib import Path
+          with urlopen(Request(urljoin(base,"version.txt")+"?build="+version,headers={"Cache-Control":"no-cache"}),timeout=30) as response:
+              if response.read(257).decode().strip()!=version:raise ValueError("Deployment changed during verification")
+          if manifest.get("source_revision")!=os.environ["EXPECTED_SOURCE_REVISION"]:raise ValueError("Manifest source revision mismatch")
+          receipt=dict(schema=1,status="public_verified",version=version,source_revision=os.environ["EXPECTED_SOURCE_REVISION"],
+                       manifest_sha256=os.environ["EXPECTED_MANIFEST_SHA256"],data_fingerprint=manifest["data_fingerprint"],
+                       analytics_sha256=analytics,run_id=int(os.environ["GITHUB_RUN_ID"]),run_attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]),
+                       verified_at=datetime.now(timezone.utc).isoformat())
+          Path("public-release-receipt.json").write_text(json.dumps(receipt,indent=2),encoding="utf-8")
           PY
           echo "Public version verified: $EXPECTED_VERSION"
+
+      - name: Retain verified public release receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: public-release-receipt
+          path: public-release-receipt.json
+          if-no-files-found: error
+          retention-days: 30
