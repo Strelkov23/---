@@ -1255,3 +1255,24 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  const altered=JSON.parse(JSON.stringify(report));altered.result.totalImpact+=100;
  assert.equal(E.verify(altered,manifest,entry).state,"mismatch");
 }
+
+// Synthetic capacity feasibility: demand is scaled, not reallocated.
+{
+ const E=require("./model-executor.js");
+ const m={names:["A","B"],output:[100000,100000],demand:[100000,100000],flows:[[0,0],[0,0]]};
+ const p={group:0,amount:20,spare:10,budget:100};
+ const r=E.run("capacity",m,p);
+ assert.ok(r.result.feasible);
+ assert.ok(Math.abs(r.result.alpha-.5)<1e-10);
+ assert.ok(Math.abs(r.rows[0][4]-110)<1e-10);
+ assert.ok(Math.abs(E.run("capacity",m,{...p,budget:5}).result.alpha-.25)<1e-10);
+ assert.equal(E.run("capacity",m,{...p,amount:0}).result.alpha,1);
+ const bad=E.run("capacity",{...m,demand:[150000,100000]},p);
+ assert.equal(bad.result.feasible,false);
+ assert.equal(bad.rows[0][4],"—");
+ assert.ok(!bad.summary.some(x=>x[0]==="Допустимая доля запроса, %"));
+ assert.throws(()=>E.run("capacity",m,{...p,budget:-1}));
+ const hash="a".repeat(64),fingerprint="b".repeat(64),manifest={data_fingerprint:fingerprint,files:{"sectors.json":{sha256:hash}}},entry={data:m,sha256:hash};
+ const report={schema:1,kind:"executed_model",fingerprint,source:{name:"sectors.json",sha256:hash},...r};
+ assert.equal(E.verify(report,manifest,entry).state,"reproduced");
+}
