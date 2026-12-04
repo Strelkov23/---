@@ -76,4 +76,24 @@ class ClassificationCoverageTests(unittest.TestCase):
         self.assertEqual([x["id"] for x in result["unmapped_activity"]],["unknown"])
         self.assertIn("industrial.html?ind-series=zero",c.render(result))
         self.assertNotIn("ind-series=old",c.render(result))
+    def test_supplemental_sources_keep_scopes(self):
+        import classification_coverage as c
+        from finance_workbooks import CROSSWALK
+        def fin(code,sign,value):
+            return dict(code=CROSSWALK[code][0],metric="sales",title="Тест",year=2025,source="https://data.nalog.ru/a.xlsx",sign=sign,value=value)
+        finance={"years":[{"rows":[fin("P","numeric",0),fin("Q","negative_unspecified",None),fin("total","numeric",1)]}]}
+        regional={"rows":[dict(group="light",level="Регион",region="Тест",okato="1",oktmo="1",year=2024,value=0),dict(group="light",level="Страна",region="Россия",okato="",oktmo="",year=2024,value=5)]}
+        profiles={"profiles":[dict(id="social",title="Социальная сфера",note="Не выпуск отрасли",rows=[{"count":3}])]}
+        data=c.create({"series":[]},finance,regional,profiles)
+        sections={r["section"]:r for r in data["sections"]}
+        self.assertEqual(data["schema"],2)
+        self.assertTrue(sections["P"]["has_numeric_evidence"])
+        self.assertFalse(sections["Q"]["has_numeric_evidence"])
+        self.assertEqual(sections["Q"]["finance"][0]["missing"],1)
+        self.assertEqual(sections["Q"]["context"][0]["numeric_series"],1)
+        self.assertEqual(sections["C"]["regional"][0]["code"],"13–15")
+        self.assertEqual(sections["C"]["regional"][0]["numeric"],1)
+        self.assertEqual(sections["C"]["regional"][0]["regions"],1)
+        self.assertEqual(sections["C"]["observations"],0)
+        self.assertIn("finance-workbooks.html",c.render(data))
 if __name__=="__main__":unittest.main()
