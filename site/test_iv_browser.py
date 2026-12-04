@@ -108,8 +108,10 @@ with sync_playwright() as p:
         page.locator("#allocation-sensitivity-run").click()
         assert "Изменение условной цели" in page.locator("#allocation-sensitivity-status").inner_text()
         assert not page.locator("#allocation-sensitivity-export").is_disabled()
+        assert not page.locator("#allocation-sensitivity-ai").is_disabled()
         page.locator("#allocation-sensitivity-step").fill("2")
         assert page.locator("#allocation-sensitivity-export").is_disabled()
+        assert page.locator("#allocation-sensitivity-ai").is_disabled()
 
         page.wait_for_function("!document.getElementById('trajectory-run').disabled")
         page.locator("#trajectory-years").fill("2")
