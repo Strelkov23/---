@@ -52,6 +52,35 @@ def check_forecasts(data,compare):
             checks.extend([(name+"_errors",all(close(e,x["error"]) for e,x in zip(errors,folds))),(name+"_mae",close(mean(abs(e) for e in errors),stats["mae"])),(name+"_rmse",close(math.sqrt(mean(e*e for e in errors)),stats["rmse"])),(name+"_bias",close(mean(errors),stats["bias"]))])
         rows.append(item("forecast",str(r["horizon"]),"Рост ВВП: горизонт "+str(r["horizon"]),checks))
     return rows
+def check_window_calibration(q,changes,reference):
+    """Independently reproduce the fixed development/holdout split and candidate."""
+    if not isinstance(q,dict):return False
+    methods=("last","median2","median3","median5")
+    targets=sorted(y for y in changes if all(y-i in changes for i in range(1,6))) if reference else []
+    if q.get("admission")!="not_admitted":return False
+    if len(targets)<10:
+        return q==dict(state="insufficient",selected=None,development=[],holdout=[],development_mae={},holdout_mae={},candidate=None,admission="not_admitted")
+    def fold(y):
+        x=[changes[t] for t in range(y-5,y)]
+        return dict(year=y,train_years=list(range(y-5,y)),actual=changes[y],last=x[-1],median2=(x[-1]+x[-2])/2,median3=sorted(x[-3:])[1],median5=sorted(x)[2])
+    development=[fold(y) for y in targets[:-5][-8:]]
+    holdout=[fold(y) for y in targets[-5:]]
+    def same_rows(actual,expected):
+        return isinstance(actual,list) and len(actual)==len(expected) and all(set(a)==set(b) and a["year"]==b["year"] and a["train_years"]==b["train_years"] and all(close(a[k],b[k]) for k in ("actual",)+methods) for a,b in zip(actual,expected))
+    def scores(rows):return {m:sum(abs(r[m]-r["actual"]) for r in rows)/len(rows) for m in methods}
+    dev=scores(development);test=scores(holdout)
+    selected=min(methods,key=dev.__getitem__)
+    # Ties use fixed candidate order, matching the documented procedure.
+    end=max(changes)
+    candidate=None
+    if all(end-i in changes for i in range(5)):
+        candidate=changes[end] if selected=="last" else median([changes[end-i] for i in range(int(selected[-1]))])
+    def same_scores(a,b):return isinstance(a,dict) and set(a)==set(b) and all(close(a[k],v) for k,v in b.items())
+    return (q.get("state")=="review_only" and q.get("selected")==selected and same_rows(q.get("development"),development) and same_rows(q.get("holdout"),holdout)
+            and same_scores(q.get("development_mae"),dev) and same_scores(q.get("holdout_mae"),test)
+            and (q.get("candidate") is None if candidate is None else close(q.get("candidate"),candidate))
+            and q.get("candidate_year")== (None if candidate is None else end+1))
+
 def check_productivity(report,data):
     # Independent reconstruction of the published rolling-origin comparison.
     # No call to labor_productivity_review or reference_backtest.
@@ -88,6 +117,7 @@ def check_productivity(report,data):
         checks.append(("fold_arithmetic",len(folds)==len(expected) and all(close(f["actual"],a) and close(f["last"],b) and close(f["median"],c) for f,(_,a,b,c) in zip(folds,expected))))
         errors={m:sum(abs(x[i]-x[1]) for x in expected)/len(expected) for m,i in (("last",2),("median",3))} if expected else {}
         checks.append(("mae",set(h["mae"])==set(errors) and all(close(h["mae"][k],v) for k,v in errors.items())))
+        checks.append(("window_calibration",check_window_calibration(r.get("window_calibration"),changes,r["state"]=="reference")))
         result.append(item("productivity",sector,r["title"],checks))
     return result
 
