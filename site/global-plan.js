@@ -333,13 +333,13 @@ const GlobalPlan=(()=>{
    controls.className='controls';out.className='table-scroll';state.setAttribute('role','status');
    const field=(label,value,max)=>{const l=document.createElement('label'),e=document.createElement('input');l.textContent=label;e.type='number';e.min='0.1';e.max=String(max);e.step='any';e.value=String(value);l.append(e);controls.append(l);return e;};
    const relative=field('Шаг лимитов труда и инвестиций, % (минимум 1 единица)',10,100),prod=field('Шаг производительности, п. п.',2,30),spare=field('Шаг резерва мощностей, п. п.',5,100);
-   run.type=exp.type='button';run.textContent='Сравнить девять вариантов';exp.textContent='Скачать сравнение CSV';exp.disabled=true;controls.append(run,exp);
+   run.type=exp.type='button';run.id='global-decision-run';exp.id='global-decision-export';relative.id='global-decision-relative';prod.id='global-decision-productivity';spare.id='global-decision-spare';out.id='global-decision-results';run.textContent='Сравнить девять вариантов';exp.textContent='Скачать сравнение CSV';exp.disabled=true;controls.append(run,exp);
    decisionHost.append(h,note,controls,state,out);
    const clearRun=()=>{decisionSerial++;if(decisionWorker){decisionWorker.terminate();decisionWorker=null}decisionReport=null;out.replaceChildren();exp.disabled=true;run.disabled=false;document.dispatchEvent(new CustomEvent('economic-model-invalidate',{detail:{kind:'global-decision-screen'}}));};
    for(const e of [relative,prod,spare])e.oninput=()=>{clearRun();state.textContent='Шаги изменены; выполните новый расчёт.';};
    if(meta&&typeof EconomicModelEvidence!=='undefined'){exp.id='global-decision-export';const ai=EconomicModelEvidence.attach(exp,()=>decisionReport?decisionEvidence(decisionReport,meta):null,state);ai.textContent='Подготовить сравнение для ИИ';}
    const labels={base:'База',laborCap:'Лимит труда',laborProductivity:'Производительность',investment:'Инвестиции',spare:'Резерв мощности'};
-   const taskHost=document.createElement('section');decisionHost.append(taskHost);
+   const taskHost=document.createElement('section');taskHost.id='global-decision-research';decisionHost.append(taskHost);
    for(const e of [relative,prod,spare])e.addEventListener('input',()=>taskHost.replaceChildren());
    run.addEventListener('click',()=>taskHost.replaceChildren());
    const render=x=>{
@@ -350,7 +350,7 @@ const GlobalPlan=(()=>{
     taskHost.replaceChildren();
     if(meta)try{
      const queue=decisionResearch(x,meta),heading=document.createElement('h4'),note=document.createElement('p'),wrap=document.createElement('div'),save=document.createElement('button');
-     heading.textContent='Исследовательские задания по сценарию';note.textContent=queue.note;wrap.className='table-scroll';save.type='button';save.textContent='Скачать постановки задач JSON';
+     heading.textContent='Исследовательские задания по сценарию';note.textContent=queue.note;wrap.className='table-scroll';save.type='button';save.id='global-decision-research-export';save.textContent='Скачать постановки задач JSON';
      const ownerLabels={quality:'Качество',coverage:'Охват данных',discovery:'Поиск данных',planning:'Планирование'},stateLabels={ok:'Нормально',attention:'Требует внимания',waiting:'Ожидание',unknown:'Не подтверждён'};
      taskHost.append(heading,note,wrap,save);
      table(wrap,['Приоритет','Исследование','Контур агента','Статус агента','Что проверить'],queue.tasks.map(a=>[a.priority,a.title,ownerLabels[a.owner],stateLabels[a.agentState],a.action]));
@@ -488,7 +488,7 @@ const GlobalPlan=(()=>{
     h.textContent='Трудовой баланс сценария';note.textContent='Дополнительные человеко-лет за горизонт: потребность '+fmt(labor.target)+', используется '+fmt(labor.actual)+', разрыв '+fmt(labor.gap)+'. Пользовательские коэффициенты и условный рост производительности; не часы труда и не наблюдаемая занятость. Разрыв не равен дефициту кадров. Две таблицы показывают один и тот же труд с разных сторон — их нельзя складывать.';
     for(const el of [periodTable,demandTable,prodTable])el.className='table-scroll';
     const dh=document.createElement('h4'),ph=document.createElement('h4');dh.textContent='По группам конечного спроса';ph.textContent='По производящим группам';
-    exportBtn.type='button';exportBtn.textContent='Скачать трудовой баланс CSV';
+    exportBtn.type='button';exportBtn.id='global-labor-export';exportBtn.textContent='Скачать трудовой баланс CSV';
     laborHost.append(h,note,periodTable,dh,demandTable,ph,prodTable,exportBtn);
     table(periodTable,['Период','Потребность','Использовано','Разрыв','Неисп. лимит','Прямые','Косвенные'],labor.periods.map(a=>[a.year,...[a.target,a.actual,a.gap,a.unusedCap,a.direct,a.indirect].map(fmt)]));
     table(demandTable,['Группа спроса','Потребность','Использовано','Разрыв','Прямые','Косвенные'],labor.demand.map(a=>[a.name,...[a.target,a.actual,a.gap,a.direct,a.indirect].map(fmt)]));

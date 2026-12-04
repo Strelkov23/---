@@ -563,6 +563,48 @@ with sync_playwright() as p:
         page.locator("#global-run").click()
         page.wait_for_function("document.querySelector('#global-status').textContent.includes('Оптимум проверен')",timeout=60000)
         assert page.locator("#global-results tbody tr").count()==3
+        # Full scenario -> labor ledger -> bounded AI evidence -> research draft route.
+        page.wait_for_function("document.querySelectorAll('#global-labor-accounting table').length===3",timeout=60000)
+        assert page.locator("#global-labor-accounting table").nth(0).locator("tbody tr").count()==3
+        assert page.locator("#global-labor-accounting table").nth(1).locator("tbody tr").count()==19
+        with page.expect_download() as labor_csv:
+            page.locator("#global-labor-export").click()
+        assert labor_csv.value.suggested_filename=="global-labor-accounting.csv"
+        assert "Дополнительные человеко-лет" in labor_csv.value.path().read_text(encoding="utf-8-sig")
+        page.locator("#global-labor-export-ai").click()
+        assert page.locator("#gea-model-evidence").is_visible()
+        assert "Сводный трудовой баланс" in page.locator("#gea-model-preview").inner_text()
+        assert "SHA-256" in page.locator("#gea-model-preview").inner_text()
+        page.locator("#gea-model-local-summary").click()
+        assert "без обращения к облачному ИИ" in page.locator("#gea-model-output").inner_text()
+        page.locator("#gea-close").click()
+        page.locator("#global-decision-run").click()
+        page.wait_for_function("document.querySelectorAll('#global-decision-results tbody tr').length===9",timeout=120000)
+        assert page.locator("#global-decision-research tbody tr").count()>=4
+        with page.expect_download() as decision_csv:
+            page.locator("#global-decision-export").click()
+        assert decision_csv.value.suggested_filename=="global-decision-screen.csv"
+        with page.expect_download() as research_json:
+            page.locator("#global-decision-research-export").click()
+        drafts=json.loads(research_json.value.path().read_text(encoding="utf-8-sig"))
+        assert drafts["mode"]=="local_research_drafts"
+        assert len(drafts["tasks"])>=4 and all(x["status"]=="research_needed" for x in drafts["tasks"])
+        manifest=json.loads(Path("data-manifest.json").read_text(encoding="utf-8"))
+        assert drafts["fingerprint"]==manifest["data_fingerprint"]
+        assert drafts["sourceSha256"]==manifest["files"]["sectors.json"]["sha256"]
+        page.locator("#global-decision-export-ai").click()
+        assert page.locator("#gea-model-evidence").is_visible()
+        assert "Базовая постановка" in page.locator("#gea-model-preview").inner_text()
+        page.locator("#gea-close").click()
+        page.locator("#global-decision-productivity").fill("3")
+        assert page.locator("#global-decision-export").is_disabled()
+        assert page.locator("#global-decision-results tbody tr").count()==0
+        assert page.locator("#global-decision-research tbody tr").count()==0
+        assert page.locator("#gea-model-evidence").is_hidden()
+        page.locator("#dyn-laborCap").fill("100001")
+        assert page.locator("#global-labor-export").count()==0
+        assert page.locator("#global-decision-run").count()==0
+        assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
         template=Path("labor-coefficients-template.csv").read_text(encoding="utf-8-sig")
         records=list(csv.reader(io.StringIO(template)))
         for row in records[1:]:
