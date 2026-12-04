@@ -1163,14 +1163,15 @@ function chatPerformanceNote(m){
    const mime=response.headers?.get?.("content-type")||"";
    let answer,interrupted=false,finishReason;
    if(!structured&&/^application\/x-ndjson(?:\s*;|$)/i.test(mime)){
-    const r=await readServerChatStream(response,{signal,onText});answer=r.answer;interrupted=!!r.interrupted;finishReason=r.finishReason;
+    // Buffer archive research until evidence verification; never display raw deltas.
+    const r=await readServerChatStream(response,{signal});answer=r.answer;interrupted=!!r.interrupted;finishReason=r.finishReason;
     if(r.cancelled||signal?.aborted)return {state:"cancelled"};
    }else if(/^application\/json(?:\s*;|$)/i.test(mime)){
     const raw=JSON.parse(await boundedWebText(response,131072));answer=raw?.choices?.[0]?.message?.content;finishReason=raw?.choices?.[0]?.finish_reason;
    }else return {state:"error",code:"invalid"};
    if(signal?.aborted)return {state:"cancelled"};
    if(typeof answer!=="string"||!answer.trim())return {state:"error",code:"invalid"};
-   const truncated=interrupted||answer.length>6000||finishReason==="length";
+   const truncated=interrupted||answer.length>6000||finishReason!=="stop";
    if(structured){
     if(truncated)return {state:"notice",answer:"Структурированный ответ неполный и отклонён.",sources:input.rows};
     const check=validateResearchFindings(answer,input.rows);
@@ -1178,6 +1179,7 @@ function chatPerformanceNote(m){
    }
    const visible=answer.trim().slice(0,6000),check=researchAnswerCheck(visible,input.rows,true);
    const accepted=check.passed&&!truncated;
+   if(accepted&&!signal?.aborted)onText(visible);
    return {state:accepted?"complete":"notice",answer:accepted?visible:"Ответ не принят: автоматическая сверка не пройдена или ответ неполный. Используйте исходные карточки.",sources:input.rows,check,truncated};
   }catch{return signal?.aborted?{state:"cancelled"}:{state:"error",code:"unavailable"};}
  }
@@ -6141,6 +6143,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    if(structured){
     const reply=await engine.chat.completions.create({messages:input.messages,temperature:0,max_tokens:420});
     if(id!==epoch)return;
+    if(reply.choices?.[0]?.finish_reason!=="stop"){status.textContent="Структурированное заключение неполное и отклонено. Исходные карточки сохранены.";return;}
     const checked=C.validateResearchFindings(reply.choices?.[0]?.message?.content||"",input.rows);
     last.context={...last.context,structured_findings:{accepted:checked.ok,reason:checked.reason,findings:checked.findings}};
     if(!checked.ok){status.textContent="Структурированное заключение отклонено: "+checked.reason+". Исходные карточки сохранены. Попробуйте обычное объяснение.";return}if(checked.findings.every(x=>x.type==="limitation")){status.textContent="Недостаточно оснований для содержательного заключения. "+checked.findings.map(x=>x.text).join(" ");return;}
@@ -6152,10 +6155,12 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    }
    const reply=await engine.chat.completions.create({messages:C.prompt(q.value,input.context,input.rows),temperature:0.1,max_tokens:300});
    if(id!==epoch)return;
+   if(reply.choices?.[0]?.finish_reason!=="stop"){status.textContent="Ответ модели неполный и отклонён. Исходные карточки сохранены.";return;}
    const draft=reply.choices?.[0]?.message?.content||"";
    const review=await C.reviewResearchAnswer(draft,q.value,input.context,input.rows,async messages=>{
     status.textContent="Повторная генерация после автоматической сверки…";
     const repaired=await engine.chat.completions.create({messages,temperature:0,max_tokens:300});
+    if(repaired.choices?.[0]?.finish_reason!=="stop")throw Error("Incomplete repair");
     return repaired.choices?.[0]?.message?.content||"";
    },()=>id===epoch);
    if(id!==epoch)return;
