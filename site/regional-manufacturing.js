@@ -137,18 +137,28 @@ const ManufacturingAtlas=(()=>{
  function createCalculator(data,sample){
   const snapshot={groups:(data.groups||[]).map(g=>({...g})),rows:data.rows.map(r=>({...r}))};
   const years=new Map(),cache=new Map(),limit=64;
-  for(const row of snapshot.rows){if(!years.has(row.year))years.set(row.year,[]);years.get(row.year).push(row);}
+  for(const row of snapshot.rows){
+   if(!years.has(row.year))years.set(row.year,new Map());
+   const groups=years.get(row.year);
+   if(!groups.has(row.group))groups.set(row.group,[]);
+   groups.get(row.group).push(row);
+  }
+  const slice=(group,year)=>years.get(year)?.get(group)||[];
   function calc(group,year){
    const key=JSON.stringify([group,year]);
    if(cache.has(key)){const value=cache.get(key);cache.delete(key);cache.set(key,value);return value;}
-   const value=calculate({groups:snapshot.groups,rows:years.get(year)||[]},group,year,sample);
+   const section=sections[sectionOf(snapshot,group)];
+   if(!section)throw Error('Неизвестный раздел ОКВЭД2');
+   const selected=slice(group,year),rows=section.total===group?selected:[...selected,...slice(section.total,year)];
+   const value=calculate({groups:snapshot.groups,rows},group,year,sample);
    if(cache.size>=limit)cache.delete(cache.keys().next().value);
    cache.set(key,value);return value;
   }
   return {calculate:calc,regionalChanges:(g,a,b,t)=>regionalChanges(snapshot,g,a,b,t,sample,calc),
    concentrationRows:(s,y,t)=>concentrationRows(snapshot,s,y,t,sample,calc),
    structuralRows:(s,a,b,t)=>structuralRows(snapshot,s,a,b,t,sample,calc),
-   regionalProfile:(k,y)=>regionalProfile(snapshot,k,y,sample,calc)};
+   regionalProfile:(k,y)=>regionalProfile(snapshot,k,y,sample,calc),
+   geographicConcentration:(g,y)=>geographicConcentration({rows:slice(g,y)},g,y,sample)};
  }
  // Independent, manifest-bound resources can be requested concurrently.
  // Optional mining/energy failures must not invalidate manufacturing.
@@ -367,7 +377,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    const section=sectionPick.value,year=Number($('rm-year').value),key=section+':'+year,gg=groups.filter(g=>g.section===section);
    geoTable.replaceChildren();geoChart.replaceChildren();geoDetail.replaceChildren();geoExport.disabled=true;
    if(!gg.length||!year)return;
-   if(geoCache?.key!==key)geoCache={key,rows:gg.map(g=>({g,...ManufacturingAtlas.geographicConcentration(combined,g.id,year,RegionalStats.sample)}))};
+   if(geoCache?.key!==key)geoCache={key,rows:gg.map(g=>({g,...calculator.geographicConcentration(g.id,year)}))};
    const rows=geoCache.rows,old=geoGroup.value,chosenId=gg.some(g=>g.id===old)?old:groupPick.value;
    geoGroup.replaceChildren(...gg.map(g=>new Option(g.title,g.id)));geoGroup.value=chosenId;
    const available=rows.filter(r=>Number.isFinite(r.hhi)),sorted=[...rows].sort((a,b)=>(b.hhi??-1)-(a.hhi??-1)||a.g.title.localeCompare(b.g.title,'ru'));
