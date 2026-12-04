@@ -5,11 +5,12 @@ const ModelHandoff=(()=>{
   if(!task)return {ready:true,route:null,reason:"Самостоятельный эксперимент; вне маршрута агента."};
   if(!coord||coord.schema!==1||!Array.isArray(coord.rows))return {ready:false,reason:"Нет проверенного отчёта координации."};
   const rows=coord.rows.filter(r=>r.id===task.id);
-  if(rows.length!==1||rows[0].year!==task.year||!Array.isArray(rows[0].routes))return {ready:false,reason:"Контекст исследовательской задачи не совпадает."};
+  const codes=v=>Array.isArray(v)&&v.every(x=>typeof x==="string"&&x.length>0)?JSON.stringify([...new Set(v)].sort()):null;
+  if(rows.length!==1||rows[0].year!==task.year||rows[0].title!==task.diagnostic||rows[0].question!==task.question||codes(task.source_codes)===null||codes(rows[0].source_codes)!==codes(task.source_codes)||!Array.isArray(rows[0].routes))return {ready:false,reason:"Контекст исследовательской задачи не совпадает."};
   const routes=rows[0].routes.filter(r=>r.model===model.id);
   if(routes.length!==1)return {ready:false,reason:"Нет однозначного маршрута модели."};
   const route=routes[0];
-  const ready=task.state==="prepare_assumptions"&&task.models.includes(model.id)&&route.state==="prepare_assumptions"&&route.arithmetic==="reproduced"&&Array.isArray(route.blockers)&&route.blockers.length===0;
+  const ready=task.state==="prepare_assumptions"&&Array.isArray(task.models)&&task.models.includes(model.id)&&route.title===model.title&&route.href===model.href&&route.limit===model.limit&&route.state==="prepare_assumptions"&&route.arithmetic==="reproduced"&&Array.isArray(route.blockers)&&route.blockers.length===0;
   return {ready,route,reason:ready?"Маршрут и арифметика подтверждены; задайте допущения.":"Сначала проверьте диагностику, входы или арифметику."};
  }
  return {gate};
@@ -39,7 +40,9 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
   const state={needs_assumptions:"Входы предварительно проверены; требуются допущения",review_inputs:"Требуется проверка состава входов",missing_inputs:"Нет части входных данных"};
   const taskState={verify_diagnostic:"Сначала сверить диагностический показатель",verify_model_inputs:"Сначала проверить входы моделей",prepare_assumptions:"Подготовить допущения"};
   const draw=()=>{
-   reset();const m=currentModel(),t=currentTask(),preview=$("ma-preview");if(!m)return;
+   reset();const m=currentModel(),t=currentTask(),preview=$("ma-preview");
+   if(task.value&&!t){host.textContent="Запрошенная задача отсутствует в данном снимке. Выберите доступную задачу или самостоятельный эксперимент.";return;}
+   if(!m){host.textContent="Запрошенная модель недоступна для выбранной задачи. Выберите доступную модель.";return;}
    host.textContent=state[m.state]||"Неизвестный статус";
    if(t){add(preview,"p",taskState[t.state]||t.state);add(preview,"p",t.question);add(preview,"p","Основание: "+t.diagnostic+" · "+(t.year??"нет года")+" · "+t.source_codes.join(", "));add(preview,"p",t.limit);}
    add(preview,"h3",m.title);add(preview,"p",m.purpose);add(preview,"p",m.limit);
@@ -57,6 +60,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
   task.onchange=repopulate;model.onchange=()=>{notes.value="";draw();};notes.oninput=draw;
   prepare.onclick=async()=>{
    const t=currentTask(),m=currentModel(),assumptions=notes.value.trim(),id=++seq;report=null;exp.disabled=true;prepare.disabled=true;
+   if(task.value&&!t||!m){host.textContent="Выберите доступную задачу и модель.";return;}
    const gate=ModelHandoff.gate(t,m,coord);
    if(!gate.ready)return;
    if(!assumptions||assumptions.length>3000){host.textContent="Запишите допущения (до 3000 символов); значения не подставляются автоматически.";prepare.disabled=false;return;}
@@ -73,9 +77,14 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
   };
   exp.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="model-research-specification.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
   const query=new URLSearchParams(location.search),requested=query.get("task"),requestedModel=query.get("model");
-  if(requested&&d.tasks.some(t=>t.id===requested))task.value=requested;
+  if(requested){
+   if(!d.tasks.some(t=>t.id===requested))task.add(new Option("Запрошенная задача недоступна",requested));
+   task.value=requested;
+  }
   repopulate();
-  if(requestedModel&&Array.from(model.options).some(o=>o.value===requestedModel)){model.value=requestedModel;draw();}
-  if(requested&&task.value!==requested){prepare.disabled=true;host.textContent="Запрошенная задача отсутствует в данном снимке. Выберите доступную задачу.";}
+  if(requestedModel){
+   if(!Array.from(model.options).some(o=>o.value===requestedModel))model.add(new Option("Запрошенная модель недоступна",requestedModel));
+   model.value=requestedModel;draw();
+  }
  }catch(e){host.textContent="Паспорта расчёта недоступны: "+e.message;}
 });

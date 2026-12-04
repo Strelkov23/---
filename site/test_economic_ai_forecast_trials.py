@@ -34,4 +34,33 @@ class TrialTests(unittest.TestCase):
         rows,d=self.initial();r=row(2014);rows.append(r)
         d=advance(d,source(rows),r["issued"]);r["predictions"]["trend8"]=11
         with self.assertRaises(ValueError):advance(d,source(rows),"2014-01-01T00:00:00+00:00")
+    def test_future_and_backdated_history_are_atomic(self):
+        from copy import deepcopy
+        rows,d=self.initial()
+        saved=deepcopy(d)
+        for ledger,stamp in (
+            (source(rows),"2012-01-01T00:00:00+00:00"),
+            (source(rows+[row(2014,10)]),"2013-12-01T00:00:00+00:00"),
+            (source(rows+[row(2015)]),"2013-12-01T00:00:00+00:00"),
+            ({**source(rows),"built":"2014-01-01T00:00:00+00:00"},"2013-12-01T00:00:00+00:00"),
+        ):
+            with self.assertRaises(ValueError):advance(d,ledger,stamp)
+            self.assertEqual(d,saved)
+    def test_frozen_first_observation_cannot_change(self):
+        from copy import deepcopy
+        rows,d=self.initial()
+        r=row(2014);rows.append(r)
+        advance(d,source(rows),r["issued"])
+        r.update(actual=10,seen="2015-01-01T00:00:00+00:00")
+        advance(d,source(rows),r["seen"])
+        saved=deepcopy(d)
+        for changed in (dict(actual=11),dict(seen="2015-01-02T00:00:00+00:00"),dict(actual=None,seen=None)):
+            corrupt=deepcopy(rows)
+            corrupt[-1].update(changed)
+            with self.assertRaises(ValueError):advance(d,source(corrupt),"2015-01-03T00:00:00+00:00")
+            self.assertEqual(d,saved)
+        equivalent=deepcopy(rows)
+        equivalent[-1]["seen"]="2014-12-31T23:00:00-01:00"
+        advance(d,source(equivalent),"2015-01-03T00:00:00+00:00")
+        self.assertEqual(d["trials"],saved["trials"])
 if __name__=="__main__":unittest.main()

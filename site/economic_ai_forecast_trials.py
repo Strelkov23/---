@@ -3,17 +3,13 @@ One experiment per exact series/horizon/method set; first six eligible target
 periods are enrolled before their outcome, then evaluated without reselection.
 """
 import json
-from datetime import datetime
+from copy import deepcopy
 import provenance
 import economic_ai_forecast_tournament as tournament
-from economic_ai_forecast_memory import finite,period_ok,before
+from economic_ai_forecast_memory import finite,period_ok,before,clock
 FILE="economic-ai-forecast-trials.json"
 TARGETS=6
 NOTE="Кандидат фиксируется до новых целевых периодов. Первые шесть зарегистрированных целей не заменяются при пропусках или ошибках. Подтверждение означает меньшую MAE относительно последнего значения на этой выборке, не статистическую значимость и не автоматическую смену прогноза."
-def clock(s):
-    t=datetime.fromisoformat(s)
-    if t.tzinfo is None:raise ValueError("Missing timezone")
-    return t
 def group(r,methods):
     return (r["code"],r["source"],r["unit"],r["horizon"],tuple(sorted(methods)))
 def empty():return dict(schema=1,note=NOTE,built=None,trials=[])
@@ -42,6 +38,13 @@ def validate(d):
     return True
 def advance(d,source,stamp):
     validate(d);tournament.validate(source);now=clock(stamp)
+    if d["built"] is not None and clock(d["built"])>now:raise ValueError("Trial build time moved backwards")
+    if source["built"] is not None and clock(source["built"])>now:raise ValueError("Tournament build is newer than trial")
+    if any(clock(r["issued"])>now or r["seen"] is not None and clock(r["seen"])>now for r in source["rows"]):raise ValueError("Tournament history is newer than trial")
+    if any(clock(t["selected"])>now or any(clock(r["issued"])>now or r["seen"] is not None and clock(r["seen"])>now for r in t["targets"]) for t in d["trials"]):raise ValueError("Trial history is newer than build")
+    # Commit only after every frozen forecast and observation has been checked.
+    original=d
+    d=deepcopy(d)
     # First score earlier enrolments; never overwrite a first fact.
     known={tournament.key(r):r for r in source["rows"]}
     ids={group(r,r["methods"]) for r in d["trials"]}
@@ -56,6 +59,7 @@ def advance(d,source,stamp):
             observed=known.get(k)
             if not observed:continue
             if observed["issued"]!=r["issued"] or observed["predictions"].get(t["candidate"])!=r["candidate"] or observed["predictions"].get("last")!=r["naive"]:raise ValueError("Frozen forecast changed")
+            if r["actual"] is not None and (observed["actual"]!=r["actual"] or observed["seen"] is None or clock(observed["seen"])!=clock(r["seen"])):raise ValueError("Frozen first observation changed")
             if r["actual"] is None and observed["actual"] is not None:
                 r["actual"]=observed["actual"];r["seen"]=observed["seen"]
         enrolled={r["target"] for r in t["targets"]}
@@ -68,7 +72,9 @@ def advance(d,source,stamp):
             t["targets"].append(dict(origin=r["origin"],target=r["target"],issued=r["issued"],candidate=r["predictions"][t["candidate"]],naive=r["predictions"]["last"],actual=None,seen=None))
             enrolled.add(r["target"])
         t["result"]=result(t)
-    d["built"]=stamp;validate(d);return d
+    d["built"]=stamp;validate(d)
+    original.update(d)
+    return original
 def publish(out,previous,stamp,refresh):
     d=empty();path=previous/FILE
     if path.exists():

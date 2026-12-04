@@ -1146,3 +1146,28 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(zero.base.total,0);assert.ok(zero.rows.every(x=>x.restorationGain===0));
  console.log("Supply criticality: exhaustive disruption and restoration, direct flow exposure, labor and zero capacity");
 }
+
+// Synthetic model handoff: a verified route must refer to the same diagnostic and model passport.
+{
+ const H=require("./modeling-agent.js");
+ const m={id:"balance",title:"Test model",href:"scenario.html",limit:"Conditional",state:"needs_assumptions"};
+ const task={id:"test",year:2025,diagnostic:"Test diagnostic",question:"Test question",source_codes:["A","B"],models:["balance"],state:"prepare_assumptions"};
+ const route={model:m.id,title:m.title,href:m.href,limit:m.limit,state:"prepare_assumptions",arithmetic:"reproduced",blockers:[]};
+ const row={id:task.id,year:task.year,title:task.diagnostic,question:task.question,source_codes:["B","A"],routes:[route]};
+ const gate=(r=modelRow,model=m)=>H.gate(task,model,{schema:1,rows:[r]});
+ const modelRow=row;
+ assert.equal(gate().ready,true);
+ for(const r of [{...row,source_codes:["A"]},{...row,source_codes:null},{...row,title:"Other"},{...row,question:"Other"},{...row,year:2024},{...row,routes:[{...route,href:"other.html"}]},{...row,routes:[{...route,limit:"Other"}]},{...row,routes:[{...route,title:"Other"}]}])assert.equal(gate(r).ready,false);
+ assert.equal(H.gate(null,m,null).ready,true);
+ assert.equal(H.gate({...task,models:null},m,{schema:1,rows:[row]}).ready,false);
+ console.log("Model handoff: diagnostic and model identity checks");
+}
+
+// Synthetic invalid protocol checks; no official observations are supplied.
+{
+ const E=require("./model-executor.js"),hash="a".repeat(64),fingerprint="b".repeat(64),manifest={data_fingerprint:fingerprint,files:{"sectors.json":{sha256:hash}}},entry={sha256:hash,data:null};
+ const saved={schema:1,kind:"executed_model",model:"balance",fingerprint,source:{name:"sectors.json",sha256:hash}};
+ for(const v of [null,{...saved,kind:"other"},{...saved,model:"unknown"},{...saved,schema:2}])assert.throws(()=>E.verify(v,manifest,entry));
+ for(const v of [{...saved,fingerprint:"c".repeat(64)},{...saved,source:{...saved.source,sha256:"c".repeat(64)}},{...saved,source:{...saved.source,name:"price-data.json"}}])assert.equal(E.verify(v,manifest,entry).state,"snapshot_mismatch");
+ console.log("Executed model replay: protocol and snapshot checks");
+}
