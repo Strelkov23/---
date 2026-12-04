@@ -162,7 +162,17 @@ const ManufacturingAtlas=(()=>{
   if(geo.status==='rejected')throw geo.reason;
   return {manufacturing:manufacturing.value,extra:extra.status==='fulfilled'?extra.value:null,extraError:extra.status==='rejected'?String(extra.reason?.message||extra.reason):'',geo:geo.value.data};
  }
- return {calculate,createCalculator,loadArchive,identity,share,quotient,localizationBin,sections,sectionOf,changeBetween,regionalProfile,profileFilter,regionalChanges,orderChanges,concentration,concentrationRows,structuralShift,structuralRows,geographicConcentration,shiftShare,relativeSignal}
+ // Geometry belongs to the verified snapshot, independent of the selected metric.
+ function prepareGeometry(features){
+  let xmin=Infinity,ymin=Infinity,xmax=-Infinity,ymax=-Infinity;
+  for(const f of features)for(const ring of f.rings)for(const [a,b] of ring){xmin=Math.min(xmin,a);xmax=Math.max(xmax,a);ymin=Math.min(ymin,b);ymax=Math.max(ymax,b);}
+  if(![xmin,ymin,xmax,ymax].every(Number.isFinite)||xmax<=xmin||ymax<=ymin)return null;
+  const w=1120,h=620,scale=Math.min(1040/(xmax-xmin),530/(ymax-ymin));
+  const x=v=>40+(1040-scale*(xmax-xmin))/2+(v-xmin)*scale,y=v=>45+(530-scale*(ymax-ymin))/2+(v-ymin)*scale;
+  const paths=features.map(f=>f.rings.map(r=>r.map((p,i)=>(i?'L':'M')+x(p[0]).toFixed(2)+' '+y(p[1]).toFixed(2)).join(' ')+' Z').join(' '));
+  return {w,h,paths};
+ }
+ return {calculate,createCalculator,loadArchive,prepareGeometry,identity,share,quotient,localizationBin,sections,sectionOf,changeBetween,regionalProfile,profileFilter,regionalChanges,orderChanges,concentration,concentrationRows,structuralShift,structuralRows,geographicConcentration,shiftShare,relativeSignal}
 })();
 if(typeof module!=='undefined')module.exports=ManufacturingAtlas;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -382,21 +392,19 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   }
   geoGroup.onchange=drawGeoConcentration;
   const shape=(svg,tag,attrs,label)=>{const e=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);if(label!==undefined)e.textContent=label;svg.append(e);return e};
+  const geometry=ManufacturingAtlas.prepareGeometry(features);
   function renderMap(items,metric,group,options=null){
    const host=$(options?.host||'rm-map');host.replaceChildren();
-   const coords=features.flatMap(f=>f.rings.flat());if(!coords.length)return;
-   let xmin=Infinity,ymin=Infinity,xmax=-Infinity,ymax=-Infinity;for(const [a,b] of coords){xmin=Math.min(xmin,a);xmax=Math.max(xmax,a);ymin=Math.min(ymin,b);ymax=Math.max(ymax,b)}
-   if(xmax<=xmin||ymax<=ymin)return;
-   const w=1120,h=620,scale=Math.min(1040/(xmax-xmin),530/(ymax-ymin));
-   const x=v=>40+(1040-scale*(xmax-xmin))/2+(v-xmin)*scale,y=v=>45+(530-scale*(ymax-ymin))/2+(v-ymin)*scale;
+   if(!geometry)return;
+   const {w,h,paths}=geometry;
    const svg=document.createElementNS(ns,'svg');for(const [k,v] of Object.entries({viewBox:'0 0 '+w+' '+h,width:w,height:h,role:'img','aria-label':group.title+' — '+(options?.label||metricLabels[metric])}))svg.setAttribute(k,v);
    shape(svg,'rect',{width:w,height:h,fill:'#fff'});const by=new Map(items.map(r=>[r.key,r]));
    const thresholds=RegionalMap.classes(items.map(r=>r[metric]));
    const theme=group.section==='B'?'mining':group.section==='D'?'energy':RegionalMap.theme('MFG_'+group.id+'_atlas','',group.title);
    const palette=options?.palette|| (metric==='localization'?['#b74e42','#f0b5a0','#dce8e2','#6eae9b','#176c60']:RegionalMap.palette(theme));
-   for(const f of features){
+   for(const [index,f] of features.entries()){
     const row=counts.get(f.key)===1?by.get(f.key):null,v=row?.[metric],bin=options?options.classify(row):metric==='localization'?ManufacturingAtlas.localizationBin(v):RegionalMap.bin(v,thresholds);
-    const d=f.rings.map(r=>r.map((p,i)=>(i?'L':'M')+x(p[0]).toFixed(2)+' '+y(p[1]).toFixed(2)).join(' ')+' Z').join(' ');
+    const d=paths[index];
     if(!d)continue;
     const p=shape(svg,'path',{d,fill:bin<0?'#deded9':palette[Math.min(bin,palette.length-1)],stroke:select.value===f.code?'#101e26':'#52696e','stroke-width':select.value===f.code?2.5:.7,'fill-rule':'evenodd','data-region':f.code||'',role:'button',tabindex:f.key&&counts.get(f.key)===1?0:-1,'aria-label':f.name+': '+(options?options.format(v):fmtMetric(v,metric))});
     shape(p,'title',{},f.name+' · '+(options?options.format(v):fmtMetric(v,metric)));
