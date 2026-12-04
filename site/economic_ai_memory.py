@@ -71,6 +71,35 @@ def track_backlog(backlog,saved,stamp):
         persistent=sum(r["snapshots"]>1 for r in tracked))
     return tracked,summary
 
+TASK_ACTIONS={
+    "unavailable":("Проверить паспорт источника и доступность штатного канала","Успешная проверенная загрузка по тому же определению"),
+    "overdue":("Проверить срок обновления и новый выпуск","Подтверждена актуальность наблюдения и очередной срок"),
+    "cached":("Проверить причину использования сохранённой копии","Штатная загрузка подтверждена без подмены происхождения"),
+    "partial":("Проверить недостающие периоды и охват","Подтверждён полный ожидаемый охват либо документировано ограничение"),
+    "waiting":("Проверить готовность к плановому обновлению","Проверенный результат после наступления срока")
+}
+def source_tasks(backlog,tracking,stamp):
+    """Read-only recommendations; snapshots are not independent failed requests."""
+    if keys(backlog,"id")!=keys(tracking,"id"):raise ValueError("Source task coverage")
+    tracked={r["id"]:r for r in tracking}
+    now=datetime.fromisoformat(stamp)
+    rows=[]
+    for source in backlog:
+        r=tracked[source["id"]];state=source["state"]
+        if r["state"]!=state or state not in TASK_ACTIONS or type(r["snapshots"]) is not int or r["snapshots"]<1:raise ValueError("Invalid source task state")
+        due=source.get("next_check")
+        try:
+            when=datetime.fromisoformat(due)
+            schedule="scheduled_later" if when.tzinfo is not None and when>now else "due_or_elapsed" if when.tzinfo is not None else "unknown"
+        except (ValueError,TypeError):
+            schedule="unknown"
+        priority=1 if state in ("unavailable","overdue") and r["snapshots"]>=2 else 2 if state in ("unavailable","overdue","partial") else 3
+        action,criterion=TASK_ACTIONS[state]
+        rows.append(dict(id=source["id"],title=source.get("title") or source["id"],group=source.get("group"),
+                         state=state,priority=priority,snapshots=r["snapshots"],first_observed=r["first_observed"],
+                         schedule=schedule,action=action,acceptance=criterion,execution="review_only"))
+    rows.sort(key=lambda r:(r["schedule"]=="scheduled_later",r["priority"],-r["snapshots"],r["id"]))
+    return dict(mode="recommendations_only",rows=rows,counts={str(p):sum(r["priority"]==p for r in rows) for p in (1,2,3)})
 def build(out,previous,stamp):
     if not timestamp(stamp):raise ValueError("Build time must have timezone")
     current=inventory(out)
@@ -116,7 +145,7 @@ def build(out,previous,stamp):
     tracking,summary=track_backlog(backlog,saved,stamp)
     latest["backlog_delta"]=summary
     data=dict(schema=1,built=stamp,note=NOTE,files=files,backlog=backlog,
-              backlog_tracking=tracking,latest=latest,history=[latest]+history[:MAX_HISTORY-1])
+              backlog_tracking=tracking,source_tasks=source_tasks(backlog,tracking,stamp),latest=latest,history=[latest]+history[:MAX_HISTORY-1])
     validate(data)
     return data
 
@@ -146,6 +175,8 @@ def validate(data):
                 raise ValueError("Invalid backlog tracking")
         d=data["latest"].get("backlog_delta",{})
         if d.get("persistent")!=sum(r["snapshots"]>1 for r in tracking):raise ValueError("Invalid persistent count")
+    if "source_tasks" in data:
+        if "backlog_tracking" not in data or data["source_tasks"]!=source_tasks(data["backlog"],data["backlog_tracking"],data["built"]):raise ValueError("Invalid source research tasks")
     for item in data["history"]:
         if "backlog_delta" in item:
             d=item["backlog_delta"]
