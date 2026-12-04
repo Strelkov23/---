@@ -15,3 +15,17 @@ const capped=C.summarize(m,{...p,cap:Array(n).fill(0)},1);A.equal(capped.direct,
 A.ok(rows.some(x=>x[0]==='Лимит конечного спроса'&&x[4]==='Исчерпан'));
 A.ok(html.includes('id="allocation-constraints"'));A.ok(!html.includes('id="allocation-deep" href='));
 console.log('IV allocation: full constraint diagnostics, zero limits and export');
+
+// Synthetic sensitivity experiments: unchanged constraint set and objective.
+{
+ const near=(a,b)=>A.ok(Math.abs(a-b)<1e-6,[a,b]);
+ const x=C.sensitivity(m,p,0,0,10);near(x.actual,10);near(x.estimate,10);near(x.demandChange,10);near(x.newLimit,110);
+ const slack=C.sensitivity(m,p,0,1,1);near(slack.actual,0);near(slack.estimate,0);
+ const limited=C.sensitivity(m,{...p,importLimit:10},0,1,20);near(limited.actual,0); // budget is already reached at the import cap
+ const tight=C.sensitivity(m,{...p,budget:3000,importLimit:1000},0,2,10);near(tight.actual,10);near(tight.estimate,10);
+ const plateau=C.sensitivity(m,p,0,0,3000);A.ok(plateau.actual<plateau.estimate);A.ok(plateau.actual>=0);
+ for(const [i,d] of [[-1,1],[40,1],[0,0],[0,Infinity],[0,10001]])A.throws(()=>C.sensitivity(m,p,0,i,d));
+ A.throws(()=>C.sensitivity(m,p,0,21,1)); // demand limit already at maximum 20%
+ A.equal(p.budget,100);A.equal(p.cap[0],10);
+ console.log('IV allocation: single-limit relaxation, shadow-price bound and unchanged assumptions');
+}
