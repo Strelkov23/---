@@ -150,7 +150,19 @@ const ManufacturingAtlas=(()=>{
    structuralRows:(s,a,b,t)=>structuralRows(snapshot,s,a,b,t,sample,calc),
    regionalProfile:(k,y)=>regionalProfile(snapshot,k,y,sample,calc)};
  }
- return {calculate,createCalculator,identity,share,quotient,localizationBin,sections,sectionOf,changeBetween,regionalProfile,profileFilter,regionalChanges,orderChanges,concentration,concentrationRows,structuralShift,structuralRows,geographicConcentration,shiftShare,relativeSignal}
+ // Independent, manifest-bound resources can be requested concurrently.
+ // Optional mining/energy failures must not invalidate manufacturing.
+ async function loadArchive(manifest,base,get){
+  const [manufacturing,extra,geo]=await Promise.allSettled([
+   Promise.resolve().then(()=>get(manifest,'regional-manufacturing.json',base)),
+   Promise.resolve().then(()=>get(manifest,'regional-mining-energy.json',base)),
+   Promise.resolve().then(()=>get(manifest,'regional-boundaries.geojson',base))
+  ]);
+  if(manufacturing.status==='rejected')throw manufacturing.reason;
+  if(geo.status==='rejected')throw geo.reason;
+  return {manufacturing:manufacturing.value,extra:extra.status==='fulfilled'?extra.value:null,extraError:extra.status==='rejected'?String(extra.reason?.message||extra.reason):'',geo:geo.value.data};
+ }
+ return {calculate,createCalculator,loadArchive,identity,share,quotient,localizationBin,sections,sectionOf,changeBetween,regionalProfile,profileFilter,regionalChanges,orderChanges,concentration,concentrationRows,structuralShift,structuralRows,geographicConcentration,shiftShare,relativeSignal}
 })();
 if(typeof module!=='undefined')module.exports=ManufacturingAtlas;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -164,11 +176,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  const select=$('rm-region'),status=$('rm-status'),source=$('rm-source'),exporter=$('rm-export');
  try{
   const manifest=await Provenance.validateManifest(await load('data-manifest.json'));
-  const manufacturing=await Provenance.get(manifest,'regional-manufacturing.json',root);
-  // An older pinned snapshot may contain only manufacturing; a failed additional
-  // dataset must be visible, not prevent reading the verified original.
-  let extra=null,extraError='';
-  try{extra=await Provenance.get(manifest,'regional-mining-energy.json',root)}catch(e){extraError=String(e.message||e)}
+  const {manufacturing,extra,extraError,geo}=await ManufacturingAtlas.loadArchive(manifest,root,Provenance.get);
   const data=manufacturing.data;
   const groups=[...data.groups.map(g=>({...g,section:'C'})),...(extra?.data.groups||[])];
   const combined={groups,rows:[...data.rows,...(extra?.data.rows||[])]},calculator=ManufacturingAtlas.createCalculator(combined,RegionalStats.sample);
@@ -182,7 +190,6 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    if(d.sha256)source.append(node('p',label+' · SHA-256 исходного ZIP: '+d.sha256));
   }
   if(!combined.rows.length){status.textContent='Нет загруженных наблюдений. Отсутствие данных не означает отсутствие производства.';return}
-  const geo=(await Provenance.get(manifest,'regional-boundaries.geojson',root)).data;
   const years=[...new Set(combined.rows.map(r=>r.year))].sort((a,b)=>b-a);
   const sectionPick=$('rm-section'),groupPick=$('rm-group');
   const sections=ManufacturingAtlas.sections,availableSections=Object.keys(sections).filter(id=>groups.some(g=>g.section===id)&&combined.rows.some(r=>groups.find(g=>g.id===r.group)?.section===id));
