@@ -13,10 +13,18 @@ on:
       - 'site/navigation.py'
       - 'site/layout_audit.py'
       - 'site/release_interface_gate.py'
+      - 'site/interface_audit_comparison.py'
+      - 'site/test_interface_audit_comparison.py'
       - '.github/workflows/expanded-interface-audit.yml'
   workflow_dispatch:
+    inputs:
+      baseline_run_id:
+        description: 'Optional prior expanded interface audit run ID in this repository'
+        required: false
+        type: string
 permissions:
   contents: read
+  actions: read
 jobs:
   interface:
     runs-on: ubuntu-latest
@@ -26,6 +34,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Test matched audit comparison
+        working-directory: site
+        run: python -m unittest test_interface_audit_comparison.py
       - name: Rebuild saved archive without updating sources
         run: |
           unzip -q EconomicsPages.zip -d monitor
@@ -48,6 +59,20 @@ jobs:
           curl --retry 5 --retry-connrefused --fail --silent http://localhost:8765/index.html >/dev/null
           CHROME_BIN=$(command -v google-chrome) python ../layout_audit.py http://localhost:8765/ /tmp/expanded-interface-audit
           python ../release_interface_gate.py /tmp/expanded-interface-audit/report.json --both-themes
+      - name: Download explicitly selected baseline audit
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.baseline_run_id != '' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: expanded-interface-audit
+          path: /tmp/interface-baseline/
+          run-id: ${{ inputs.baseline_run_id }}
+          github-token: ${{ github.token }}
+      - name: Compare baseline and candidate audit
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.baseline_run_id != '' }}
+        working-directory: monitor
+        run: |
+          mkdir -p /tmp/expanded-interface-audit
+          python interface_audit_comparison.py /tmp/interface-baseline/report.json /tmp/expanded-interface-audit/report.json /tmp/expanded-interface-audit/comparison.json
       - name: Preserve findings and screenshots
         if: always()
         uses: actions/upload-artifact@v4
