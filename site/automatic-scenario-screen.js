@@ -23,6 +23,31 @@ function researchLinks(planning,coord){
   return {id:t.id,title:t.diagnostic,year:t.year,routes:relevant.map(r=>({model:r.model,state:r.state,blockers:r.blockers})),state:!relevant.length?'outside_screen':relevant.some(r=>r.state==='prepare_assumptions'&&Array.isArray(r.blockers)&&!r.blockers.length&&r.arithmetic==='reproduced')?'related_experiment':'verify_first'};
  });
 }
+// Factorial contrast: joint loss minus sum of individual losses, in the same model.
+function interaction(rows){
+ const by=new Map(rows.map(r=>[r.id,r]));
+ if(by.size!==rows.length||!['base','import','capacity','joint'].every(k=>by.has(k)))throw Error('Missing stress cases');
+ const base=by.get('base'),ids=base.variants.map(v=>v.id);
+ if(new Set(ids).size!==ids.length||!ids.length)throw Error('Invalid strategies');
+ const keys=['base','import','capacity','joint'];
+ for(const key of keys){
+  const r=by.get(key);
+  if(r.variants.length!==ids.length||new Set(r.variants.map(v=>v.id)).size!==ids.length||!ids.every(id=>r.variants.some(v=>v.id===id)))throw Error('Strategy mismatch');
+  const expected={...base.params,...(key==='import'||key==='joint'?{importLimit:by.get('import').params.importLimit}:{}),...(key==='capacity'||key==='joint'?{spare:by.get('capacity').params.spare}:{})};
+  if(Object.keys(r.params).length!==Object.keys(expected).length||Object.keys(expected).some(k=>r.params[k]!==expected[k]))throw Error('Incompatible stress assumptions');
+ }
+ return ids.map(id=>{
+  const [b,i,c,j]=keys.map(k=>by.get(k).variants.find(v=>v.id===id));
+  const effect=(field,scale)=>{
+   const values=[b,i,c,j].map(v=>v[field]);
+   if(!values.every(finite))throw Error('Nonfinite stress result');
+   const [base,imp,cap,joint]=values;
+   const importLoss=(base-imp)*scale,capacityLoss=(base-cap)*scale,jointLoss=(base-joint)*scale;
+   return {importLoss,capacityLoss,jointLoss,interaction:jointLoss-importLoss-capacityLoss};
+  };
+  return {id,terminalPP:effect('terminalShare',100),cumulativeDemand:effect('cumulativeDemand',1)};
+ });
+}
 function screen(matrix,planning,coord,built,hashes){
  if(!Number.isFinite(Date.parse(built))||!matrix||!Array.isArray(matrix.names)||!matrix.names.length||matrix.names.length>25||new Set(matrix.names).size!==matrix.names.length)throw Error('Invalid screen inputs');
  const tasks=researchLinks(planning,coord),rows=[];
@@ -39,7 +64,7 @@ function screen(matrix,planning,coord,built,hashes){
   rows.push({id:test.id,title:test.title,params:p,variants});
  }
  const base=rows[0];for(const row of rows)for(const v of row.variants){const b=base.variants.find(x=>x.id===v.id);v.deltaPP=100*(v.terminalShare-b.terminalShare);v.deltaDemand=v.cumulativeDemand-b.cumulativeDemand;}
- return {schema:1,built,mode:'deterministic_sensitivity',balanceYear:2021,hashes,note:NOTE,tasks,rows};
+ return {schema:1,built,mode:'deterministic_sensitivity',balanceYear:2021,hashes,note:NOTE,tasks,rows,interaction:interaction(rows)};
 }
 function fromFolder(folder,built){
  const names=['sectors.json','economic-ai-planning.json','agent-coordination.json'];
@@ -55,4 +80,4 @@ if(require.main===module){
  const result=fromFolder(folder,built);
  fs.writeFileSync(path.join(folder,FILE),JSON.stringify(result,null,2));
 }
-module.exports={BASE,CASES,FILE,screen,researchLinks,fromFolder};
+module.exports={BASE,CASES,FILE,screen,researchLinks,fromFolder,interaction};
