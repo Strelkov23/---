@@ -70,4 +70,16 @@ class ForecastMemoryTests(unittest.TestCase):
         self.assertEqual(validate(d),1)
         d["rows"][0]["first_seen"]="2027-01-01T00:15:00+01:00"
         with self.assertRaises(ValueError):validate(d)
+    def test_invalid_new_forecast_does_not_mutate_existing_facts(self):
+        from copy import deepcopy
+        d=advance(empty(),sample(),"2026-01-01T00:00:00+00:00")
+        old=deepcopy(d)
+        bad=sample(110)
+        bad["series"][0]["results"].append(dict(origin="2025",target="2029",horizon=4,point=120,low=140,high=150,selected="trend"))
+        with self.assertRaises(ValueError):
+            advance(d,bad,"2028-01-01T00:00:00+00:00")
+        self.assertEqual(d,old)
+        self.assertIsNone(d["rows"][0]["first_actual"])
+        self.assertIs(advance(d,sample(110),"2028-01-01T00:00:00+00:00"),d)
+        self.assertEqual(d["rows"][0]["first_actual"],110)
 if __name__=="__main__":unittest.main()

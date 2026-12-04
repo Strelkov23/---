@@ -4,6 +4,7 @@ Compare only identical series/source/unit; never tune models using this ledger.
 import json,math,re
 from datetime import datetime, timezone
 from collections import defaultdict
+from copy import deepcopy
 import provenance
 FILE="economic-ai-forecast-memory.json"
 LIMIT=4000
@@ -74,6 +75,9 @@ def advance(d,current,stamp,record_new=True):
         for f in s["results"]:
             if not before(stamp,f["target"]) or f["origin"] not in hist or f["target"] in hist or not all(finite(f[k]) for k in ("point","low","high")):continue
             new.append(dict(code=s["code"],title=s["title"],source=s["source"],unit=s["unit"],origin=f["origin"],target=f["target"],horizon=f["horizon"],method=f["selected"],point=f["point"],low=f["low"],high=f["high"],naive=hist[f["origin"]],issued=stamp,first_actual=None,first_seen=None,latest_actual=None))
+    # Stage changes so an invalid new forecast cannot alter recorded facts.
+    original=d
+    d=deepcopy(d)
     rows=d["rows"];ident={identity(r) for r in rows}
     for r in rows:
         actual=known.get((r["code"],r["source"],r["unit"]),{}).get(r["target"])
@@ -85,7 +89,9 @@ def advance(d,current,stamp,record_new=True):
     # Preserve pending predictions first; old evaluated rows remain in Git.
     rows.sort(key=lambda r:(r["first_actual"] is None,clock(r["issued"]),identity(r)),reverse=True)
     d["dropped"]+=max(0,len(rows)-LIMIT);d["rows"]=rows[:LIMIT];d["summary"]=summarize(d["rows"]);d["built"]=stamp
-    validate(d);return d
+    validate(d)
+    original.update(d)
+    return original
 def publish(out,previous,stamp,refresh):
     d=empty()
     path=previous/FILE
