@@ -1,6 +1,7 @@
 """Bounded memory of reproducible hypothetical experiments, not learned coefficients."""
 import json, math, re, html
 from datetime import datetime
+from pathlib import Path
 import provenance
 FILE="calibration-history.json"
 LIMIT=30
@@ -11,9 +12,19 @@ def stamp(v):
     return d
 def digest(v):
     return provenance.sha(json.dumps(v,sort_keys=True,allow_nan=False,separators=(",",":")).encode())
+MODEL_FILES=("analyst-scenario.js","calibration-experiment.js","calibration-grid-publish.js","dynamic-plan.js")
+def validate_identity(identity):
+    if not isinstance(identity,dict) or set(identity)!={"method","files","fingerprint"} or identity["method"]!="dynamic-2021-grid-v1":raise ValueError("Invalid model identity")
+    files=identity["files"]
+    if not isinstance(files,dict) or set(files)!=set(MODEL_FILES) or any(not isinstance(v,str) or not re.fullmatch("[a-f0-9]{64}",v) for v in files.values()):raise ValueError("Invalid model code hashes")
+    expected=provenance.sha("".join(f"{n}\t{files[n]}\n" for n in MODEL_FILES).encode("ascii"))
+    if identity["fingerprint"]!=expected:raise ValueError("Model fingerprint mismatch")
+    return identity
+
 def validate_grid(g):
     if g.get("schema")!=1 or g.get("mode")!="hypothetical_sensitivity" or g.get("admission")!="not_admitted" or g.get("balanceYear")!=2021:raise ValueError("Invalid experiment")
     stamp(g["built"])
+    if "modelIdentity" in g:validate_identity(g["modelIdentity"])
     if set(g["hashes"])!={"sectors.json"} or not re.fullmatch("[a-f0-9]{64}",g["hashes"]["sectors.json"]):raise ValueError("Invalid digest")
     if g["base"]!={"years":5,"growth":3,"spare":5,"investment":1000,"capitalRatio":3,"depreciation":5,"importLimit":500}:raise ValueError("Unexpected baseline")
     cases=g["cases"]
@@ -51,9 +62,15 @@ def publish(out,previous,built):
         if provenance.file_info(p)!=m["files"].get(FILE):raise ValueError("History checksum mismatch")
         d=json.loads(p.read_bytes())
     g=json.loads((out/"calibration-grid.json").read_bytes())
+    identity=validate_identity(g.get("modelIdentity"))
+    if identity["files"]!={n:provenance.file_info(Path(__file__).resolve().parent/n)["sha256"] for n in MODEL_FILES}:raise ValueError("Current calibration code mismatch")
     if g["hashes"]["sectors.json"]!=provenance.sha((out/"sectors.json").read_bytes()):raise ValueError("Balance mismatch")
     d=advance(d,g,built)
     (out/FILE).write_text(json.dumps(d,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     return d
 def render(d):
-    return '<section><h2>Память экспериментов</h2><p>'+html.escape(NOTE)+'</p><p>Уникальных наборов: '+str(len(d["entries"]))+'; удалено при ротации: '+str(d["dropped"])+'. Повторные расчёты на неизменных данных не дублируются.</p><p><a href="'+FILE+'">История результатов (JSON)</a></p></section>'
+    legacy=sum("modelIdentity" not in e["grid"] for e in d["entries"])
+    versions={e["grid"]["modelIdentity"]["fingerprint"] for e in d["entries"] if "modelIdentity" in e["grid"]}
+    current=d["entries"][0]["grid"].get("modelIdentity") if d["entries"] else None
+    detail=('<p>Отпечаток последнего сохранённого эксперимента: <code>'+html.escape(current["fingerprint"])+'</code>.</p>') if current else ''
+    return '<section><h2>Память экспериментов</h2><p>'+html.escape(NOTE)+'</p><p>Уникальных наборов: '+str(len(d["entries"]))+'; удалено при ротации: '+str(d["dropped"])+'. Повторные расчёты на неизменных данных и коде не дублируются.</p><p>Версий расчётного кода: '+str(len(versions))+'; старых записей без отпечатка кода: '+str(legacy)+'. Отпечаток связывает четыре файла реализации, но не гарантирует идентичность среды выполнения.</p>'+detail+'<p><a href="'+FILE+'">История результатов (JSON)</a></p></section>'

@@ -12,6 +12,24 @@ class CalibrationHistory(unittest.TestCase):
         later["hashes"]["sectors.json"]="b"*64
         C.advance(d,later,later["built"])
         self.assertEqual(len(d["entries"]),2)
+    def test_model_identity_history(self):
+        def identity(token):
+            files={n:token*64 for n in C.MODEL_FILES}
+            return dict(method="dynamic-2021-grid-v1",files=files,
+                        fingerprint=C.provenance.sha("".join(f"{n}\t{files[n]}\n" for n in C.MODEL_FILES).encode("ascii")))
+        legacy=grid()
+        d=C.advance(blank(),legacy,legacy["built"])
+        g=copy.deepcopy(legacy);g["modelIdentity"]=identity("a")
+        C.advance(d,g,g["built"])
+        self.assertEqual(len(d["entries"]),2)
+        C.advance(d,copy.deepcopy(g),g["built"])
+        self.assertEqual(len(d["entries"]),2)
+        changed=copy.deepcopy(g);changed["modelIdentity"]=identity("b")
+        C.advance(d,changed,changed["built"])
+        self.assertEqual(len(d["entries"]),3)
+        tampered=copy.deepcopy(g);tampered["modelIdentity"]["files"][C.MODEL_FILES[0]]="c"*64
+        with self.assertRaises(ValueError):C.validate_grid(tampered)
+        self.assertIn("старых записей без отпечатка кода: 1",C.render(d))
     def test_control(self):
         g=grid();g["cases"][4]["rows"][0]["deltaPP"]=1
         with self.assertRaises(ValueError):C.validate_grid(g)
