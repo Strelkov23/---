@@ -38,6 +38,25 @@ DEMOGRAPHIC_SERIES=(
     ("SL.TLF.TOTL.IN","человек"),
 )
 
+def association_sensitivity(pairs):
+    """Leave-one-year-out sensitivity of the descriptive Pearson coefficient.
+    Not a confidence interval, significance test or causal estimate.
+    """
+    if len(pairs)<11:return dict(state="short_series",tested=0,undefined=0,minimum=None,maximum=None)
+    values=[]
+    undefined=0
+    for i in range(len(pairs)):
+        subset=pairs[:i]+pairs[i+1:]
+        try:
+            r=correlation([x["dependency_change"] for x in subset],[x["labour_growth_pct"] for x in subset])
+        except StatisticsError:
+            undefined+=1
+            continue
+        if not math.isfinite(r):undefined+=1;continue
+        values.append(r)
+    return dict(state="partial" if undefined else "calculated",tested=len(values),undefined=undefined,
+                minimum=min(values) if values else None,maximum=max(values) if values else None)
+
 def demographic_test(data,catalog,end_year):
     """Compare adjacent-year changes within the observation period of a proposal."""
     report={"state":"source_mismatch","through_year":end_year,"r":None,"pairs":[]}
@@ -73,6 +92,7 @@ def demographic_test(data,catalog,end_year):
             report["state"]="constant_series"
         else:
             report.update(state="calculated",r=coefficient)
+            report["sensitivity"]=association_sensitivity(pairs)
     return report
 
 def collect(old,hypotheses,diagnostics,data,catalog,stamp,hashes):
@@ -144,6 +164,16 @@ def render(d):
             parts.append('<p>'+e(reasons[check["state"]])+' Число пар '+e(len(pairs))+'.</p>')
         parts.append('<p>Сопоставлены годовое изменение числа людей 65 лет и старше на 100 жителей в возрасте 15–64 лет и годовой темп прироста всей рабочей силы России. Расчёт использует только соседние годы с наблюдениями по всем трём рядам WDI.</p>'
                      '<p>Возрастной состав рабочей силы отличается от группы 15–64 лет. Миграция и участие в рабочей силе отдельно не учтены. Корреляция не устанавливает причинную связь.</p>')
+        sensitivity=check.get("sensitivity")
+        if sensitivity:
+            if sensitivity["state"]=="short_series":
+                parts.append('<p>Для проверки устойчивости исключением одного года требуется не менее 11 полных пар.</p>')
+            else:
+                lo,hi=sensitivity["minimum"],sensitivity["maximum"]
+                bounds="—" if lo is None or hi is None else format(lo,".3f")+" … "+format(hi,".3f")
+                parts.append('<p>Устойчивость при исключении по одному году: диапазон коэффициентов '+e(bounds)+
+                             ' · рассчитано '+e(sensitivity["tested"])+' · неопределённых '+e(sensitivity["undefined"])+
+                             '. Это анализ чувствительности, не доверительный интервал и не проверка причинности.</p>')
         titles=["Население 65+","Население 15–64","Рабочая сила"]
         links=['<a href="https://api.worldbank.org/v2/country/RUS/indicator/'+code+'?format=json&amp;per_page=200">'+title+'</a>' for (code,_),title in zip(DEMOGRAPHIC_SERIES,titles)]
         parts.append('<p>'+' · '.join(links)+'</p></section>')
