@@ -31,6 +31,41 @@ class ExecutionTests(unittest.TestCase):
             self.assertEqual(failed["rows"][0]["findings"],[])
             result["rows"][0]["taskResolved"]=True
             with self.assertRaises(ValueError):x.validate(result,self.q,self.m)
+    def test_acquisition_shared_allowlist_on_verified_archive(self):
+        # Synthetic WDI archive with scenario and approved sector reference
+        # requests, matching the publisher's combined acquisition policy.
+        import economic_ai_discovery as D
+        import series
+        from copy import deepcopy
+        codes=["SL.TLF.TOTL.IN","NV.AGR.TOTL.KD","NV.IND.MANF.KD"]
+        stamp=self.m["built"]
+        wd=D.blank()
+        wd.update(built=stamp,catalog_status="ok",catalog_checked=stamp,catalog_success=stamp)
+        for code in codes:
+            wd["rows"][code]=dict(url=series.api(code),status="ok",title="Synthetic test series",unit="test",definition="Synthetic fixture, not economic data",values={"2024":42},checked=stamp,success=stamp)
+        wd["planning_priority"]=dict(requested=codes,attempted=codes,populated=codes)
+        D.validate(wd)
+        with tempfile.TemporaryDirectory() as d:
+            raw=json.dumps(wd).encode()
+            (Path(d)/x.WDI).write_bytes(raw)
+            self.m["files"][x.WDI]={"sha256":hashlib.sha256(raw).hexdigest(),"bytes":len(raw)}
+            result=x.execute(d,self.m,self.q)
+            self.assertEqual(result["acquisition"],wd["planning_priority"])
+            self.assertTrue(x.validate(result,self.q,self.m))
+            for bad in (
+                dict(requested=["NV.UNKNOWN.INVALID"],attempted=[],populated=[]),
+                dict(requested=[codes[0],codes[0]],attempted=[],populated=[]),
+                dict(requested=codes,attempted=[codes[0]],populated=[codes[1]]),
+                dict(requested=[codes[0]],attempted=[codes[1]],populated=[]),
+                dict(requested=[{}],attempted=[],populated=[]),
+            ):
+                corrupt=deepcopy(result)
+                corrupt["acquisition"]=bad
+                with self.assertRaises(ValueError):x.validate(corrupt,self.q,self.m)
+            corrupt=deepcopy(result)
+            corrupt["sources"]=[dict(s,state="unavailable",sha256=None) if s["name"]==x.WDI else s for s in corrupt["sources"]]
+            with self.assertRaises(ValueError):x.validate(corrupt,self.q,self.m)
+
     def test_contextual_research_routes(self):
         import regional_manufacturing as R
         from unittest.mock import patch
