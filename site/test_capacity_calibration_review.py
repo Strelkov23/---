@@ -31,6 +31,24 @@ class CapacityReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):self.row(d)
         d=fixture();d["capacity"].append(dict(d["capacity"][-1],year=2026,utilization_pct=100))
         self.assertEqual(self.row(d)["last_year"],2024)
+    def test_stress_thresholds(self):
+        r=self.row(fixture())
+        self.assertEqual([x["state"] for x in r["stress"]],["within_reference","above_reference","above_reference"])
+        self.assertAlmostEqual(r["stress"][0]["required_utilization_pct"],78.75)
+        self.assertEqual(C.stress_test(r,100/3)["state"],"above_reference")
+        self.assertEqual(C.stress_test(r,34)["state"],"above_full")
+        self.assertEqual(C.stress_test(r,0)["state"],"within_reference")
+        for invalid in (-1,101,True,float("nan")):
+            with self.assertRaises(ValueError):C.stress_test(r,invalid)
+    def test_stress_missing_and_summary(self):
+        d=fixture()
+        d["capacity"].extend(dict(r,code="other",utilization_pct=95) for r in fixture()["capacity"])
+        d["capacity"].extend(dict(r,code="missing",utilization_pct=None) for r in fixture()["capacity"])
+        report=C.collect(d,STAMP,{})
+        self.assertEqual(report["stress_summary"][0]["counts"],dict(within_reference=1,above_reference=1,above_full=0,unavailable=1))
+        self.assertEqual(report["stress_summary"][1]["counts"],dict(within_reference=0,above_reference=1,above_full=1,unavailable=1))
+        self.assertTrue(all(x["model_admission"]=="not_admitted" for x in report["rows"]))
+        self.assertIn("Стресс-тест",C.render(report))
     def test_current_peak(self):
         d=fixture();d["capacity"][-1]["utilization_pct"]=90
         self.assertEqual(self.row(d)["conditional_extra_pct"],0)
