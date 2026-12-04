@@ -843,6 +843,19 @@ with sync_playwright() as p:
         assert "Расчёт отклонён" in page.locator("#mx-status").inner_text()
 
 
+        page.locator("#mx-model").select_option("resource")
+        page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
+        for key,value in {"budget":"10","importLimit":"100","spare":"10","maxDemand":"20"}.items():
+            page.locator("#mx-"+key).fill(value)
+        page.locator("#mx-run").click()
+        assert "Расчёт выполнен" in page.locator("#mx-status").inner_text()
+        assert page.locator("#mx-result tbody tr").count()==19
+        with page.expect_download() as resource_download:
+            page.locator("#mx-export").click()
+        resource=json.loads(resource_download.value.path().read_text(encoding="utf-8"))
+        assert resource["model"]=="resource" and resource["result"]["direct"]<=10+1e-6
+        assert resource["result"]["imports"]<=100+1e-6 and resource["result"]["gap"]<=1e-5
+
         page.goto("http://localhost:8765/forecast.html",wait_until="load")
         page.wait_for_function("document.querySelector('#fm-status').textContent!=='Загрузка…'",timeout=45000)
         multivariate=json.loads(Path("forecast.json").read_text(encoding="utf-8"))["multivariate"]
