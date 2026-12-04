@@ -15,7 +15,7 @@ def fixture():
     t["result"]=T.result(t)
     ledger=T.empty();ledger["trials"]=[t]
     competition=C.empty();competition.update(rows=rows,summary=C.summarize(rows))
-    run=dict(horizon=1,selected="last",development={"last":{},"mean3":{}},holdout_folds={m:[dict(origin=str(y-1),target=str(y),actual=10,prediction=p) for y in range(2021,2026)] for m,p in (("last",0),("mean3",10))})
+    run=dict(horizon=1,selected="last",development={"last":{},"mean3":{}},holdout_folds={m:[dict(origin=str(y-1),target=str(y),actual=10,prediction=p,error=p-10) for y in range(2021,2026)] for m,p in (("last",0),("mean3",10))})
     current={"series":[dict(KEY,title="Показатель",history=[{"period":str(y),"value":10} for y in range(2020,2026)],results=[run])]}
     return current,ledger,competition
 class AdaptiveReviewTests(unittest.TestCase):
@@ -31,6 +31,22 @@ class AdaptiveReviewTests(unittest.TestCase):
         self.assertIn("Кандидат на рассмотрение",A.render(A.collect(current,ledger,competition,STAMP,{})))
         current["series"][0]["results"][0]["selected"]="mean3"
         self.assertEqual(self.row(current,ledger,competition)["state"],"already_selected")
+    def test_selected_historical_robustness(self):
+        current,ledger,competition=fixture()
+        run=current["series"][0]["results"][0]
+        for rows in run["holdout_folds"].values():
+            for fold in rows:fold["error"]=fold["prediction"]-fold["actual"]
+        run["selected"]="mean3"
+        report=A.collect(current,ledger,competition,STAMP,{})
+        self.assertEqual(report["historical_robustness"]["descriptive_advantage"],1)
+        self.assertEqual(report["rows"][0]["selected_robustness"]["wins"],5)
+        self.assertEqual(report["rows"][0]["state"],"already_selected")
+        run["selected"]="last"
+        report=A.collect(current,ledger,competition,STAMP,{})
+        self.assertEqual(report["historical_robustness"]["baseline_not_beaten"],1)
+        self.assertEqual(report["rows"][0]["state"],"review_candidate")
+        run["holdout_folds"]["last"][0]["error"]=99
+        with self.assertRaises(ValueError):A.collect(current,ledger,competition,STAMP,{})
     def test_revision_and_missing_data(self):
         current,ledger,competition=fixture()
         for o in current["series"][0]["history"]:o["value"]=0
@@ -39,7 +55,7 @@ class AdaptiveReviewTests(unittest.TestCase):
         self.assertEqual(self.row(current,ledger,competition)["state"],"revision_missing")
     def test_historical_guard(self):
         current,ledger,competition=fixture()
-        for o in current["series"][0]["results"][0]["holdout_folds"]["mean3"]:o["prediction"]=100
+        for o in current["series"][0]["results"][0]["holdout_folds"]["mean3"]:o.update(prediction=100,error=90)
         self.assertEqual(self.row(current,ledger,competition)["state"],"historical_guard")
     def test_no_trial_and_conflicting_evidence(self):
         current,ledger,competition=fixture()
