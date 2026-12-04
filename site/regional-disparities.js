@@ -40,7 +40,23 @@ const RegionalStats=(()=>{
   const d=Math.sqrt(a.reduce((s,v)=>s+(v-ma)**2,0)*b.reduce((s,v)=>s+(v-mb)**2,0));
   return d?Math.max(-1,Math.min(1,pairs.reduce((s,p)=>s+(p.x-ma)*(p.y-mb),0)/d)):null;
  }
- return {sample,stats,panel,pearson};
+ // Spearman's rho is Pearson correlation of average ranks (including ties).
+ function spearman(pairs){
+  if(pairs.length<3||pairs.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))return null;
+  const ranks=values=>{
+   const order=values.map((v,i)=>({v,i})).sort((a,b)=>a.v-b.v),out=Array(values.length);
+   for(let i=0;i<order.length;){
+    let j=i+1;while(j<order.length&&order[j].v===order[i].v)j++;
+    const rank=(i+1+j)/2;
+    for(let k=i;k<j;k++)out[order[k].i]=rank;
+    i=j;
+   }
+   return out;
+  };
+  const x=ranks(pairs.map(p=>p.x)),y=ranks(pairs.map(p=>p.y));
+  return pearson(x.map((v,i)=>({x:v,y:y[i]})));
+ }
+ return {sample,stats,panel,pearson,spearman};
 })();
 if(typeof module!=='undefined')module.exports=RegionalStats;
 
@@ -111,7 +127,8 @@ document.addEventListener('DOMContentLoaded',async()=>{
   if(!t){cross.append(node('p','Выберите второй отличный от первого доступный ряд.'));save(ids);return}
   const aa=RegionalStats.sample(s.values.filter(r=>r.year===Y)).out,bb=RegionalStats.sample(t.values.filter(r=>r.year===Y)).out;
   const points=[...aa].filter(([id])=>bb.has(id)).map(([id,r])=>({id,name:r.region,nameB:bb.get(id).region,x:r.value,y:bb.get(id).value,rawA:r,rawB:bb.get(id)}));
-  cross.append(node('h3','Сопоставление двух показателей · '+Y),node('p','A: '+s.title+' · '+s.unit),node('p','B: '+t.title+' · '+t.unit),link('Первоисточник B',t.source),node('p','Общие территории: '+points.length+' · коэффициент корреляции Пирсона: '+f(RegionalStats.pearson(points))+'. Корреляция не доказывает причинности; абсолютные уровни могут зависеть от размера региона.'));
+  const correlation=RegionalStats.pearson(points),rankCorrelation=RegionalStats.spearman(points);
+  cross.append(node('h3','Сопоставление двух показателей · '+Y),node('p','A: '+s.title+' · '+s.unit),node('p','B: '+t.title+' · '+t.unit),link('Первоисточник B',t.source),node('p','Общие территории: '+points.length+' · коэффициент корреляции Пирсона: '+f(correlation)+' · ранговая корреляция Спирмена: '+f(rankCorrelation)+'. Пирсон характеризует линейную связь, Спирмен — монотонную связь по средним рангам при совпадениях. Оба расчёта невзвешенные, на одной выборке, требуют не менее трёх пар и ненулевой вариации. Корреляция не доказывает причинности; абсолютные уровни могут зависеть от размера региона.'));
   if(!points.length){save(ids);return}
   const sx=RegionalStats.stats(points.map(p=>p.x)),sy=RegionalStats.stats(points.map(p=>p.y));
   const quadrant=p=>(p.x>=sx.median?'A ≥ медианы':'A ниже медианы')+'; '+(p.y>=sy.median?'B ≥ медианы':'B ниже медианы');
@@ -126,7 +143,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
   const counts=new Map();for(const p of points)counts.set(quadrant(p),(counts.get(quadrant(p))||0)+1);
   tbl(cross,['Группа по медианам','Территорий'],[...counts]);
   const detail=node('details','');detail.append(node('summary','Территории и исходные значения'));tbl(detail,['Территория','A · '+s.unit,'B · '+t.unit,'Группа'],points.sort((a,b)=>a.name.localeCompare(b.name,'ru')).map(p=>[p.name,f(p.x),f(p.y),quadrant(p)]));cross.append(detail);
-  crossCSV.disabled=false;crossCSV.onclick=()=>csv('regional-cross-'+Y+'.csv',[['Ключ территории','Территория A','Территория B','Год','Код A','Показатель A','Единица A','Значение A','Код B','Показатель B','Единица B','Значение B','Группа','Медиана A','Медиана B','Источник A','Источник B','Лист A','Строка A','Столбец A','Лист B','Строка B','Столбец B','Примечание A','Примечание B'],...points.map(p=>[p.id,p.name,p.nameB,Y,s.code,s.title,s.unit,p.x,t.code,t.title,t.unit,p.y,quadrant(p),sx.median,sy.median,s.source,t.source,p.rawA.sheet,p.rawA.row,p.rawA.column,p.rawB.sheet,p.rawB.row,p.rawB.column,p.rawA.note,p.rawB.note])]);save(ids)
+  crossCSV.disabled=false;crossCSV.onclick=()=>csv('regional-cross-'+Y+'.csv',[['Ключ территории','Территория A','Территория B','Год','Код A','Показатель A','Единица A','Значение A','Код B','Показатель B','Единица B','Значение B','Группа','Медиана A','Медиана B','Источник A','Источник B','Лист A','Строка A','Столбец A','Лист B','Строка B','Столбец B','Примечание A','Примечание B','Пар наблюдений','Пирсон','Спирмен'],...points.map(p=>[p.id,p.name,p.nameB,Y,s.code,s.title,s.unit,p.x,t.code,t.title,t.unit,p.y,quadrant(p),sx.median,sy.median,s.source,t.source,p.rawA.sheet,p.rawA.row,p.rawA.column,p.rawB.sheet,p.rawB.row,p.rawB.column,p.rawA.note,p.rawB.note,points.length,correlation??'',rankCorrelation??''])]);save(ids)
  }
  try{
   catalog=(await load('historical.json')).series.filter(s=>s.regions>=3);
