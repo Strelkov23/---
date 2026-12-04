@@ -60,4 +60,20 @@ class SectorTests(unittest.TestCase):
         self.assertEqual(rows["NV.AGR.EMPL.KD"]["count"],2)
         self.assertIsNone(rows["AG.LND.ARBL.ZS"]["value"])
         self.assertEqual(rows["AG.LND.ARBL.ZS"]["count"],0)
+class ClassificationCoverageTests(unittest.TestCase):
+    def test_explicit_codes_and_missing(self):
+        import classification_coverage as c
+        def row(id,code,cl,values):
+            return dict(id=id,code=code,classification=cl,title=id,unit="т",frequency="годовая",source="https://rosstat.gov.ru/",values=[dict(period=str(2020+i),value=v) for i,v in enumerate(values)])
+        result=c.create({"series":[row("zero","26.1","ОКВЭД2",[0,None]),row("empty","A","ОКВЭД2",[]),row("old","A","ОКВЭД ред. 1.1",[1]),row("product","26.1","ОКПД2 (код источника)",[4]),row("unknown","04","ОКВЭД2",[1])]})
+        sections={r["section"]:r for r in result["sections"]}
+        self.assertEqual(len(sections),21)
+        self.assertEqual(sections["C"]["observations"],1)
+        self.assertEqual(sections["C"]["numeric_series"],1)
+        self.assertEqual(sections["A"]["state"],"empty_series")
+        self.assertEqual(sections["B"]["state"],"not_indexed")
+        self.assertEqual([x["id"] for x in result["products"]],["product"])
+        self.assertEqual([x["id"] for x in result["unmapped_activity"]],["unknown"])
+        self.assertIn("industrial.html?ind-series=zero",c.render(result))
+        self.assertNotIn("ind-series=old",c.render(result))
 if __name__=="__main__":unittest.main()

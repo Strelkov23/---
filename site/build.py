@@ -300,6 +300,8 @@ with m.connect() as finance_db:
     import finance_workbooks
     finance_workbooks.publish(page,out,finance_workbooks.sync(finance_db,m.now(),"--refresh" in sys.argv,finance_check["files"]))
 sector_passports.publish(out)
+import classification_coverage
+classification_coverage.publish(page,out)
 financial_state.publish(page,out)
 cost_structure.publish(page,out)
 import rosstat_workbooks
