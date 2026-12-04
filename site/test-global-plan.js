@@ -124,3 +124,13 @@ assert.ok(laborGrid.rows.every(x=>!x.error));near(laborGrid.rows[4].score,lab.sc
 const laborFrontier=G.laborAlternatives(laborGrid);assert.equal(laborFrontier.verified,9);assert.ok(laborFrontier.frontier.length>0&&laborFrontier.frontier.every(x=>x.score>=lab.score-x.tolerance-lab.tolerance));
 const reverseGrid=G.jointSensitivity(m,laborP,'cumulative','laborProductivity',2,'laborCap',10,'absolute');assert.deepEqual(G.laborAlternatives(reverseGrid).frontier.map(x=>[x.cap,x.productivity]),laborFrontier.frontier.map(x=>[x.cap,x.productivity]));
 assert.throws(()=>G.laborAlternatives({...laborGrid,rows:laborGrid.rows.map((x,i)=>i===4?{...x,error:'failed'}:x)}));assert.throws(()=>G.laborAlternatives(joint));
+
+// Unified one-factor decision screen: identical objective, resource assumptions and calendar.
+const decisionSteps={relative:10,productivity:2,spare:5};const decision=G.decisionScreen(m,laborP,'cumulative',decisionSteps);
+assert.equal(decision.rows.length,9);assert.ok(decision.rows.every(x=>x.state==='verified'));near(decision.base.score,lab.score);
+assert.ok(decision.rows.every(x=>x.dir===0||x.dir*x.delta>=-x.tolerance-lab.tolerance));
+assert.ok(decision.rows.every(x=>x.fixed===null||x.fixed<=x.score+x.tolerance+lab.tolerance));
+for(const x of decision.rows.slice(1)){const keys=Object.keys(x.assumptions).filter(k=>x.assumptions[k]!==decision.base.assumptions[k]);assert.ok(keys.length<=1);}
+assert.throws(()=>G.decisionScreen(m,p,'cumulative',decisionSteps));assert.throws(()=>G.decisionScreen(m,laborP,'cumulative',{...decisionSteps,relative:0}));
+const decisionPacket=G.decisionEvidence(decision,metaLabor);assert.equal(decisionPacket.cards.length,3);assert.equal(assistant.serverKnowledgePlan('Сравни результаты.',decisionPacket.cards,[],false,true).sources.length,3);
+assert.throws(()=>G.decisionEvidence(decision,{...metaLabor,sha256:'bad'}));assert.throws(()=>G.decisionEvidence({...decision,rows:decision.rows.map((x,i)=>i===1?{...x,delta:x.delta+10}:x)},metaLabor));
