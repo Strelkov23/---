@@ -134,3 +134,10 @@ for(const x of decision.rows.slice(1)){const keys=Object.keys(x.assumptions).fil
 assert.throws(()=>G.decisionScreen(m,p,'cumulative',decisionSteps));assert.throws(()=>G.decisionScreen(m,laborP,'cumulative',{...decisionSteps,relative:0}));
 const decisionPacket=G.decisionEvidence(decision,metaLabor);assert.equal(decisionPacket.cards.length,3);assert.equal(assistant.serverKnowledgePlan('Сравни результаты.',decisionPacket.cards,[],false,true).sources.length,3);
 assert.throws(()=>G.decisionEvidence(decision,{...metaLabor,sha256:'bad'}));assert.throws(()=>G.decisionEvidence({...decision,rows:decision.rows.map((x,i)=>i===1?{...x,delta:x.delta+10}:x)},metaLabor));
+
+// Local research worklist: no claim of completed agent execution or calibrated parameters.
+const agentMeta={...metaLabor,agentSha256:'c'.repeat(64),agentStates:{quality:'ok',coverage:'attention',discovery:'waiting',planning:'ok'}};
+const researchDraft=G.decisionResearch(decision,agentMeta);assert.equal(researchDraft.mode,'local_research_drafts');assert.equal(researchDraft.agentSha256,agentMeta.agentSha256);assert.ok(researchDraft.tasks.length>=4&&researchDraft.tasks.every(x=>x.status==='research_needed'));assert.equal(researchDraft.tasks.find(x=>x.id==='decision-labor').agentState,'attention');
+const unknownAgent=G.decisionResearch(decision,metaLabor);assert.equal(unknownAgent.agentSha256,null);assert.ok(unknownAgent.tasks.every(x=>x.agentState==='unknown'));
+const badCase={...decision,rows:decision.rows.map((x,i)=>i===1?{...x,state:'error',error:'failed'}:x)};assert.ok(G.decisionResearch(badCase,agentMeta).tasks.some(x=>x.id==='decision-arithmetic'&&x.priority===1));
+assert.throws(()=>G.decisionResearch(decision,{...agentMeta,fingerprint:'invalid'}));
