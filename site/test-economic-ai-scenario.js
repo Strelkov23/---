@@ -1146,3 +1146,19 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(zero.base.total,0);assert.ok(zero.rows.every(x=>x.restorationGain===0));
  console.log("Supply criticality: exhaustive disruption and restoration, direct flow exposure, labor and zero capacity");
 }
+
+// Synthetic model handoff: a verified route must refer to the same diagnostic and model passport.
+{
+ const H=require("./modeling-agent.js");
+ const m={id:"balance",title:"Test model",href:"scenario.html",limit:"Conditional",state:"needs_assumptions"};
+ const task={id:"test",year:2025,diagnostic:"Test diagnostic",question:"Test question",source_codes:["A","B"],models:["balance"],state:"prepare_assumptions"};
+ const route={model:m.id,title:m.title,href:m.href,limit:m.limit,state:"prepare_assumptions",arithmetic:"reproduced",blockers:[]};
+ const row={id:task.id,year:task.year,title:task.diagnostic,question:task.question,source_codes:["B","A"],routes:[route]};
+ const gate=(r=modelRow,model=m)=>H.gate(task,model,{schema:1,rows:[r]});
+ const modelRow=row;
+ assert.equal(gate().ready,true);
+ for(const r of [{...row,source_codes:["A"]},{...row,source_codes:null},{...row,title:"Other"},{...row,question:"Other"},{...row,year:2024},{...row,routes:[{...route,href:"other.html"}]},{...row,routes:[{...route,limit:"Other"}]},{...row,routes:[{...route,title:"Other"}]}])assert.equal(gate(r).ready,false);
+ assert.equal(H.gate(null,m,null).ready,true);
+ assert.equal(H.gate({...task,models:null},m,{schema:1,rows:[row]}).ready,false);
+ console.log("Model handoff: diagnostic and model identity checks");
+}
