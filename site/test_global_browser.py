@@ -262,6 +262,17 @@ with sync_playwright() as p:
         assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
         page.goto("http://localhost:8765/analyst-cockpit.html",wait_until="load")
         page.wait_for_function("document.querySelector('#ac-versions').textContent==='2'",timeout=45000)
+        page.wait_for_function("!document.querySelector('#ac-quick-grid button').disabled",timeout=45000)
+        for state in ("ready","review","waiting"):
+            quick=page.locator("#ac-quick-grid button[data-ac-quick='"+state+"']")
+            expected=int(quick.locator("strong").inner_text())
+            quick.click()
+            assert page.locator("#ac-autonomy-filter").input_value()==state
+            assert page.locator("#ac-autonomy-cards article").count()==expected
+            assert page.locator("#ac-autonomy-cards article[data-state='"+state+"']").count()==expected
+        page.locator("#ac-autonomy-filter").select_option("all")
+        assert page.locator("#ac-autonomy-cards article").count()==6
+        assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
         page.locator("#ac-year").select_option(str(year+1))
         assert page.locator("#ac-table tbody tr").count()==1
         assert page.locator("#analyst-cockpit .ac-route a").count()==5

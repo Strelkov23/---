@@ -115,6 +115,20 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
  const filter=document.getElementById('ac-autonomy-filter'),count=document.getElementById('ac-autonomy-count');
  let seq=0,cards=[];
+ const quick=[...document.querySelectorAll('#ac-quick-grid button[data-ac-quick]')],quickCaption=document.getElementById('ac-quick-caption');
+ const drawQuick=verified=>{
+  for(const b of quick){
+   b.querySelector('strong').textContent=verified?String(cards.filter(r=>r.state===b.dataset.acQuick).length):'—';
+   b.disabled=!verified||!filter;
+  }
+  if(quickCaption)quickCaption.textContent=verified?'Состояние '+cards.length+' модулей по опубликованному архиву; не индикатор работы в реальном времени.':'Архив не подтверждён. Сводка недоступна.';
+ };
+ for(const b of quick)b.onclick=()=>{
+  if(!filter||b.disabled)return;
+  filter.value=b.dataset.acQuick;draw();
+  filter.focus({preventScroll:true});
+  filter.scrollIntoView({block:'center'});
+ };
  const draw=()=>{
   host.replaceChildren();
   const shown=AnalystCockpit.filterAutonomy(cards,filter?.value||'all');
@@ -131,6 +145,8 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  if(filter)filter.onchange=draw;
  const read=async()=>{
   const token=++seq;reload.disabled=true;status.textContent='Проверяем отчёты опубликованного снимка…';
+  for(const b of quick){b.disabled=true;b.querySelector('strong').textContent='—'}
+  if(quickCaption)quickCaption.textContent='Проверяем опубликованные отчёты…';
   let reports={},manifest=null;
   try{
    manifest=await Provenance.validateManifest(await load('data-manifest.json'));
@@ -139,7 +155,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    reports=Object.fromEntries(settled.filter(x=>x.status==='fulfilled').map(x=>x.value));
   }catch{}
   if(token!==seq)return;
-  cards=AnalystCockpit.autonomy(reports);draw();
+  cards=AnalystCockpit.autonomy(reports);draw();drawQuick(!!manifest&&Object.keys(reports).length>0);
   if(filter)filter.disabled=false;
   status.textContent=manifest?'Проверено отчётов: '+Object.keys(reports).length+' из '+cards.length+'. Данные архива, не состояние процессов в реальном времени.':'Архив не удалось проверить. Результаты не подтверждены.';
   reload.disabled=false;
