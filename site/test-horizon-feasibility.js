@@ -119,3 +119,24 @@ assert.throws(()=>H.calculate(m,{...p,totalBudget:-1},R.solve));
  const checked=H.calculate(m,p,R.solve);near(checked.beta,.5);assert.ok(checked.gap<=1e-6);
  console.log('Horizon certificate rejects malformed, infeasible and falsely certified solver results');
 }
+
+// Synthetic receipts: annual budgets and timing must agree with the requested variant.
+{
+ const C=require('./horizon-calendar.js'),inputs={...p,spare:0,floors:[0,0,100],budgets:[20,0,7],depreciation:100};
+ const changes=[
+  r=>({...r,gap:-1}),
+  r=>({...r,upper:r.beta+1}),
+  r=>({...r,rows:r.rows.map((x,i)=>i===0?{...x,period:2}:x)}),
+  r=>({...r,rows:r.rows.map((x,i)=>i===0?{...x,budget:x.budget+1}:x)}),
+  r=>({...r,rows:r.rows.map((x,i)=>i===0?{...x,investment:-1}:x)}),
+  r=>({...r,rows:r.rows.map((x,i)=>i===0?{...x,investment:x.budget+1}:x)}),
+  r=>({...r,rows:r.rows.map((x,i)=>i===2?{...x,investment:1}:x)}),
+  r=>({...r,rows:r.rows.map((x,i)=>i===0?{...x,commissioned:1}:x)}),
+  r=>({...r,rows:r.rows.map((x,i)=>i===2?{...x,actual:x.actual+1}:x)}),
+  r=>({...r,rows:r.rows.map((x,i)=>i===1?{...x,target:NaN}:x)})
+ ];
+ for(const change of changes){const r=C.compare(m,inputs,R.solve,(...args)=>change(H.calculate(...args)));assert.ok(r.rows.every(x=>x.state==='unavailable'&&x.beta===null&&x.deltaPP===null));}
+ assert.throws(()=>C.envelopes({...inputs,budgets:Array(3)}));
+ assert.ok(C.compare(m,inputs,R.solve,H.calculate).rows.every(x=>x.state==='calculated'));
+ console.log('Investment calendar integrity: invalid receipts rejected, valid comparisons preserved');
+}
