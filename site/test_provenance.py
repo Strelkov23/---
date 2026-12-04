@@ -33,3 +33,24 @@ class ProvenanceTests(unittest.TestCase):
             for name in ("a.json\n","/a.json","regional-data/../a.json","a.txt","https://example.org/a.json"):
                 self.assertFalse(p.valid_path(name))
             p.validate(out,dict(schema="1",files={"a.json":good},data_fingerprint=p.fingerprint({"a.json":good})))
+
+    def test_shared_project_contract(self):
+        import project_data_contract as c
+        with tempfile.TemporaryDirectory() as d:
+            out=Path(d)
+            names={n for group in c.GROUPS.values() for n in group}
+            names.update(("compare.json","capital-data.json","forecast.json","price-data.json"))
+            for name in names:
+                (out/name).write_text("{}",encoding="utf-8")
+            contract=c.publish(out)
+            self.assertEqual(set(contract["projects"]),{"overview","fasp"})
+            manifest=p.create(out,"2026-12-04")
+            p.validate(out,manifest)
+            self.assertTrue(c.verify(out,manifest))
+            bad=dict(manifest,files={**manifest["files"]})
+            del bad["files"]["sectors.json"]
+            with self.assertRaises(ValueError):c.verify(out,bad)
+            (out/"sectors.json").write_text('{"changed":true}',encoding="utf-8")
+            with self.assertRaises(ValueError):c.verify(out,manifest)
+            (out/"sectors.json").unlink()
+            with self.assertRaises(ValueError):c.publish(out)
