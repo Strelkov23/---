@@ -123,6 +123,7 @@ def run():
     report=[]
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=os.environ.get("CHROME_BIN","/usr/bin/google-chrome"),args=["--no-sandbox","--disable-dev-shm-usage"])
+        browser_version=browser.version
         verify_contrast_probe(browser)
         for width,height in ((320,800),(390,844),(768,1024),(1440,900)):
             context=browser.new_context(viewport={"width":width,"height":height},device_scale_factor=1)
@@ -156,6 +157,12 @@ def run():
             context.close()
         browser.close()
     (OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+    # These workflows serve the built public folder locally. Bind the report
+    # to that folder, not a purported remote deployment.
+    if urlsplit(ROOT).hostname in ("localhost","127.0.0.1") and (Path.cwd()/"data-manifest.json").is_file():
+        from interface_audit_receipt import publish as publish_receipt
+        receipt=publish_receipt(OUT,Path.cwd(),Path(__file__),browser_version,os.environ.get("AUDIT_BOTH_THEMES")=="1")
+        print(json.dumps({"audit_receipt":receipt},ensure_ascii=False))
     hard=[r for r in report if r.get("audit_error") or r["errors"] or r.get("documentWidth",0)>r.get("viewport",0)+3 or r.get("uncontainedTables",0) or r.get("outside") or r.get("contrastIssues")]
     dark=[r for r in report if r.get("dark") and (r["dark"]["documentWidth"]>r["dark"]["viewport"]+3 or r["dark"]["uncontainedTables"] or r["dark"]["outside"] or r["dark"].get("contrastIssues"))]
     svg=[r for r in report if r.get("svgIssues")]

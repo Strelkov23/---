@@ -126,6 +126,7 @@ jobs:
           node test-project-search.js
           python3 test_global_reference.py
           python3 test_release_interface_gate.py
+          python3 -m unittest test_interface_audit_receipt.py
       - name: Build from the saved archive without refreshing sources
         run: |
           mkdir -p monitor/data
