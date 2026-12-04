@@ -76,9 +76,16 @@ def collect(current,ledger,competition,stamp,hashes):
                         r["historical"]=historical(run,c)
                         if not r["historical"] or not r["historical"]["better"]:r["state"]="historical_guard"
                         else:r["state"]="already_selected" if c==run["selected"] else "review_candidate"
+            # Describe the currently selected method on its own matched historical
+            # holdout. Never use this result to change the prospective trial gates.
+            folds=run.get("holdout_folds",{})
+            selected=run["selected"]
+            r["selected_robustness"]=forecast.paired_review(folds[selected],folds["last"]) if selected in folds and "last" in folds else None
             rows.append(r)
     counts=Counter(r["state"] for r in rows)
-    return dict(schema=1,built=stamp,note=NOTE,hashes=hashes,counts={k:counts[k] for k in STATES},rows=rows)
+    robustness=Counter(r["selected_robustness"]["status"] if r["selected_robustness"] else "unavailable" for r in rows)
+    return dict(schema=1,built=stamp,note=NOTE,hashes=hashes,counts={k:counts[k] for k in STATES},
+                historical_robustness={k:robustness[k] for k in ("descriptive_advantage","fragile_advantage","baseline_not_beaten","unavailable")},rows=rows)
 def publish(out,stamp):
     names=("forecast.json",trials.FILE,tournament.FILE)
     raw={n:(out/n).read_bytes() for n in names}
@@ -92,8 +99,13 @@ def render(d):
         return "—" if s is None else f'{s["candidate_mae"]:.5g} / {s["baseline_mae"]:.5g} (n={s["n"]})'
     parts=['<section class="mast"><h1>Адаптация прогнозных моделей</h1><p>'+e(NOTE)+'</p><p><a href="forecast.html">Действующие прогнозы</a> · <a href="'+FILE+'">Отчёт JSON</a></p><div class="metrics">']
     for k in STATES:parts.append('<div class="metric"><b>'+e(d["counts"][k])+'</b><span>'+e(LABELS[k])+'</span></div>')
-    parts.append('</div></section><section><h2>Проверка кандидатов</h2><p>MAE кандидата / MAE последнего значения в исходных единицах. Не сравнивайте разные ряды по абсолютной величине ошибки.</p><div class="table-scroll"><table><thead><tr><th>Ряд и горизонт</th><th>Текущий метод</th><th>Кандидат</th><th>Первая редакция</th><th>Текущая редакция</th><th>Исторический барьер</th><th>Состояние</th></tr></thead><tbody>')
+    parts.append('</div></section>')
+    robustness_labels={"descriptive_advantage":"Преимущество устойчиво к исключению одной точки","fragile_advantage":"Преимущество зависит от контрольной точки","baseline_not_beaten":"Нет преимущества над последним значением","unavailable":"Нет парной проверки"}
+    parts.append('<section><h2>Устойчивость действующих прогнозов</h2><p>Пять контрольных точек из последней редакции статистики. Сравнение с последним значением на одинаковых датах; исключение одной точки — диагностический тест, не статистическая значимость и не основание автоматической смены метода.</p><div class="metrics">')
+    for k,n in d.get("historical_robustness",{}).items():
+        parts.append('<div class="metric"><b>'+e(n)+'</b><span>'+e(robustness_labels[k])+'</span></div>')
+    parts.append('</div></section><section><h2>Проверка кандидатов</h2><p>MAE кандидата / MAE последнего значения в исходных единицах. Не сравнивайте разные ряды по абсолютной величине ошибки.</p><div class="table-scroll"><table><thead><tr><th>Ряд и горизонт</th><th>Текущий метод</th><th>Кандидат</th><th>Первая редакция</th><th>Текущая редакция</th><th>Исторический барьер</th><th>Устойчивость действующего метода</th><th>Состояние</th></tr></thead><tbody>')
     for r in d["rows"]:
-        values=(r["title"]+" · "+r["unit"]+" · "+str(r["horizon"]),label(r["selected"]),label(r["candidate"]),score(r["first_vintage"]),score(r["current_vintage"]),score(r["historical"]),LABELS[r["state"]])
+        values=(r["title"]+" · "+r["unit"]+" · "+str(r["horizon"]),label(r["selected"]),label(r["candidate"]),score(r["first_vintage"]),score(r["current_vintage"]),score(r["historical"]),robustness_labels[r["selected_robustness"]["status"]] if r.get("selected_robustness") else "Нет парной проверки",LABELS[r["state"]])
         parts.append('<tr>'+''.join('<td>'+e(v)+'</td>' for v in values)+'</tr>')
     return ''.join(parts)+'</tbody></table></div></section>'
