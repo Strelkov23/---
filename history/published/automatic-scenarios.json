@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "built": "2026-12-04T06:49:00+00:00",
+  "built": "2026-12-04T07:07:24+00:00",
   "mode": "deterministic_sensitivity",
   "balanceYear": 2021,
   "hashes": {
     "sectors.json": "e7844b2c8c1a9db43c83ffa85b26469e8b20dd06582aa30d4015526b54966ca2",
-    "economic-ai-planning.json": "2401d6c90395052293ba47712ed29c287f8b0b8ab619f0f996de89665107f3d4",
-    "agent-coordination.json": "b0626d344232f5d1614d9c62a5044f9b61808e8780b388cae40f07c59fa26381"
+    "economic-ai-planning.json": "7fd3871242c77e0eb31b3143b8a30b8d54e122f50e6154e36f3c886f3edefca4",
+    "agent-coordination.json": "02c944f06d3cca73c4db288bb5ad8d2fbdfc06ce3ad1ab8ef14cb8687fd0d8e9"
   },
   "note": "Условный эксперимент на межотраслевом балансе 2021 года, а не прогноз ВВП, рекомендация политики или подтверждение общего плана. Численные допущения фиксированы для сравнения и не выводятся из новостей или статистического сигнала. Базовое производство предполагается обеспеченным. Трудовые, финансовые и физические ограничения не проверены.",
   "tasks": [
@@ -1084,6 +1084,53 @@
           "deltaDemand": -11261.585499251767
         }
       ]
+    }
+  ],
+  "interaction": [
+    {
+      "id": "output",
+      "terminalPP": {
+        "importLoss": 10.93324079922203,
+        "capacityLoss": 0,
+        "jointLoss": 10.93324079922203,
+        "interaction": 0
+      },
+      "cumulativeDemand": {
+        "importLoss": 11261.585499251767,
+        "capacityLoss": 910.329586794116,
+        "jointLoss": 11261.585499251767,
+        "interaction": -910.329586794116
+      }
+    },
+    {
+      "id": "gap",
+      "terminalPP": {
+        "importLoss": 10.93324079922203,
+        "capacityLoss": 0,
+        "jointLoss": 10.93324079922203,
+        "interaction": 0
+      },
+      "cumulativeDemand": {
+        "importLoss": 11261.585499251767,
+        "capacityLoss": 910.3265735769128,
+        "jointLoss": 11261.585499251767,
+        "interaction": -910.3265735769128
+      }
+    },
+    {
+      "id": "maximin",
+      "terminalPP": {
+        "importLoss": 10.93324079922203,
+        "capacityLoss": 0,
+        "jointLoss": 10.93324079922203,
+        "interaction": 0
+      },
+      "cumulativeDemand": {
+        "importLoss": 11261.585499251767,
+        "capacityLoss": 910.3072814591251,
+        "jointLoss": 11261.585499251767,
+        "interaction": -910.3072814591251
+      }
     }
   ]
 }
