@@ -282,7 +282,7 @@ class AgentTests(unittest.TestCase):
         lit=dict(topic="Growth",inputs=[dict(code="A")],matched=3,papers=[dict(doi="10.1234/1"),dict(doi="10.1234/2"),dict(doi="10.1234/3")],state="review_full_text")
         unrelated=dict(lit,topic="Other",inputs=[dict(code="AA")])
         agents=dict(statistical_dossiers=dict(rows=[sig]),literature_dossiers=dict(rows=[lit,unrelated]))
-        a=dict(domains=[dict(domain="sector",state="checked"),dict(domain="macro",state="checked",count=1)],rows=[dict(domain=k,id=i,state="reproduced") for k,i in [("signal","s"),("signal_source","s"),("sector","0"),("forecast","1"),("macro","t")]])
+        a=dict(domains=[dict(domain="sector",state="checked",count=1),dict(domain="macro",state="checked",count=1),dict(domain="signal",state="checked",count=2),dict(domain="forecast",state="checked",count=1)],rows=[dict(domain=k,id=i,state="reproduced") for k,i in [("signal","s"),("signal_source","s"),("sector","0"),("forecast","1"),("macro","t")]])
         forecast=dict(multivariate=dict(target="A"),forecast_agent=dict(rows=[dict(horizon=1,target=2026,target_status="current_or_future",model_point=3,model_mae=2,baseline_mae=1,comparison=dict(status="baseline_not_beaten"),limit="Five points")]))
         c=[dict(id="s",code="A")]
         def run():return synthesize(d,p,agents,a,forecast,c,{})
