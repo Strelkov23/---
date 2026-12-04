@@ -52,6 +52,45 @@ def check_forecasts(data,compare):
             checks.extend([(name+"_errors",all(close(e,x["error"]) for e,x in zip(errors,folds))),(name+"_mae",close(mean(abs(e) for e in errors),stats["mae"])),(name+"_rmse",close(math.sqrt(mean(e*e for e in errors)),stats["rmse"])),(name+"_bias",close(mean(errors),stats["bias"]))])
         rows.append(item("forecast",str(r["horizon"]),"Рост ВВП: горизонт "+str(r["horizon"]),checks))
     return rows
+def check_productivity(report,data):
+    # Independent reconstruction of the published rolling-origin comparison.
+    # No call to labor_productivity_review or reference_backtest.
+    sectors=("agriculture","industry","services")
+    records={r["sector"]:r for r in report["rows"]}
+    if len(report["rows"])!=3 or set(records)!=set(sectors):raise ValueError("Productivity report coverage")
+    closed=report["closed_year"]
+    result=[]
+    for sector in sectors:
+        r=records[sector]
+        source=[x for x in data["broad"] if x["sector"]==sector and x["year"]<=closed]
+        years={x["year"]:x for x in source}
+        if len(years)!=len(source):raise ValueError("Duplicate productivity observation")
+        latest=years[max(years)] if years else {}
+        values={}
+        for y,x in years.items():
+            v=x.get("productivity_usd2015_per_worker")
+            if type(v) in (float,int) and math.isfinite(v) and v>0 and x.get("productivity_source") and x["productivity_source"]==latest.get("productivity_source") and x.get("title")==latest.get("title"):
+                values[y]=v
+        changes={y:100*(v/values[y-1]-1) for y,v in values.items() if y-1 in values}
+        targets=sorted(y for y in changes if all(y-i in changes for i in (1,2,3)))[-8:]
+        h=r["reference_test"];folds=h["rows"]
+        expected_state="unavailable" if not targets else "small_sample" if len(targets)<5 else "review_only"
+        checks=[("reference_method",h["method"]=="rolling_origin_current_vintage" and h["train"]==3),
+                ("target_coverage",[x["year"] for x in folds]==targets and h["targets"]==len(targets)),
+                ("state",h["state"]==expected_state),
+                ("no_admission",h["admission"]=="not_admitted" and r["model_admission"]=="not_admitted")]
+        expected=[]
+        for y in targets:
+            a,b,c=changes[y-3],changes[y-2],changes[y-1]
+            middle=sorted((a,b,c))[1]
+            expected.append((y,changes[y],c,middle))
+        checks.append(("training_cutoff",len(folds)==len(expected) and all(f["train_years"]==list(range(y-3,y)) for f,(y,_,_,_) in zip(folds,expected))))
+        checks.append(("fold_arithmetic",len(folds)==len(expected) and all(close(f["actual"],a) and close(f["last"],b) and close(f["median"],c) for f,(_,a,b,c) in zip(folds,expected))))
+        errors={m:sum(abs(x[i]-x[1]) for x in expected)/len(expected) for m,i in (("last",2),("median",3))} if expected else {}
+        checks.append(("mae",set(h["mae"])==set(errors) and all(close(h["mae"][k],v) for k,v in errors.items())))
+        result.append(item("productivity",sector,r["title"],checks))
+    return result
+
 def publish(out,stamp):
     files={}
     def read(name):
@@ -76,6 +115,12 @@ def publish(out,stamp):
             part.append(item("signal_source",source["id"],source["title"],[("sha256",source["source_sha256"]==files.get(source["source_file"]))]))
         return part
     audit("sector",sectors);audit("signal",signals);audit("forecast",lambda:check_forecasts(read("forecast.json"),read("compare.json")))
+    def productivity():
+        r=read("labor-productivity-review.json");data=read("labor-data.json")
+        part=check_productivity(r,data)
+        part.append(item("productivity","sources","Хеш исходных данных производительности",[("sha256",r["hashes"]=={"labor-data.json":files["labor-data.json"]})]))
+        return part
+    audit("productivity",productivity)
     import macro_audit
     audit("macro",lambda:macro_audit.audit(read("economic-ai-diagnostics.json"),read("compare.json"),read("catalog.json")))
     result=dict(schema=1,built=stamp,note=NOTE,files=files,domains=domains,rows=rows,counts={k:sum(r["state"]==k for r in rows) for k in ("reproduced","mismatch")})
