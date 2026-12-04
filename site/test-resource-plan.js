@@ -29,3 +29,30 @@ console.log('Resource plan tests passed');
  }
  console.log("Resource diagnostics: binding constraints, local perturbation and finite certificate checks passed");
 }
+
+// Synthetic diagonal balance, not observed statistics.
+// Import cost is 0.5 per unit of demand, so a limit of 5 caps demand at 10.
+{
+ const n=19,fill=v=>Array(n).fill(v);
+ const balance={names:Array.from({length:n},(_,i)=>'Group '+i),output:fill(100000),demand:fill(100000),imports:fill(50000),effects:Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?100000:0))};
+ const p={budget:0,importLimit:5,penalty:0,priority:fill(1),maxDemand:fill(20),cap:fill(100)};
+ const snapshot=JSON.stringify(p),s=R.budgetSweep(balance,p,20,5,0);
+ assert.deepEqual(s.rows.map(r=>r.budget),[0,5,10,15,20]);
+ for(const r of s.rows){
+  assert.ok(Math.abs(r.direct-Math.min(r.budget,10))<1e-8);
+  assert.ok(Math.abs(r.imports-r.direct*.5)<1e-8);
+  assert.ok(Math.abs(r.gross-r.direct)<1e-8);
+  assert.ok(Math.abs(r.unusedBudget-(r.budget-r.direct))<1e-8);
+  assert.ok(r.gap<1e-8);
+ }
+ assert.equal(s.rows.at(-1).shadowPrice,0);
+ assert.equal(JSON.stringify(p),snapshot);
+ assert.deepEqual(R.budgetSweep(balance,{...p,budget:20},0,5,0).rows,s.rows);
+ for(const index of [1,2]){
+  const altered={...p,priority:fill(2),penalty:1};
+  const sweep=R.budgetSweep(balance,altered,20,5,index);
+  for(const row of sweep.rows)assert.ok(Math.abs(row.objective-R.model(balance,{...altered,budget:row.budget}).results[index].objective)<1e-8);
+ }
+ for(const args of [[0,5,0],[-1,5,0],[20,1,0],[20,12,0],[20,5,3]])assert.throws(()=>R.budgetSweep(balance,p,...args));
+ console.log('Resource budget sensitivity: conditional endpoints, import ceiling, exact reoptimization');
+}
