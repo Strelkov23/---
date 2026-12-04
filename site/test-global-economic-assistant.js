@@ -3535,6 +3535,18 @@ console.log("16 agent coordination checks passed");}
  const cards=C.premiseCards(report,manifest,"Гипотезы о промышленности");
  A.equal(cards.length,1);A.equal(cards[0].id,"knowledge-1");A.equal(cards[0].href,"research-hypotheses.html#premise-recheck-manufacturing-2025");
  A.match(cards[0].description,/Сигнал больше не воспроизводится/);A.match(cards[0].limit,/Гипотеза не доказана и не опровергнута/);
+ // Regression: inflected Russian terms, topic isolation and year filters.
+ const price={...row,id:"price-gap-2025",rule:"price-gap",hypothesis:"Изменение цен связано с динамикой дефлятора."};
+ const earlier={...row,id:"manufacturing-2024",year:2024};
+ const mixed={...report,rows:[price,earlier,row]};
+ const ids=q=>C.premiseCards(mixed,manifest,q).map(c=>c.href.split("#premise-recheck-")[1]);
+ for(const q of ["Гипотезы о промышленности за 2025 год","Гипотезы о промышленность за 2025 год","Гипотезы о промышленностью за 2025 год","ГИПОТЕЗЫ О ПРОМЫШЛЕННОСТИ ЗА 2025 ГОД"])A.deepEqual(ids(q),["manufacturing-2025"],q);
+ A.deepEqual(ids("Гипотезы о промышленности за 2024 год"),["manufacturing-2024"]);
+ A.deepEqual(ids("Гипотезы об инфляции за 2025 год"),["price-gap-2025"]);
+ A.deepEqual(ids("Гипотезы о промышленности за 2023 год"),[]);
+ A.deepEqual(ids("Гипотезы о демографии"),[]);
+ A.deepEqual(ids("Гипотезы за 2024 год"),["manufacturing-2024"]);
+ A.deepEqual(ids("Что такое промышленность?"),[]);
  A.equal(C.premiseCards(report,manifest,"Гипотезы об инфляции").length,0);
  A.equal(C.premiseCards(report,manifest,"Гипотезы за 2024 год").length,0);
  A.equal(C.premiseCards(report,manifest,"Что такое промышленность?").length,0);
