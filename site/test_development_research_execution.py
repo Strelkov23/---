@@ -66,6 +66,31 @@ class ExecutionTests(unittest.TestCase):
             corrupt["sources"]=[dict(s,state="unavailable",sha256=None) if s["name"]==x.WDI else s for s in corrupt["sources"]]
             with self.assertRaises(ValueError):x.validate(corrupt,self.q,self.m)
 
+    def test_release_preflight(self):
+        import provenance
+        import economic_ai_discovery as D
+        with tempfile.TemporaryDirectory() as d:
+            public=Path(d)
+            wd=D.blank()
+            files={x.WDI:wd,x.OBS:{"schema":1,"rows":[self.r]}}
+            for name,data in files.items():
+                raw=json.dumps(data).encode()
+                (public/name).write_bytes(raw)
+                self.m["files"][name]={"sha256":hashlib.sha256(raw).hexdigest(),"bytes":len(raw)}
+            self.m["schema"]=provenance.SCHEMA
+            self.m["data_fingerprint"]=provenance.fingerprint(self.m["files"])
+            (public/"data-manifest.json").write_text(json.dumps(self.m))
+            report=x.release_preflight(public)
+            self.assertEqual(report["routes"],len(set(x.CODES)|set(x.CONTEXT_TASKS)|x.CORPORATE_TASKS))
+            self.assertEqual(sum(report["counts"].values()),report["routes"])
+            (public/x.WDI).write_text("{}")
+            with self.assertRaisesRegex(ValueError,"Required research archive input unavailable"):
+                x.release_preflight(public)
+            self.m["data_fingerprint"]="b"*64
+            (public/"data-manifest.json").write_text(json.dumps(self.m))
+            with self.assertRaisesRegex(ValueError,"Invalid preflight manifest"):
+                x.release_preflight(public)
+
     def test_contextual_research_routes(self):
         import regional_manufacturing as R
         from unittest.mock import patch

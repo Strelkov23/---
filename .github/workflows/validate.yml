@@ -136,6 +136,8 @@ jobs:
           else echo "Saved database missing"; exit 1; fi
           cd monitor
           ECONOMIC_SOURCE_REVISION=$(git rev-parse HEAD) python3 build.py
+          python3 -m unittest test_development_research_execution.py
+          python3 development_research_execution.py --preflight public
           python3 iv_release.py public ../history/published
           node test-price-model.js
           node test-technology.js
