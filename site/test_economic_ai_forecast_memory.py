@@ -49,4 +49,25 @@ class ForecastMemoryTests(unittest.TestCase):
         self.assertIsNone(d["rows"][0]["latest_actual"])
         self.assertIsNone(d["rows"][0]["first_actual"])
         self.assertEqual(d["summary"],[])
+    def test_timezone_boundary(self):
+        self.assertTrue(before("2027-01-01T00:30:00+01:00","2027"))
+        self.assertFalse(before("2026-12-31T23:30:00-01:00","2027"))
+        self.assertTrue(before("2027-02-01T00:30:00+01:00","2027-02"))
+        self.assertFalse(before("2027-01-31T23:30:00-01:00","2027-02"))
+        self.assertEqual(len(advance(empty(),sample(),"2027-01-01T00:30:00+01:00")["rows"]),1)
+        self.assertEqual(advance(empty(),sample(),"2026-12-31T23:30:00-01:00")["rows"],[])
+    def test_reject_backdated_refresh_without_mutation(self):
+        from copy import deepcopy
+        d=advance(empty(),sample(),"2026-01-02T00:00:00+00:00")
+        old=deepcopy(d)
+        for stamp in ("2026-01-01T23:30:00+00:00","2026-01-02T00:30:00+01:00","2026-01-02T00:00:00"):
+            with self.assertRaises(ValueError):advance(d,sample(110),stamp)
+            self.assertEqual(d,old)
+    def test_first_actual_chronology_uses_instant(self):
+        d=advance(empty(),sample(),"2026-12-31T23:30:00+00:00")
+        d=advance(d,sample(110),"2027-01-01T00:00:00+00:00")
+        self.assertEqual(d["rows"][0]["first_actual"],110)
+        self.assertEqual(validate(d),1)
+        d["rows"][0]["first_seen"]="2027-01-01T00:15:00+01:00"
+        with self.assertRaises(ValueError):validate(d)
 if __name__=="__main__":unittest.main()

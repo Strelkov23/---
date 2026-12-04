@@ -3,9 +3,8 @@ Freeze all candidates before target starts. Compare first facts only.
 """
 import json,math
 from collections import defaultdict
-from datetime import datetime
 import forecast,provenance
-from economic_ai_forecast_memory import finite,period_ok,before
+from economic_ai_forecast_memory import finite,period_ok,before,clock
 FILE="economic-ai-forecast-tournament.json"
 LIMIT=6000
 MIN_TARGETS=12
@@ -17,10 +16,10 @@ def validate(d):
     if d["schema"]!=1 or d["note"]!=NOTE or len(d["rows"])>LIMIT or len({key(r) for r in d["rows"]})!=len(d["rows"]):raise ValueError("Invalid tournament")
     for r in d["rows"]:
         if not period_ok(r["origin"]) or not before(r["issued"],r["target"]) or len(r["origin"])!=len(r["target"]) or r["origin"]>=r["target"]:raise ValueError("Invalid period")
-        if datetime.fromisoformat(r["issued"]).tzinfo is None or not isinstance(r["horizon"],int) or r["horizon"]<1:raise ValueError("Invalid issuance")
+        if type(r["horizon"]) is not int or r["horizon"]<1:raise ValueError("Invalid issuance")
         methods=r["predictions"]
         if "last" not in methods or len(methods)<2 or not set(methods)<=set(forecast.LABELS) or not all(finite(v) for v in methods.values()):raise ValueError("Invalid predictions")
-        if r["actual"] is not None and (not finite(r["actual"]) or not r["seen"] or before(r["seen"],r["target"]) or r["seen"]<r["issued"]):raise ValueError("Invalid fact")
+        if r["actual"] is not None and (not finite(r["actual"]) or not r["seen"] or before(r["seen"],r["target"]) or clock(r["seen"])<clock(r["issued"])):raise ValueError("Invalid fact")
         if r["actual"] is None and r["seen"] is not None:raise ValueError("Invalid empty fact")
     return True
 def summarize(rows):
@@ -31,7 +30,7 @@ def summarize(rows):
     for (code,source,unit,h,methods),xs in sorted(groups.items()):
         # One observation per target, even when issuance origins overlap.
         unique={}
-        for r in sorted(xs,key=lambda r:(r["issued"],r["origin"])):unique.setdefault(r["target"],r)
+        for r in sorted(xs,key=lambda r:(clock(r["issued"]),r["origin"])):unique.setdefault(r["target"],r)
         pairs=sorted(unique.values(),key=lambda r:r["target"])
         n=len(pairs)
         split=max(1,int(n*2/3))
@@ -46,11 +45,15 @@ def summarize(rows):
     return result
 def advance(d,current,stamp):
     validate(d)
-    if datetime.fromisoformat(stamp).tzinfo is None:raise ValueError("Invalid clock")
+    now=clock(stamp)
+    if d["built"] is not None and now<clock(d["built"]):raise ValueError("Tournament build time moved backwards")
+    if any(clock(r["issued"])>now or r["seen"] is not None and clock(r["seen"])>now for r in d["rows"]):raise ValueError("Tournament history is newer than build")
     known={};new=[]
     for s in current["series"]:
         ident=(s["code"],s["source"],s["unit"])
-        hist={v["period"]:v["value"] for v in s["history"] if period_ok(v["period"]) and finite(v["value"])}
+        valid=[v for v in s["history"] if period_ok(v["period"]) and finite(v["value"])]
+        hist={v["period"]:v["value"] for v in valid}
+        if len(hist)!=len(valid):raise ValueError("Duplicate observation")
         if ident in known:raise ValueError("Duplicate series")
         known[ident]=hist
         bounds=forecast.MONTHLY.get(s["code"]) if s["monthly"] else forecast.ANNUAL.get(s["code"])
@@ -69,7 +72,7 @@ def advance(d,current,stamp):
     ids={key(r) for r in d["rows"]}
     for r in new:
         if key(r) not in ids:d["rows"].append(r);ids.add(key(r))
-    d["rows"].sort(key=lambda r:(r["actual"] is None,r["issued"],key(r)),reverse=True)
+    d["rows"].sort(key=lambda r:(r["actual"] is None,clock(r["issued"]),key(r)),reverse=True)
     d["dropped"]+=max(0,len(d["rows"])-LIMIT);d["rows"]=d["rows"][:LIMIT]
     d["summary"]=summarize(d["rows"]);d["built"]=stamp;validate(d);return d
 def publish(out,previous,stamp,refresh):
