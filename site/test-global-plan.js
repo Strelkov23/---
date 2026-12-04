@@ -104,3 +104,13 @@ near(ca.periods[0].target,200/1.1);near(ca.periods[0].actual,cr.rows[0].labor);a
 near(ca.actual,ca.direct+ca.indirect);near(ca.actual,ca.producing.reduce((s,g)=>s+g.actual,0));
 const zeroLabor={...laborP,growth:[0,0]};assert.equal(G.laborAccounting(m,zeroLabor,G.solve(m,zeroLabor)).coverage,null);
 const corrupted=JSON.parse(JSON.stringify(lab));corrupted.rows[0].labor+=1;assert.throws(()=>G.laborAccounting(m,laborP,corrupted));
+
+// Bounded AI evidence: source identity, actual resource binding, unknown inputs.
+const metaLabor={fingerprint:'a'.repeat(64),sha256:'b'.repeat(64)};
+const laborPacket=G.laborEvidence(m,laborP,lab,metaLabor);
+assert.equal(laborPacket.kind,'global-labor');assert.equal(laborPacket.statuses[0].state,'labor_binding');
+assert.ok(laborPacket.cards.length>=3&&laborPacket.cards.length<=5);assert.ok(laborPacket.cards.every((c,i)=>c.id==='knowledge-'+(i+1)&&c.description.includes(metaLabor.sha256)&&c.description.length<=800&&c.limit.length<=300));
+const otherP={...laborP,spare:0,labor:{...laborP.labor,cap:10000}};assert.equal(G.laborEvidence(m,otherP,G.solve(m,otherP),metaLabor).statuses[0].state,'other_or_joint_constraints');
+assert.ok(G.laborEvidence(m,zeroLabor,G.solve(m,zeroLabor),metaLabor).statuses.every(x=>x.state==='fulfilled'));
+assert.throws(()=>G.laborEvidence(m,laborP,lab,{...metaLabor,sha256:'invalid'}));assert.throws(()=>G.laborEvidence(m,p,G.solve(m,p),metaLabor));assert.throws(()=>G.laborEvidence(m,laborP,{...lab,upper:lab.score+100},metaLabor));
+const assistant=require('./global-economic-assistant.js');const preparedLabor=assistant.serverKnowledgePlan('Объясни расчёт по карточкам.',laborPacket.cards,[],false,true);assert.equal(preparedLabor.sources.length,laborPacket.cards.length);

@@ -99,6 +99,26 @@ const GlobalPlan=(()=>{
   const target=sum(periods.map(r=>r.target)),actual=sum(periods.map(r=>r.actual));
   return {periods,target,actual,gap:Math.max(0,target-actual),direct:sum(periods.map(r=>r.direct)),indirect:sum(periods.map(r=>r.indirect)),coverage:target>0?actual/target:null,producing:aggregate('producing'),demand:aggregate('demand')};
  }
+ // Bounded evidence for the existing assistant. Recompute the ledger before handoff.
+ function laborEvidence(m,p,result,meta){
+  if(!meta||!['fingerprint','sha256'].every(k=>typeof meta[k]==='string'&&/^[a-f0-9]{64}$/.test(meta[k])))throw Error('Источник баланса не подтверждён');
+  if(!finite(result.score)||!finite(result.upper)||!finite(result.tolerance)||result.tolerance<0||Math.abs(result.score-result.upper)>result.tolerance)throw Error('Оптимум не подтверждён');
+  const a=laborAccounting(m,p,result);if(!a)throw Error('Трудовое ограничение не задано');
+  const near=(x,y)=>Math.abs(x-y)<=1e-7*Math.max(1,Math.abs(x),Math.abs(y)),num=x=>{if(!finite(x))throw Error('Некорректное число');return String(x)},cards=[];
+  const statuses=a.periods.map((v,i)=>{
+   const atCap=near(v.actual,p.labor.cap),gap=v.gap>1e-7*Math.max(1,v.target),laborBound=v.target>p.labor.cap+1e-7*Math.max(1,v.target)&&atCap&&near(result.rows[i].alpha,p.labor.cap/v.target);
+   return {year:v.year,state:!gap?'fulfilled':laborBound?'labor_binding':'other_or_joint_constraints',atCap};
+  });
+  const count=state=>statuses.filter(v=>v.state===state).length;
+  const limit='Условные дополнительные человеко-лет при технологии 2021 и пользовательской трудоёмкости. Не часы, не фактическая занятость, не дефицит кадров и не прогноз. Связывающее ограничение не доказывает причинность.';
+  const add=(title,desc)=>{const description=desc+' · SHA-256 баланса: '+meta.sha256;if(description.length>800||title.length>240)throw Error('Карточка превышает лимит');cards.push({id:'knowledge-'+(cards.length+1),title,description,limit,href:'scenario.html#global-labor-accounting'});};
+  add('Сводный трудовой баланс','Горизонт: '+num(p.years)+' условных периодов. Потребность '+num(a.target)+' человеко-лет; используется '+num(a.actual)+'; разрыв '+num(a.gap)+'; прямые '+num(a.direct)+'; косвенные '+num(a.indirect)+' человеко-лет.');
+  add('Диагностика ограничений','Периодов без трудового разрыва: '+count('fulfilled')+'; с активным трудовым пределом и разрывом: '+count('labor_binding')+'; с разрывом без подтверждённого активного трудового предела: '+count('other_or_joint_constraints')+'. Трудовой лимит '+num(p.labor.cap)+' человеко-лет за период; условный рост производительности '+num(p.labor.productivity)+'% за период. Активный предел может совпадать с другими.');
+  const last=a.periods.at(-1);add('Последний условный период','Период '+last.year+': потребность '+num(last.target)+'; использовано '+num(last.actual)+'; разрыв '+num(last.gap)+'; неиспользованный лимит '+num(last.unusedCap)+' человеко-лет.');
+  const top=[...a.producing].sort((x,y)=>y.gap-x.gap||x.name.localeCompare(y.name,'ru')).find(x=>x.gap>1e-7);
+  if(top)add('Наибольший трудовой разрыв: '+top.name,'За горизонт: потребность '+num(top.target)+'; использовано '+num(top.actual)+'; разрыв '+num(top.gap)+' человеко-лет. Это производящая группа, а не причинная оценка дефицита.');
+  return {kind:'global-labor',fingerprint:meta.fingerprint,cards,total:cards.length,eligible:cards.length,statuses};
+ }
  // Demand gap is not a GDP loss; gross output shortfall is a separate accounting total.
  function targetGaps(result){
   if(!Array.isArray(result.rows)||!result.rows.length)throw Error('Missing target periods');
@@ -215,7 +235,7 @@ const GlobalPlan=(()=>{
   const base=rows.find(r=>r.dirA===0&&r.dirB===0);
   return {keyA,keyB,stepA,stepB,mode,objective,robustness:robustness(rows),rows:rows.map(r=>({...r,delta:finite(r.score)&&finite(base.score)?r.score-base.score:null,deltaPP:finite(r.alpha)&&finite(base.alpha)?100*(r.alpha-base.alpha):null,regret:r.fixed?.feasible&&finite(r.score)?Math.max(0,r.score-r.fixed.score):null}))};
  }
- function mount(m){
+ function mount(m,meta=null){
   const $=id=>document.getElementById(id),button=$('global-run'),status=$('global-status'),results=$('global-results'),details=$('global-detail'),comparison=$('global-comparison'),chart=$('global-chart'),metrics=$('global-metrics'),select=$('global-period'),download=$('global-csv'),objective=$('global-objective');
   const timeline=$('global-timeline'),investmentHost=$('global-investment-heat'),investmentStatus=$('global-investment-status'),investmentCsv=$('global-investment-csv'),investmentFocus=$('global-investment-focus');
   const sensKey=$('global-sens-key'),sensMode=$('global-sens-mode'),sensStep=$('global-sens-step'),sensRun=$('global-sens-run'),sensStatus=$('global-sens-status'),sensTable=$('global-sens-table'),sensChart=$('global-sens-chart'),sensCsv=$('global-sens-csv');
@@ -290,7 +310,7 @@ const GlobalPlan=(()=>{
   for(const e of [sensKey,sensMode,sensStep])e.onchange=clearSensitivity;
   const fmt=v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:4}):'—';
   const table=(host,headers,rows)=>{const t=document.createElement('table'),h=t.createTHead().insertRow(),b=t.createTBody();for(const v of headers){const th=document.createElement('th');th.scope='col';th.textContent=v;h.append(th)}for(const row of rows){const tr=b.insertRow();row.forEach(v=>tr.insertCell().textContent=String(v))}host.replaceChildren(t)};
-  function clear(){serial++;if(worker){worker.terminate();worker=null}answer=null;clearSensitivity();clearJoint();for(const e of [results,details,comparison,chart,metrics,timeline,investmentHost,targetHost,laborHost])e.replaceChildren();investmentStatus.textContent='';investmentCsv.disabled=true;investmentFocus.disabled=true;investmentFocus.replaceChildren();select.replaceChildren();select.disabled=true;download.disabled=true;button.disabled=!params;status.textContent=params?'Параметры готовы. Нажмите «Рассчитать оптимум».':'Сначала задайте допустимые параметры многолетней модели.'}
+  function clear(){document.dispatchEvent(new CustomEvent('economic-model-invalidate',{detail:{kind:'global-labor'}}));serial++;if(worker){worker.terminate();worker=null}answer=null;clearSensitivity();clearJoint();for(const e of [results,details,comparison,chart,metrics,timeline,investmentHost,targetHost,laborHost])e.replaceChildren();investmentStatus.textContent='';investmentCsv.disabled=true;investmentFocus.disabled=true;investmentFocus.replaceChildren();select.replaceChildren();select.disabled=true;download.disabled=true;button.disabled=!params;status.textContent=params?'Параметры готовы. Нажмите «Рассчитать оптимум».':'Сначала задайте допустимые параметры многолетней модели.'}
   function setParams(p){params=p?{...p,growth:[...p.growth]}:null;clear()}
   function detail(){if(!answer)return;const r=answer.rows.find(r=>r.year===Number(select.value));if(!r)return;table(details,['Группа продукции','Требуемый прирост','Доступный прирост','Реализуемый прирост','Инвестиции','Мощность следующего периода'],r.groups.map(g=>[g.name,...[g.required,g.available,g.realized,g.investment,g.nextExtra].map(fmt)]))}
   function renderSchedule(){
@@ -346,6 +366,10 @@ const GlobalPlan=(()=>{
     table(periodTable,['Период','Потребность','Использовано','Разрыв','Неисп. лимит','Прямые','Косвенные'],labor.periods.map(a=>[a.year,...[a.target,a.actual,a.gap,a.unusedCap,a.direct,a.indirect].map(fmt)]));
     table(demandTable,['Группа спроса','Потребность','Использовано','Разрыв','Прямые','Косвенные'],labor.demand.map(a=>[a.name,...[a.target,a.actual,a.gap,a.direct,a.indirect].map(fmt)]));
     table(prodTable,['Производящая группа','Потребность','Использовано','Разрыв'],labor.producing.map(a=>[a.name,...[a.target,a.actual,a.gap].map(fmt)]));
+    if(meta&&typeof EconomicModelEvidence!=='undefined'){
+     const ai=EconomicModelEvidence.attach(exportBtn,()=>answer===r?laborEvidence(m,p,r,meta):null,status);
+     ai.textContent='Подготовить трудовую диагностику для ИИ';
+    }
     exportBtn.onclick=()=>csv('global-labor-accounting.csv',[['Единица','Дополнительные человеко-лет'],['База',2021],...dynamic.paramRows(p),['Группа','Коэффициент'],...m.names.map((name,i)=>[name,p.labor.intensity[i]]),['Период','Потребность','Использовано','Разрыв','Неисп. лимит','Прямые','Косвенные'],...labor.periods.map(a=>[a.year,a.target,a.actual,a.gap,a.unusedCap,a.direct,a.indirect]),['Период','Группа спроса','Потребность','Использовано','Разрыв','Прямые','Косвенные'],...labor.periods.flatMap(a=>a.demand.map(g=>[a.year,g.name,g.target,g.actual,g.gap,g.direct,g.indirect])),['Период','Производящая группа','Потребность','Использовано','Разрыв'],...labor.periods.flatMap(a=>a.producing.map(g=>[a.year,g.name,g.target,g.actual,g.gap]))]);
    }
    table(comparison,['Стратегия','Значение выбранной цели, млрд ₽','Спрос в последнем периоде, млрд ₽','Инвестиции до последнего выпуска, млрд ₽'],r.variants.map(v=>[v.label,...[v.score,v.terminal,v.investment].map(fmt)]));
@@ -362,6 +386,6 @@ const GlobalPlan=(()=>{
   });
   objective.addEventListener('change',clear);select.addEventListener('change',detail);investmentFocus.addEventListener('change',renderSchedule);clear();return {setParams};
  }
- return {problem,solve,mount,laborAccounting,targetGaps,investmentSchedule,sensitivityCases,sensitivity,jointCases,jointSensitivity,fixedSchedule,robustness,bottleneck};
+ return {problem,solve,mount,laborAccounting,laborEvidence,targetGaps,investmentSchedule,sensitivityCases,sensitivity,jointCases,jointSensitivity,fixedSchedule,robustness,bottleneck};
 })();
 if(typeof module!=='undefined')module.exports=GlobalPlan;
