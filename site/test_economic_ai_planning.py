@@ -78,10 +78,12 @@ class PlanningTests(unittest.TestCase):
         task=dict(id="t",diagnostic="Test",year=2025,question="Check",source_codes=["WDI"],models=["balance","labor"],state="prepare_assumptions")
         planning=dict(model_passports=dict(models=models,tasks=[task]))
         agents=dict(statistical_dossiers=dict(rows=[dict(id="s",title="Signal",period="2025")]))
-        audit=dict(domains=[dict(domain="sector",state="checked"),dict(domain="macro",state="checked",count=1)],rows=[dict(domain=k,id=i,state="reproduced") for k,i in [("sector","0"),("signal","s"),("signal_source","s"),("macro","t")]])
+        audit=dict(domains=[dict(domain="sector",state="checked",count=1),dict(domain="macro",state="checked",count=1),dict(domain="signal",state="checked",count=2)],rows=[dict(domain=k,id=i,state="reproduced") for k,i in [("sector","0"),("signal","s"),("signal_source","s"),("macro","t")]])
         catalog=[dict(id="s",code="WDI")]
         def run():return coordinate(planning,agents,audit,catalog,{})
-        r=run();self.assertEqual(r["counts"]["prepare_assumptions"],2)
+        r=run();self.assertEqual(r["counts"]["prepare_assumptions"],1)
+        self.assertEqual(r["counts"]["verify_arithmetic"],1)
+        self.assertEqual(r["rows"][0]["routes"][1]["state"],"verify_arithmetic")
         self.assertEqual(r["rows"][0]["routes"][1]["arithmetic"],"not_covered")
         audit["rows"][0]["state"]="mismatch"
         self.assertEqual(run()["rows"][0]["routes"][0]["state"],"verify_arithmetic")
