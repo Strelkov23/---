@@ -3,6 +3,7 @@ Source entry points are candidates, not verified tables or automatic imports.
 """
 import json
 from html import escape
+from datetime import datetime,timedelta
 import provenance
 from classification_coverage import SECTIONS,FILE as INPUT
 
@@ -34,6 +35,31 @@ SPEC={
  "U":("Границы статистического учёта экстерриториальных организаций",ROSSTAT),
 }
 NOTE="Очередь автоматически пересчитывается по архиву. Отсутствие наблюдений относится к проверенным в каталоге наборам, а не ко всей экономике. Ссылки ведут к разделам поиска источников; они не подтверждают наличие нужной таблицы. Задания не являются сетевыми запросами или импортированными данными."
+
+# Exact WDI identities checked against the provider catalogue. National
+# value added is a reference, never a physical-output or structural coefficient.
+REFERENCE_CODES={"A":("NV.AGR.TOTL.KD",),"C":("NV.IND.MANF.KD",)}
+REFERENCE_ALLOWLIST=frozenset(c for codes in REFERENCE_CODES.values() for c in codes)
+
+def priorities(previous,excluded,stamp):
+    """Use only the previous verified, reproducible worklist; fail closed."""
+    try:
+        manifest=json.loads((previous/"data-manifest.json").read_bytes())
+        if manifest.get("schema")!=provenance.SCHEMA or provenance.fingerprint(manifest["files"])!=manifest["data_fingerprint"]:return ()
+        raw={}
+        for name in (FILE,INPUT):
+            path=previous/name
+            info=manifest["files"][name]
+            if not 0<info["bytes"]<=8*1024*1024 or path.stat().st_size!=info["bytes"]:return ()
+            raw[name]=path.read_bytes()
+            if provenance.sha(raw[name])!=info["sha256"]:return ()
+        queue=json.loads(raw[FILE])
+        age=datetime.fromisoformat(stamp)-datetime.fromisoformat(queue["built"])
+        if not timedelta(0)<=age<=timedelta(days=14):return ()
+        if queue!=create(json.loads(raw[INPUT]),queue["built"],provenance.sha(raw[INPUT])):return ()
+        return tuple(dict.fromkeys(code for task in queue["tasks"] for code in REFERENCE_CODES.get(task["section"],()) if code not in excluded))
+    except (OSError,ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError):
+        return ()
 
 def create(coverage,stamp,source_sha):
     if coverage.get("schema")!=2:raise ValueError("Unsupported classifier coverage")
@@ -73,7 +99,11 @@ def render(data):
     for r in data["tasks"]:
         links=' · '.join('<a href="'+e(url)+'">'+e(url.split("/")[2])+'</a>' for url in r["candidates"])
         parts.append('<tr>'+''.join('<td>'+e(v)+'</td>' for v in (r["priority"],r["section"]+" · "+r["title"],names[r["state"]],r["required"]))+'<td>'+links+'</td></tr>')
-    return ''.join(parts)+'</tbody></table></div><p>До допуска к модели необходима отдельная проверка исходных наблюдений и методики.</p></section>'
+    parts.append('</tbody></table></div><p>До допуска к модели необходима отдельная проверка исходных наблюдений и методики.</p></section>')
+    parts.append('<section><h2>Пилот подключения к автономному сбору</h2><p>Следующий плановый цикл может использовать подтверждённую очередь как подсказку для существующего сборщика WDI. На первом этапе поддержаны два справочных ряда ВДС: сельское хозяйство и обработка. Остальные задания пока требуют отдельного подключения источников. Результат запроса и его состояние проверяйте в отчёте <a href="statistical-discovery.html">автоматического сбора</a>.</p><ul>')
+    for code in sorted(REFERENCE_ALLOWLIST):
+        parts.append('<li><a href="https://data.worldbank.org/indicator/'+e(code)+'">'+e(code)+'</a> · национальная ВДС в постоянных долларах 2015 года, не коэффициент модели</li>')
+    return ''.join(parts)+'</ul></section>'
 
 def publish(page,out,stamp):
     raw=(out/INPUT).read_bytes()

@@ -68,7 +68,8 @@ def validate(data):
     return {"discovery_candidates":len(data["rows"]),"discovery_populated":sum(bool(r["values"]) for r in data["rows"].values()),"discovery_observations":sum(len(r["values"]) for r in data["rows"].values())}
 def planning_codes(codes):
     from development_research_execution import CODES
-    allowed={code for group in CODES.values() for code in group}
+    from sector_acquisition import REFERENCE_ALLOWLIST
+    allowed={code for group in CODES.values() for code in group}|REFERENCE_ALLOWLIST
     return tuple(dict.fromkeys(code for code in codes if isinstance(code,str) and code in allowed))[:PLANNING_SLOTS]
 
 def combine_priorities(*groups):
@@ -256,7 +257,8 @@ def publish(out,previous,excluded,stamp,refresh):
     priority=planning_priorities(previous,excluded,stamp) if refresh else ()
     if refresh:
         from calibration_acquisition import priorities as evidence_priorities
-        priority=combine_priorities(priority,calibration_priorities(previous,excluded,stamp),evidence_priorities(previous,excluded,stamp))
+        from sector_acquisition import priorities as sector_priorities
+        priority=combine_priorities(priority,calibration_priorities(previous,excluded,stamp),evidence_priorities(previous,excluded,stamp),sector_priorities(previous,excluded,stamp))
     data=advance(data,excluded,stamp,refresh,priority_codes=priority)
     (out/FILE).write_text(json.dumps(data,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
     return data
