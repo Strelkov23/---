@@ -881,6 +881,21 @@ with sync_playwright() as p:
         assert resource["model"]=="resource" and resource["result"]["direct"]<=10+1e-6
         assert resource["result"]["imports"]<=100+1e-6 and resource["result"]["gap"]<=1e-5
 
+        page.locator("#mx-model").select_option("capacity")
+        page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
+        page.locator("#mx-group").select_option("0")
+        for key,value in {"amount":"10","spare":"100","budget":"5"}.items():
+            page.locator("#mx-"+key).fill(value)
+        page.locator("#mx-run").click()
+        assert "Расчёт выполнен" in page.locator("#mx-status").inner_text()
+        assert page.locator("#mx-result tbody tr").count()==19
+        with page.expect_download() as capacity_download:
+            page.locator("#mx-export").click()
+        capacity=json.loads(capacity_download.value.path().read_text(encoding="utf-8"))
+        assert capacity["model"]=="capacity"
+        if capacity["result"]["feasible"]:
+            assert capacity["result"]["realizedGross"]<=5000+1e-6
+
         page.locator("#mx-model").select_option("technology")
         page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
         for key,value in {"group":"0","supplier":"0","buyer":"0"}.items():
