@@ -69,6 +69,16 @@ def main():
                 assert page.locator("#gea-panel").evaluate("(e)=>e.scrollWidth<=e.clientWidth+3"), (width,route,"panel overflow")
                 assert page.locator(".gea-chat-toolbar").evaluate("(e)=>[...e.children].every(c=>c.getBoundingClientRect().right<=e.getBoundingClientRect().right+2)")
                 assert page.locator(".gea-chat-actions").evaluate("(e)=>[...e.children].every(c=>c.getBoundingClientRect().right<=e.getBoundingClientRect().right+2)")
+                examples=page.locator("#gea-quick-start")
+                assert not examples.evaluate("(e)=>e.open")
+                examples.locator("summary").click()
+                before=page.locator(".gea-chat-scroll article").count()
+                examples.locator("button").first.click()
+                assert page.locator("#gea-question").input_value()=="Координация агентов: приоритеты"
+                assert not examples.evaluate("(e)=>e.open")
+                assert page.locator(".gea-chat-scroll article").count()==before
+                assert page.locator("#gea-question").is_enabled()
+                page.locator("#gea-question").fill("")
                 page.locator("#gea-close").click()
             page.goto("http://localhost:8765/index.html",wait_until="domcontentloaded")
             page.locator("#gea-toggle").click()

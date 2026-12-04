@@ -13,6 +13,33 @@ with sync_playwright() as p:
         errors=[]
         page.on("pageerror",lambda e:errors.append(str(e)))
         page.goto("http://localhost:8765/index.html",wait_until="load")
+        nav=page.locator("#primary-navigation")
+        if width==390:
+            page.locator("#mobile-nav-toggle").click()
+        menu=nav.locator(".public-nav-more")
+        assert menu.locator("a").count()==7
+        assert menu.locator("a:visible").count()==0
+        menu.locator("summary").click()
+        assert menu.locator("a:visible").count()==7
+        assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
+        menu.locator("a[href='data-centre.html']").click()
+        assert page.url.endswith("/data-centre.html")
+        assert page.locator("#primary-navigation>a[aria-current=page]").get_attribute("href")=="data-centre.html"
+        page.goto("http://localhost:8765/index.html",wait_until="load")
+        assert page.locator("h1").inner_text()=="Экономический обзор"
+        page.locator(".public-project-link").click()
+        assert page.url.endswith("/planning-centre.html")
+        assert page.locator("h1").inner_text()=="Федеральное агентство стратегического планирования"
+        assert "не государственный орган" in page.locator(".fasp-mast").inner_text()
+        assert page.locator("#model-executor").count()==1
+        page.locator(".fasp-data-links a[href='index.html']").click()
+        assert page.url.endswith("/index.html")
+        assert page.locator(".public-start-grid>a").count()==3
+        assert set(page.locator(".public-start-grid>a").evaluate_all("(els)=>els.map(e=>e.getAttribute('href'))"))=={"#pulse-title","economic-map.html","scenario.html#development-planner"}
+        page.locator(".public-start-grid>a[href='#pulse-title']").click()
+        assert page.url.endswith("#pulse-title")
+        assert page.locator("#pulse-title").count()==1
+        assert page.locator("#start-here").count()==1
         assert page.locator(".home-auto-links a").count()==5
         assert page.locator(".home-auto-main").get_attribute("href")=="analyst-cockpit.html"
         assert set(page.locator(".home-auto-links a").evaluate_all("(els)=>els.map(e=>e.getAttribute('href'))"))=={"statistical-discovery.html","open-research.html","automatic-scenarios.html","research-hypotheses.html","cloud-research-drafts.html"}
@@ -45,6 +72,22 @@ with sync_playwright() as p:
             assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
             assert page.locator(".atlas-back").count()>0
         page.goto("http://localhost:8765/analysis-centre.html",wait_until="load")
+        # Shared public catalogue surfaces must be readable in both preferences.
+        for mode in ("light","dark"):
+            page.locator("#theme-mode").select_option(mode)
+            assert page.locator("html").get_attribute("data-theme")==mode
+            contrast=page.locator("#hub-tools article").first.evaluate("""card=>{
+                const rgb=x=>x.match(/[0-9.]+/g).slice(0,3).map(Number);
+                const lum=x=>rgb(x).map(v=>{v/=255;return v<=.04045?v/12.92:((v+.055)/1.055)**2.4}).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);
+                const bg=lum(getComputedStyle(card).backgroundColor);
+                return [...card.querySelectorAll('h2,a,p')].map(e=>{
+                  const fg=lum(getComputedStyle(e).color);
+                  return (Math.max(bg,fg)+.05)/(Math.min(bg,fg)+.05);
+                });
+            }""")
+            assert contrast and min(contrast)>=4.5,(mode,contrast)
+            assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
+        page.locator("#theme-mode").select_option("light")
         page.locator("#hub-query").fill("финансовая диагностика регионов")
         assert page.locator("#hub-tools article:visible").count()==1
         assert page.locator("#hub-tools article:visible a").get_attribute("href")=="historical.html#enterprise-diagnostics"
@@ -226,6 +269,17 @@ with sync_playwright() as p:
         assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
         page.goto("http://localhost:8765/analyst-cockpit.html",wait_until="load")
         page.wait_for_function("document.querySelector('#ac-versions').textContent==='2'",timeout=45000)
+        page.wait_for_function("!document.querySelector('#ac-quick-grid button').disabled",timeout=45000)
+        for state in ("ready","review","waiting"):
+            quick=page.locator("#ac-quick-grid button[data-ac-quick='"+state+"']")
+            expected=int(quick.locator("strong").inner_text())
+            quick.click()
+            assert page.locator("#ac-autonomy-filter").input_value()==state
+            assert page.locator("#ac-autonomy-cards article").count()==expected
+            assert page.locator("#ac-autonomy-cards article[data-state='"+state+"']").count()==expected
+        page.locator("#ac-autonomy-filter").select_option("all")
+        assert page.locator("#ac-autonomy-cards article").count()==6
+        assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
         page.locator("#ac-year").select_option(str(year+1))
         assert page.locator("#ac-table tbody tr").count()==1
         assert page.locator("#analyst-cockpit .ac-route a").count()==5

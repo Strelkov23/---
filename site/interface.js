@@ -44,6 +44,19 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
   narrow.addEventListener?.('change',()=>{if(narrow.matches&&nav.contains(document.activeElement))navToggle.focus();open=false;drawNav()});
   drawNav();
  }
+ const examples=document.getElementById('gea-quick-start'),question=document.getElementById('gea-question');
+ if(examples&&question){
+  for(const button of examples.querySelectorAll('button[data-gea-example]')){
+   button.addEventListener('click',()=>{
+    if(question.disabled)return;
+    const mode=[...document.querySelectorAll('.gea-chat-toolbar select')].find(s=>[...s.options].some(o=>o.value==='auto'));
+    if(mode&&!mode.disabled){mode.value='auto';mode.dispatchEvent(new Event('change',{bubbles:true}));}
+    question.value=button.dataset.geaExample;
+    question.dispatchEvent(new Event('input',{bubbles:true}));
+    examples.open=false;question.focus();
+   });
+  }
+ }
  const hub=document.getElementById('hub-query');
  if(hub){
   const cards=[...document.querySelectorAll('#hub-tools article')],status=document.getElementById('hub-status');
