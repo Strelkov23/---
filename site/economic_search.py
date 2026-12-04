@@ -76,6 +76,12 @@ def build(out,stamp):
             if doi and doi in known:continue
             if doi:known.add(doi)
             rows.append(record("external",r["title"],r["url"],"DOAJ; библиографические сведения. "+" · ".join([r["journal"],*r["authors"]]),"DOAJ",r["year"],doi or key))
+    if (out/"health-economics.json").exists():
+        for key,r in read(out,"health-economics.json")["rows"].items():
+            doi=normalize(r["doi"])
+            if doi and doi in known:continue
+            if doi:known.add(doi)
+            rows.append(record("external",r["title"],r["url"],"Europe PMC; библиографические сведения. "+r["journal"]+" · "+r["authors"],"Europe PMC",r["year"],doi or "MED:"+key))
     for href,r in read(out,"economic-web-crawl.json")["rows"].items():
         rows.append(record("web",r["title"],href,"Рабочее исследование FEDS; найдено "+r["first_seen"][:10]+". Дата публикации не извлечена.","Federal Reserve FEDS"))
     return compile_index(rows,stamp)

@@ -61,3 +61,25 @@ class Coverage(unittest.TestCase):
         self.assertTrue(d["records"][0]["year_variation"])
         self.assertIn("10.1234/abc",I.render(d))
         self.assertEqual(I.inventory({"articles":[]},{"rows":{}})["counts"]["known_doi"],0)
+
+    def test_health_economics_acquisition(self):
+        import json
+        from datetime import datetime,timedelta
+        import health_economics as H
+        stamp="2026-12-04T00:00:00+00:00"
+        def payload(source="MED"):
+            return json.dumps(dict(hitCount=100,nextCursorMark="next",resultList={"result":[dict(source=source,id="12345",title="Health economics",pubYear="2025",journalTitle="J",authorString="A",doi="10.1234/TEST",abstract="Not copied")]})).encode()
+        calls=[]
+        def fetch(topic,cursor):calls.append((topic,cursor));return payload()
+        d=H.advance(H.blank(),stamp,False,fetch)
+        self.assertEqual(calls,[])
+        H.advance(d,stamp,True,fetch)
+        H.advance(d,stamp,True,fetch)
+        self.assertEqual(calls,[("health","*")])
+        self.assertEqual(d["rows"]["12345"]["doi"],"10.1234/test")
+        self.assertNotIn("abstract",d["rows"]["12345"])
+        self.assertEqual(d["cursors"]["health"],"next")
+        H.advance(d,(datetime.fromisoformat(stamp)+timedelta(days=1)).isoformat(),True,fetch)
+        self.assertEqual(d["rows"]["12345"]["topics"],["expenditure","health"])
+        with self.assertRaises(ValueError):H.parse(payload("PPR"),"health","*",stamp)
+        self.assertIn("europepmc.org/article/MED/12345",H.render(d))
