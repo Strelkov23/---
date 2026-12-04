@@ -1171,3 +1171,25 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  for(const v of [{...saved,fingerprint:"c".repeat(64)},{...saved,source:{...saved.source,sha256:"c".repeat(64)}},{...saved,source:{...saved.source,name:"price-data.json"}}])assert.equal(E.verify(v,manifest,entry).state,"snapshot_mismatch");
  console.log("Executed model replay: protocol and snapshot checks");
 }
+
+// Synthetic 19-sector diagonal balance: demand and import ceilings are independently checkable.
+{
+ const E=require("./model-executor.js"),n=19,fill=v=>Array(n).fill(v);
+ const m={names:Array.from({length:n},(_,i)=>"S"+i),output:fill(100000),demand:fill(100000),imports:fill(50000),effects:Array.from({length:n},(_,i)=>Array.from({length:n},(_,j)=>i===j?100000:0))};
+ const p={budget:100,importLimit:15,spare:10,maxDemand:20},run=q=>E.run("resource",m,{...p,...q}),r=run({});
+ assert.ok(Math.abs(r.result.direct-30)<1e-6);
+ assert.ok(Math.abs(r.result.imports-15)<1e-6);
+ assert.ok(Math.abs(r.result.gross-30)<1e-6);
+ assert.ok(r.result.gap<1e-6);
+ assert.equal(r.rows.length,n);
+ assert.ok(Math.abs(run({budget:5}).result.direct-5)<1e-6);
+ assert.equal(run({spare:0}).result.direct,0);
+ assert.equal(run({maxDemand:0}).result.direct,0);
+ assert.throws(()=>run({importLimit:-1}));
+ const hash="a".repeat(64),fingerprint="b".repeat(64),manifest={data_fingerprint:fingerprint,files:{"sectors.json":{sha256:hash}}},entry={sha256:hash,data:m};
+ const saved={schema:1,kind:"executed_model",fingerprint,source:{name:"sectors.json",sha256:hash},...r};
+ assert.equal(E.verify(saved,manifest,entry).state,"reproduced");
+ const altered=JSON.parse(JSON.stringify(saved));altered.result.direct+=1;
+ assert.equal(E.verify(altered,manifest,entry).state,"mismatch");
+ console.log("Resource execution: budget, imports, capacity, demand and replay");
+}
