@@ -321,6 +321,8 @@ import atlas
 atlas.publish(page, out)
 import balance_audit
 balance_audit.publish(page,out)
+import product_sensitivity
+product_sensitivity.publish(page,out)
 import capacity_calibration_review
 capacity_review=capacity_calibration_review.publish(out,m.now())
 page('capacity-calibration-review.html',capacity_calibration_review.render(capacity_review))

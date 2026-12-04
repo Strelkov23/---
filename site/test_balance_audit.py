@@ -20,3 +20,22 @@ class BalanceAuditTests(unittest.TestCase):
     def test_tolerance(self):
         self.assertTrue(a.check("x",100,101)["within"])
         self.assertFalse(a.check("x",100,102)["within"])
+
+    def test_product_composition_bounds(self):
+        import product_sensitivity as s
+        rows=[dict(code="a",group=1,domestic_final_demand=100,L1=1.2,L2=.3,L3=.1),dict(code="b",group=1,domestic_final_demand=200,L1=.4,L2=1.5,L3=.1),dict(code="c",group=2,domestic_final_demand=50,L1=.2,L2=.6,L3=1.1)]
+        m=dict(names=["A","B"],demand=[300,50],effects=[[520,10],[140,55]])
+        d=s.calculate(rows,m)
+        r=d["groups"][0]
+        self.assertAlmostEqual(r["lower"],1.8)
+        self.assertAlmostEqual(r["upper"],2.4)
+        self.assertAlmostEqual(r["baseline_composition"],2.2)
+        self.assertEqual(r["lower_product"],"a")
+        self.assertEqual(r["upper_product"],"b")
+        self.assertEqual(d["admission"],"conditional_experiment_only")
+        self.assertIn("Чувствительность",s.render(d))
+        rows[0]["domestic_final_demand"]=-100
+        m["demand"][0]=100
+        self.assertIsNone(s.calculate(rows,m)["groups"][0]["baseline_composition"])
+        rows[0]["L1"]="NaN"
+        with self.assertRaises(ValueError):s.calculate(rows,m)
