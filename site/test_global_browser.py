@@ -778,6 +778,14 @@ with sync_playwright() as p:
         page.wait_for_function("document.querySelector('#tech-status').textContent.includes('Рассчитано 19')")
         assert page.locator("#tech-frontier tbody tr").count()==6
 
+        page.goto("http://localhost:8765/planning-centre.html?task=unknown-task&model=balance",wait_until="load")
+        page.wait_for_function("document.querySelector('#ma-task').value === 'unknown-task'",timeout=45000)
+        page.locator("#ma-assumptions").fill("Условные допущения")
+        assert page.locator("#ma-prepare").is_disabled() and page.locator("#ma-export").is_disabled()
+        page.goto("http://localhost:8765/planning-centre.html?model=unknown-model",wait_until="load")
+        page.wait_for_function("document.querySelector('#ma-model').value === 'unknown-model'",timeout=45000)
+        page.locator("#ma-assumptions").fill("Условные допущения")
+        assert page.locator("#ma-prepare").is_disabled() and page.locator("#ma-export").is_disabled()
         page.goto("http://localhost:8765/planning-centre.html",wait_until="load")
         page.wait_for_function("document.querySelectorAll('#ma-model option').length === 7",timeout=45000)
         page.locator("#ma-model").select_option("balance")
