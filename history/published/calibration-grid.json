@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "built": "2026-12-04T07:07:24+00:00",
+  "built": "2026-12-04T07:26:01+00:00",
   "mode": "hypothetical_sensitivity",
   "balanceYear": 2021,
   "hashes": {
@@ -215,5 +215,15 @@
       "assumptionOnly": true
     }
   ],
+  "modelIdentity": {
+    "method": "dynamic-2021-grid-v1",
+    "files": {
+      "analyst-scenario.js": "7894e0c808855bd0b5b5d670b9ad739e7379d448702edd7ec0fa8497cdd758f2",
+      "calibration-experiment.js": "15421d6b885da14f1f0884dfb07a675d4e63c31a78fba55e845f1b61ecb73030",
+      "calibration-grid-publish.js": "1901d36a6e01e4df3384b56b639822ff2916e32e8a2b3a768492ef881419625d",
+      "dynamic-plan.js": "1ec8c9cdaad7e67b8b11827169827a4416a8e5ffd384c769efc0e0a4c43b598f"
+    },
+    "fingerprint": "43fb401b45af03e1e9fc7c2450d642e0d077e132553eb2303db6756e45a6ade9"
+  },
   "admission": "not_admitted"
 }
