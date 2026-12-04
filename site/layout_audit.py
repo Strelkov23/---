@@ -156,6 +156,10 @@ def run():
             context.close()
         browser.close()
     (OUT/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding="utf-8")
+    from release_interface_gate import repair_queue
+    queue=repair_queue(report,PAGES,os.environ.get("AUDIT_BOTH_THEMES")=="1")
+    (OUT/"repair-queue.json").write_text(json.dumps(queue,ensure_ascii=False,indent=2),encoding="utf-8")
+    print(json.dumps({"repair_tasks":queue["counts"]},ensure_ascii=False))
     hard=[r for r in report if r.get("audit_error") or r["errors"] or r.get("documentWidth",0)>r.get("viewport",0)+3 or r.get("uncontainedTables",0) or r.get("outside") or r.get("contrastIssues")]
     dark=[r for r in report if r.get("dark") and (r["dark"]["documentWidth"]>r["dark"]["viewport"]+3 or r["dark"]["uncontainedTables"] or r["dark"]["outside"] or r["dark"].get("contrastIssues"))]
     svg=[r for r in report if r.get("svgIssues")]
