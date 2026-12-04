@@ -72,6 +72,8 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(screen([self.r],{**candidate,"unit":"millions"})["state"],"conflict")
         self.assertEqual(screen([self.r],{**candidate,"unit":""})["state"],"insufficient_metadata")
         self.assertEqual(screen([self.r,self.r])["state"],"conflict")
+        self.assertEqual(screen([self.r,{**self.r,"period":"2023","source":"https://other.example"}])["state"],"conflict")
+        self.assertEqual(screen([{**self.r,"source":""}])["state"],"conflict")
         self.assertEqual(screen([self.r],{**candidate,"status":"error"})["state"],"no_candidate")
     def test_reference_supplement(self):
         code=self.r["series"]
@@ -123,6 +125,19 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(x.shadow_validation(normalized,{"series":[{**series,"state":"candidate_new_series"}]},2025)["series"],[])
         self.assertEqual(x.shadow_validation(normalized,{"series":[{**series,"values":{"2024":"25"}}]},2025)["series"],[])
         self.assertEqual(x.shadow_validation({"rows":normalized["rows"][1:]},{"series":[series]},2025)["series"],[])
+    def test_shadow_history_rejects_mixed_identity(self):
+        code=self.r["series"]
+        history=[{**self.r,"period":str(y),"value":str(y)} for y in range(2018,2023)]
+        series={"code":code,"unit":"persons","state":"candidate_extension","values":{"2023":"42"}}
+        def run(rows):
+            return x.shadow_validation({"rows":rows},{"series":[series]},2025)
+        self.assertEqual(run(history)["coverage"][0]["state"],"evaluated")
+        for extra in ({**history[0],"dataset":"other"},{**history[0],"territory":"Москва"},{**history[0],"kind":"scenario"},{**history[0],"frequency":"monthly"}):
+            self.assertEqual(run(history+[extra]),run(history))
+        for altered in ([*history,history[0]],[{**history[0],"source":"https://other.example"},*history[1:]], [{**history[0],"unit":"million"},*history[1:]], [{**history[0],"title":"Other definition"},*history[1:]], [{**history[0],"value":None},*history[1:]]):
+            self.assertEqual(run(altered)["series"],[])
+            self.assertEqual(run(altered)["coverage"][0]["state"],"missing_history")
+
     def test_shadow_coverage_accounts_for_every_candidate(self):
         code=self.r["series"]
         normalized={"rows":[{**self.r,"period":str(y),"value":str(v)} for y,v in zip(range(2018,2023),(10,12,14,16,18))]}
@@ -204,6 +219,9 @@ class ExecutionTests(unittest.TestCase):
         row={**self.r,"series":x.GDP_GROWTH_CODE,"title":"Реальный прирост ВВП","unit":"% за год","period":"2025","value":"2"}
         self.assertEqual(x.gdp_growth_observations({"rows":[row,{**row,"period":"2026"}]},2025),{"2025":2.0})
         self.assertEqual(x.gdp_growth_observations({"rows":[row,row]},2025),{})
+        for change in ({"dataset":"other"},{"territory":"Москва"},{"kind":"scenario"},{"frequency":"monthly"}):
+            self.assertEqual(x.gdp_growth_observations({"rows":[{**row,**change}]},2025),{})
+            self.assertEqual(x.gdp_growth_observations({"rows":[row,{**row,**change}]},2025),{"2025":2.0})
         self.assertEqual(x.gdp_growth_observations({"rows":[{**row,"unit":"руб."}]},2025),{})
     def test_unrelated_archive(self):
         with self.assertRaises(ValueError):x.execute(".",self.m,{**self.q,"fingerprint":"b"*64})
