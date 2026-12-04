@@ -83,6 +83,22 @@ class PublishContractTests(unittest.TestCase):
         workflow=(Path(__file__).resolve().parents[1]/".github/workflows/publish.yml").read_text()
         self.assertEqual(workflow.count('"favicon.svg","sitemap.xml","robots.txt"'),2)
 
+    def test_exact_planning_release_assets(self):
+        root=Path(__file__).resolve().parents[1]
+        source=(root/".github/workflows/publish.yml").read_text(encoding="utf-8")
+        required={"global-plan.js","global-plan-worker.js","dynamic-plan.js","resource-plan.js","labor-calibration.js","calibration-history.json","calibration-grid.json","sectors.json","economic-ai-agents.json"}
+        lists=[]
+        for key in ("names","expected_names"):
+            found=re.findall(r"^\s*"+key+r"=(\[\"analyst-cockpit\.html\".*\])$",source,re.M)
+            self.assertEqual(len(found),1,key)
+            assets=ast.literal_eval(found[0])
+            self.assertEqual(len(assets),len(set(assets)),key)
+            self.assertTrue(required<=set(assets))
+            lists.append(assets)
+        self.assertEqual(lists[0],lists[1])
+        self.assertLess(source.index("python3 ../test_global_browser.py"),source.index("uses: actions/upload-pages-artifact@v3"))
+        self.assertLess(source.index("test \"$actual_source\" = \"$EXPECTED_SOURCE_REVISION\""),source.index('receipt=dict(schema=1,status="public_verified"'))
+        
     def test_exact_ai_public_source_gate(self):
         root=Path(__file__).resolve().parents[1]
         source=(root/".github/workflows/publish.yml").read_text(encoding="utf-8")
