@@ -3598,3 +3598,22 @@ console.log("16 agent coordination checks passed");}
  for(const server of [false,true])A.ok(C.generalChatPrompt("Объясни",[],9500,null,[],server).messages[0].content.includes("условные примеры обозначай явно"));
  console.log("Source methodology and conditional-data prompt checks passed");
 }
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const rows=[{id:"actual",kind:"Наблюдение",title:"Выпуск",description:"125 тонн",value:125,unit:"тонн",href:"https://example.org/stat"},{id:"sim",kind:"Условный расчёт",title:"Сценарий",description:"150 тонн",value:150,unit:"тонн",href:"https://example.org/model"}];
+ const check=text=>C.researchAnswerCheck(text,rows,true);
+ A.ok(check("Выпуск 125 тонн [actual].").passed);
+ A.ok(check("Условный сценарий: 150 тонн [sim].").passed);
+ A.ok(check("Выпуск 150 тонн [sim].").flags.includes("unlabelled_scenario"));
+ A.ok(check("Выпуск 125 тонн [actual]. https://example.org/fake").flags.includes("unknown_source_urls"));
+ A.ok(check("Выпуск 125 тонн [actual]. https://example.org/stat").passed);
+ A.ok(check("Выпуск 125 тонн [actual]. https://example.org/stat?fake=1").flags.includes("unknown_source_urls"));
+ const reply=text=>async()=>new Response(JSON.stringify({choices:[{message:{content:text},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}});
+ (async()=>{
+  const r=await C.requestServerResearch("https://ai.example.org/v1/chat","Выпуск?",rows,{fetcher:reply("Выпуск 150 тонн [sim].")});
+  A.equal(r.state,"notice");A.ok(r.check.flags.includes("unlabelled_scenario"));A.ok(!r.answer.includes("150 тонн"));
+  const v=await C.reviewResearchAnswer("Выпуск 150 тонн [sim].","Выпуск?",{},rows,async()=>"Условный сценарий: 150 тонн [sim].");
+  A.equal(v.state,"repair_accepted");
+  console.log("Archive research source URL and scenario label checks passed");
+ })().catch(e=>{console.error(e);process.exitCode=1;});
+}

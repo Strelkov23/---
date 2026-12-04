@@ -1176,8 +1176,9 @@ function chatPerformanceNote(m){
     const check=validateResearchFindings(answer,input.rows);
     return {state:check.ok&&!check.findings.every(x=>x.type==="limitation")?"complete":"notice",answer:check.ok?formatResearchFindings(check.findings):"Структурированное заключение отклонено: "+check.reason+".",sources:input.rows,findings:check.ok?check.findings:[],check};
    }
-   const visible=answer.trim().slice(0,6000),check=researchAnswerCheck(visible,input.rows);
-   return {state:check.passed&&!truncated?"complete":"notice",answer:visible,sources:input.rows,check,truncated};
+   const visible=answer.trim().slice(0,6000),check=researchAnswerCheck(visible,input.rows,true);
+   const accepted=check.passed&&!truncated;
+   return {state:accepted?"complete":"notice",answer:accepted?visible:"Ответ не принят: автоматическая сверка не пройдена или ответ неполный. Используйте исходные карточки.",sources:input.rows,check,truncated};
   }catch{return signal?.aborted?{state:"cancelled"}:{state:"error",code:"unavailable"};}
  }
  function gatewaySynthesisContext(question,sources,budget=9500){
@@ -2059,7 +2060,21 @@ function chatPerformanceNote(m){
   }
   return out;
  }
- function researchAnswerCheck(answer,rows){
+ // Additional lexical gate for free-form archive research. It cannot certify meaning.
+ function archiveSourceAudit(answer,rows){
+  const byId=new Map(rows.map(r=>[r.id,r]));
+  const allowed=new Set(rows.filter(r=>external(r.href)).map(r=>r.href));
+  const unknownUrls=[...new Set((String(answer??"").match(/https?:\/\/[^\s<>"\]]+/giu)||[]).map(u=>u.replace(/[.,;:!?»]+$/u,"")).filter(u=>!allowed.has(u)))];
+  const unlabelledScenarios=[];
+  const passages=String(answer??"").split(/\r?\n+|(?<=[.!?…])\s+(?=[А-ЯЁA-Z0-9«])/u).map(x=>x.trim()).filter(Boolean);
+  for(const [i,p] of passages.entries()){
+   if(!quantityTokens(p).size)continue;
+   const refs=[...new Set([...p.matchAll(/\[([a-z][a-z0-9_-]{0,40})\]/gi)].map(m=>m[1]))].map(id=>byId.get(id)).filter(Boolean);
+   if(refs.some(r=>researchCardClass(r)==="scenario")&&!/условн|сценари|допущени|гипотетическ|контрфактическ|hypothetical|scenario|assumption/iu.test(p))unlabelledScenarios.push(i+1);
+  }
+  return {unknownUrls,unlabelledScenarios};
+ }
+ function researchAnswerCheck(answer,rows,archivePolicy=false){
   const text=typeof answer==="string"?answer.trim():"";
   const quantities=answerEvidenceAudit(text,rows),citations=citationEvidenceAudit(text,rows),units=unitEvidenceAudit(text,rows),citedUnits=citedUnitAudit(text,rows);
   const flags=[];
@@ -2070,7 +2085,10 @@ function chatPerformanceNote(m){
   if(citations.mismatched.length)flags.push("wrong_source_numbers");
   if(units.length)flags.push("unsupported_units");
   if(citedUnits.length)flags.push("wrong_source_units");
-  return {passed:flags.length===0,flags,quantities,citations,units,citedUnits};
+  const sourceAudit=archivePolicy?archiveSourceAudit(text,rows):null;
+  if(sourceAudit?.unknownUrls.length)flags.push("unknown_source_urls");
+  if(sourceAudit?.unlabelledScenarios.length)flags.push("unlabelled_scenario");
+  return {passed:flags.length===0,flags,quantities,citations,units,citedUnits,sourceAudit};
  }
  function repairResearchPrompt(question,context,rows,draft,check){
   const original=prompt(question,context,rows);
@@ -2079,7 +2097,7 @@ function chatPerformanceNote(m){
  async function reviewResearchAnswer(draft,question,context,rows,generate,active=()=>true,budget=9500){
   if(typeof generate!=="function"||typeof active!=="function"||!Number.isInteger(budget)||budget<1||budget>20000)throw Error("Invalid review");
   if(!active())throw Error("Cancelled");
-  const original=researchAnswerCheck(draft,rows);
+  const original=researchAnswerCheck(draft,rows,true);
   const result={answer:draft,initial:original,final:original,state:"initial_pass",attempted:false,bytes:0};
   if(original.passed)return result;
   const messages=repairResearchPrompt(question,context,rows,draft,original),bytes=utf8Size(JSON.stringify(messages));
@@ -2089,7 +2107,7 @@ function chatPerformanceNote(m){
   let revised;
   try{revised=await generate(messages);}catch(e){if(!active())throw Error("Cancelled");return {...result,state:"repair_unavailable"};}
   if(!active())throw Error("Cancelled");
-  const checked=researchAnswerCheck(revised,rows);
+  const checked=researchAnswerCheck(revised,rows,true);
   if(!checked.passed)return {...result,state:"repair_rejected",repair:checked};
   return {...result,answer:revised,final:checked,state:"repair_accepted"};
  }
@@ -6141,8 +6159,13 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
     return repaired.choices?.[0]?.message?.content||"";
    },()=>id===epoch);
    if(id!==epoch)return;
-   answer.textContent=review.answer||"Ответ отсутствует.";
    last.context={...last.context,answer_review:{state:review.state,attempted:review.attempted,bytes:review.bytes,initial_flags:review.initial.flags,final_flags:review.final.flags,repair_flags:review.repair?.flags||[]}};
+   if(!review.final.passed){
+    answer.textContent="";
+    status.textContent="Ответ отклонён автоматической сверкой. Исходные карточки сохранены. Причины: "+review.final.flags.join(", ")+".";
+    return;
+   }
+   answer.textContent=review.answer||"Ответ отсутствует.";
    const report=review.final.quantities,citations=review.final.citations,warning=C.answerEvidenceWarning(report,citations);
    const unitWarning=C.unitEvidenceWarning(C.unitEvidenceAudit(answer.textContent,input.rows)),scopeWarning=[input.scope.no_transmitted_observations?"В модели нет карточек числовых наблюдений указанного типа.":"",input.scope.unavailable_archives?"Часть архивов недоступна.":"",input.scope.same_series_disagreements.length?"Несовпадения одного ряда: "+input.scope.same_series_disagreements.map(g=>g.map(x=>"["+x+"]").join(" / ")).join("; ")+". Нужна сверка.":""].filter(Boolean).join(" "),reviewNote=({initial_pass:"Первичная буквальная сверка пройдена.",repair_accepted:"Повторный ответ прошёл буквальную сверку; смысловая достоверность не установлена.",repair_rejected:"Исправление не прошло сверку; оставлен исходный черновик.",budget_exceeded:"Повторная проверка моделью не выполнена: превышен бюджет контекста.",repair_unavailable:"Повторная генерация недоступна."})[review.state],localUnitWarning=review.final.citedUnits.length?"Единицы не найдены в карточках, указанных в том же фрагменте: "+review.final.citedUnits.slice(0,6).map(x=>"№"+x.part+" ("+x.units.slice(0,6).join(", ")+")").join("; ")+".":"",fullWarning=[inputNote,scopeWarning,reviewNote,warning,unitWarning,localUnitWarning].filter(Boolean).join(" ");
    last.answer=answer.textContent+"\n\n"+fullWarning;
