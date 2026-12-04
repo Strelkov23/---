@@ -535,6 +535,32 @@ function chatModeRoute(question,history,follow){
  function premiseQuestion(q){
   return /(?:гипотез|перепроверк|повторн\p{L}*\s+проверк|статистическ\p{L}*\s+сигнал|исследовательск\p{L}*\s+памят|истори\p{L}*\s+проверок)/iu.test(String(q??""));
  }
+ // Recompute the saved descriptive association before exposing it as evidence.
+ // The manifest binds the report and its inputs; this is not source re-extraction.
+ function premiseAssociation(r){
+  const d=r.demographic_test;
+  if(r.rule!=="age-dependency"||!["retained","revised_signal","no_longer_signal"].includes(r.state)||d?.state!=="calculated")return "";
+  const p=d.pairs;
+  if(d.through_year!==r.year||!Array.isArray(p)||p.length<10||p.length>110||!Number.isFinite(d.r)||Math.abs(d.r)>1+1e-10||p.some((x,i)=>!Number.isInteger(x.year)||x.year<1992||x.year>r.year||i>0&&x.year<=p[i-1].year||![x.dependency_change,x.labour_growth_pct].every(Number.isFinite)))throw Error("Invalid association record");
+  const corr=rows=>{
+   const mean=k=>rows.reduce((s,x)=>s+x[k],0)/rows.length;
+   const a=mean("dependency_change"),b=mean("labour_growth_pct");
+   const u=rows.map(x=>x.dependency_change-a),v=rows.map(x=>x.labour_growth_pct-b);
+   const dot=(x,y)=>x.reduce((s,z,i)=>s+z*y[i],0),den=Math.sqrt(dot(u,u)*dot(v,v));
+   if(!Number.isFinite(den)||den<=0)return null;
+   const q=dot(u,v)/den;
+   return Number.isFinite(q)?Math.max(-1,Math.min(1,q)):null;
+  };
+  const actual=corr(p);
+  if(actual===null||Math.abs(actual-d.r)>1e-8)throw Error("Association coefficient mismatch");
+  const fmt=v=>v.toFixed(3);
+  let result=" Корреляция изменения возрастной нагрузки и темпа роста рабочей силы: "+fmt(actual)+"; "+p.length+" годовых пар ("+p[0].year+"–"+p.at(-1).year+").";
+  if(p.length>=11){
+   const all=p.map((_,i)=>corr(p.filter((_,j)=>i!==j))),valid=all.filter(v=>v!==null);
+   if(valid.length)result+=" При исключении одного года: "+fmt(Math.min(...valid))+" … "+fmt(Math.max(...valid))+"; рассчитано "+valid.length+" из "+p.length+".";
+  }
+  return result+" Описательная связь, не причинная оценка.";
+ }
  function premiseCards(report,manifest,question){
   const files=manifest?.files,hashes=report?.hashes,inputs=["research-hypotheses.json","economic-ai-diagnostics.json","compare.json","catalog.json"];
   if(report?.schema!==1||!Array.isArray(report.rows)||report.rows.length>52||!hashes||Object.keys(hashes).length!==inputs.length||inputs.some(n=>!/^[a-f0-9]{64}$/.test(hashes[n]||"")||files?.[n]?.sha256!==hashes[n]))throw Error("Invalid premise provenance");
@@ -553,7 +579,7 @@ function chatModeRoute(question,history,follow){
   const normalize=s=>words(s).map(w=>w.replace(/ь$/u,""));
   const terms=normalize(query).filter(w=>!["год","лет","годов","годах"].includes(w));
   const selected=terms.length?eligible.map(r=>({r,score:terms.reduce((n,w)=>n+(normalize(r.title+" "+r.description).includes(w)?1:0),0)})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score).slice(0,2).map(x=>x.r):eligible.slice(0,2);
-  return selected.map(({record:r,title},i)=>({id:"knowledge-"+(i+1),title:title.slice(0,240),description:"Год "+r.year+". "+labels[r.state]+". Исходное значение: "+r.original_value+" "+r.unit+". Текущая редакция: "+(r.current_value===null?"нет сопоставимого значения":r.current_value+" "+r.unit)+".",href:"research-hypotheses.html#premise-recheck-"+r.id,limit:"Повторная проверка статистического основания, не причинная проверка. Гипотеза не доказана и не опровергнута."}));
+  return selected.map(({record:r,title},i)=>({id:"knowledge-"+(i+1),title:title.slice(0,240),description:"Год "+r.year+". "+labels[r.state]+". Исходное значение: "+r.original_value+" "+r.unit+". Текущая редакция: "+(r.current_value===null?"нет сопоставимого значения":r.current_value+" "+r.unit)+"."+premiseAssociation(r),href:"research-hypotheses.html#premise-recheck-"+r.id,limit:"Повторная проверка статистического основания, не причинная проверка. Гипотеза не доказана и не опровергнута."}));
  }
  function localKnowledgeQuestion(question){
   const q=String(question??"").toLowerCase().replace(/ё/g,"е");
