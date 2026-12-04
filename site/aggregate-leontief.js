@@ -98,7 +98,22 @@ const AggregateLeontief=(()=>{
   });
   return {rows,alpha,lower:feasible?Math.max(0,Math.min(1,lo)):null,feasible,baselineFeasible:constraints.every(c=>c.b>=-1e-8*Math.max(1,Math.abs(c.b))),binding,budget,grossDemand:r.grossDemand,realizedGross:alpha===null?null:alpha*r.grossDemand,requestedGap:sum(rows.map(r=>r.gap)),residual:solved.residual};
  }
- return {prepare,solve,scenario,multi,technology,capacity};
+ // Compare unit shocks under the two existing representations, not observed forecast errors.
+ function aggregationSensitivity(m){
+  const d=prepare(m),n=d.names.length;
+  if(!Array.isArray(m.effects)||m.effects.length!==n||m.effects.some(r=>!Array.isArray(r)||r.length!==n||!r.every(finite)))throw Error("Нет детальной матрицы эффектов");
+  const rows=d.names.map((name,j)=>{
+   if(m.demand[j]<=0)return {group:j+1,name,state:"unavailable",aggregate:null,detailed:null,difference:null,relativeL1:null,residual:null};
+   const y=Array.from({length:n},(_,i)=>i===j?1:0),r=solve(d.B,y);
+   const detail=m.effects.map(row=>row[j]/m.demand[j]),den=sum(detail.map(Math.abs));
+   const aggregate=sum(r.x),detailed=sum(detail),difference=aggregate-detailed;
+   const relativeL1=den>0?sum(r.x.map((v,i)=>Math.abs(v-detail[i])))/den:null;
+   if(![aggregate,detailed,difference,r.residual].every(finite)||relativeL1!==null&&!finite(relativeL1))throw Error("Некорректное сравнение моделей");
+   return {group:j+1,name,state:"compared",aggregate,detailed,difference,relativeL1,residual:r.residual};
+  });
+  return {rows,compared:rows.filter(r=>r.state==="compared").length,maxBaselineResidual:norm(d.baseline),bound:d.bound};
+ }
+ return {prepare,solve,scenario,multi,technology,capacity,aggregationSensitivity};
 })();
 if(typeof module!=="undefined")module.exports=AggregateLeontief;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
@@ -127,6 +142,19 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
    if(!latest)return;const r=latest;
    csv("aggregate-leontief.csv",[["Баланс",2021],["Снимок",manifest.data_fingerprint],["SHA-256",verified.sha256],["Единицы","млн рублей в оценке 2021"],["Шок группы",r.names[Number(group.value)]],["Граница сходимости",r.bound],["Невязка",r.residual],["Группа","Прямой спрос","Раунд 1","Раунд 2","Раунд 3","Раунд 4","Раунд 5","Остаток","Выпуск","Детальная модель","Невязка базы"],...r.names.map((name,i)=>[name,...r.rounds.map(a=>a[i]),r.tail[i],r.x[i],r.detailed?.[i]??"",r.baseline[i]])]);
   };draw();
+  const sensitivity=document.createElement("section");sensitivity.id="al-aggregation-sensitivity";
+  const addSensitivity=(tag,value,parent=sensitivity)=>{const el=document.createElement(tag);el.textContent=value;parent.append(el);return el};
+  addSensitivity("h2","Чувствительность к агрегированию баланса");
+  addSensitivity("p","Единичный прирост конечного спроса каждой группы: сравнение независимой 19-групповой модели и эффектов 113 продуктов в базовой структуре спроса. Различие моделей не является ошибкой прогноза; совпадение не доказывает достоверность исходных данных.");
+  try{
+   const a=AggregateLeontief.aggregationSensitivity(m);
+   addSensitivity("p","Сопоставлено "+a.compared+" из "+a.rows.length+" групп. Максимальная невязка агрегированной базы: "+fmt(a.maxBaselineResidual)+" млн руб. Невязки исходного баланса не исправляются.");
+   const wrap=addSensitivity("div","");wrap.className="table-scroll";wrap.tabIndex=0;
+   const t=addSensitivity("table","",wrap),h=t.createTHead().insertRow(),body=t.createTBody();
+   for(const name of ["Группа","Мультипликатор 19 групп","Мультипликатор 113 продуктов","Разница","Относительное L1-различие, %"]){const th=addSensitivity("th",name,h);th.scope="col";}
+   for(const r of a.rows){const tr=body.insertRow();for(const v of [r.name,fmt(r.aggregate),fmt(r.detailed),fmt(r.difference),fmt(r.relativeL1===null?null:100*r.relativeL1)])tr.insertCell().textContent=v;}
+  }catch(e){addSensitivity("p","Сравнение недоступно: "+e.message);}
+  host.closest("section").after(sensitivity);
   const section=document.createElement("section");section.id="al-multi";const make=(tag,text,parent=section)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
   make("h2","Многосекторный сценарий и чувствительность технологии");
   make("p","Задайте изменения конечного спроса одновременно по нескольким группам (млрд ₽ в оценке 2021). Отрицательные значения означают сокращение. Модель не учитывает ограничения ресурсов, мощностей и цен.");
