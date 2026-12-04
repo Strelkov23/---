@@ -38,6 +38,9 @@ def validate(d):
     return True
 def advance(d,source,stamp):
     validate(d);tournament.validate(source);now=clock(stamp)
+    # A recommendation must be reproducible from the archived paired observations.
+    if source["summary"]!=tournament.summarize(source["rows"]):
+        raise ValueError("Tournament summary does not match archived observations")
     if d["built"] is not None and clock(d["built"])>now:raise ValueError("Trial build time moved backwards")
     if source["built"] is not None and clock(source["built"])>now:raise ValueError("Tournament build is newer than trial")
     if any(clock(r["issued"])>now or r["seen"] is not None and clock(r["seen"])>now for r in source["rows"]):raise ValueError("Tournament history is newer than trial")
