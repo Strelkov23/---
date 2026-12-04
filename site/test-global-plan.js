@@ -93,3 +93,14 @@ assert.throws(()=>G.jointSensitivity(m,p,'cumulative','investment',25,'importLim
  near(actual.groups.reduce((s,x)=>s+x.actual,0),actual.actual);
  if(!process.argv.includes('--reference'))console.log('Strategic target gaps: group/period reconciliation, zero targets and actual balance passed');
 }
+
+// Conditional labor reconciliation on the two accounting axes.
+assert.equal(G.laborAccounting(m,p,G.solve(m,p)),null);
+const laborAudit=G.laborAccounting(m,laborP,lab);
+near(laborAudit.periods[0].target,150);near(laborAudit.periods[0].actual,100);near(laborAudit.periods[0].gap,50);near(laborAudit.periods[0].direct,100);near(laborAudit.periods[0].indirect,0);
+const cross={...laborP,productivity:10,labor:{...laborP.labor,productivity:10,cap:1000}};
+const crossModel={...asym,demand:[100000,100000]};const cr=G.solve(crossModel,cross),ca=G.laborAccounting(crossModel,cross,cr);
+near(ca.periods[0].target,200/1.1);near(ca.periods[0].actual,cr.rows[0].labor);assert.ok(ca.periods[0].indirect>0);
+near(ca.actual,ca.direct+ca.indirect);near(ca.actual,ca.producing.reduce((s,g)=>s+g.actual,0));
+const zeroLabor={...laborP,growth:[0,0]};assert.equal(G.laborAccounting(m,zeroLabor,G.solve(m,zeroLabor)).coverage,null);
+const corrupted=JSON.parse(JSON.stringify(lab));corrupted.rows[0].labor+=1;assert.throws(()=>G.laborAccounting(m,laborP,corrupted));
