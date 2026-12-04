@@ -11,7 +11,7 @@ document.addEventListener("DOMContentLoaded",async()=>{
   for(const [name,sha] of Object.entries(d.files)){if(m.files[name]?.sha256!==sha)throw Error("Несовпадение хеша "+name);}
   status.textContent="Воспроизведено: "+d.counts.reproduced+" · несовпадений: "+d.counts.mismatch+".";
   add(section,"p",d.note);
-  const names={sector:"Межотраслевые связи",signal:"Статистические сигналы",signal_source:"Источники сигналов",forecast:"Прогнозы",macro:"Макроэкономическая диагностика"};
+  const names={sector:"Межотраслевые связи",signal:"Статистические сигналы",signal_source:"Источники сигналов",forecast:"Прогнозы",macro:"Макроэкономическая диагностика",productivity:"Производительность труда"};
   const states={checked:"Проверено",no_cases:"Нет случаев для проверки",unavailable:"Проверка недоступна"};
   for(const r of d.domains)add(section,"p",(names[r.domain]||r.domain)+": "+states[r.state]+" · "+r.count);
   const label=add(section,"label","Показать ");const select=add(label,"select","");select.style.cssText="width:100%;min-width:0;max-width:100%";select.replaceChildren(new Option("Все результаты","all"),new Option("Только несовпадения","mismatch"),new Option("Воспроизведённые","reproduced"));
