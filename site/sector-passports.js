@@ -175,6 +175,20 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    }
    $('sp-table').replaceChildren(t);if(!rows.length)$('sp-table').append(node('p','Нет показателей по выбранному фильтру.'));
    const b=$('sp-balance');b.replaceChildren();
+   const bridge=p.rows.filter(r=>r.baseline_comparison);
+   if(bridge.length){
+    const labels={paired:'Есть оба наблюдения',no_baseline:'Нет наблюдения за 2021',no_later:'Нет более позднего наблюдения'};
+    b.append(node('h3','Статистические наблюдения после базового баланса'));
+    b.append(node('p','Сопоставление двух значений одного годового ряда. Базовый 2021 год не означает совпадения с выпуском ОКПД2; цены, единицы и охват исходного показателя сохраняются. Новые наблюдения не изменяют коэффициенты баланса автоматически.'));
+    const wrap=node('div','');wrap.className='table-scroll';
+    const t=node('table',''),head=t.createTHead().insertRow(),body=t.createTBody();
+    for(const label of ['Показатель','Единица','2021','Последний завершённый год','Значение','Наличие пары'])head.append(node('th',label));
+    for(const r of bridge){
+     const x=r.baseline_comparison,tr=body.insertRow();tr.insertCell().append(link(r.title,local(r.href)));
+     for(const v of [r.unit,Number.isFinite(x.base_value)?fmt(x.base_value):'—',x.latest_year??'—',Number.isFinite(x.latest_value)?fmt(x.latest_value):'—',labels[x.state]||'—'])tr.insertCell().textContent=v;
+    }
+    wrap.append(t);b.append(node('p','Годовых рядов с двумя наблюдениями: '+bridge.filter(r=>r.baseline_comparison.state==='paired').length+' из '+bridge.length+'.'),wrap);
+   }
    if(balance&&!pinned){
     const related=SectorPassports.relatedBalance(p.id,balance);
     b.append(node('p','Тематическое соответствие групп продуктов ОКПД2 и отраслей ОКВЭД2 не является точным статистическим переходом. Выпуск относится ко всей указанной группе баланса; не к одному классу. Группы и паспорта могут пересекаться.'));
