@@ -5,13 +5,32 @@ import provenance
 NOTE="Маршруты связывают диагностические задачи с проверками и паспортами моделей. Совпадение кода ряда означает общий вход, не причинную связь. Готовность означает только возможность подготовить допущения, не выполненное исследование."
 MODEL_DOMAINS={"balance":"sector","feasibility":"sector","capital":"sector","substitution":"sector","price":"sector","forecast":"forecast","labor":None}
 STATES=("verify_diagnostic","verify_inputs","verify_arithmetic","prepare_assumptions")
+def domain_complete(domains,checks,domain):
+    """Require the declared audit inventory, including paired signal source rows."""
+    names=("signal","signal_source") if domain=="signal" else (domain,)
+    part={key:state for key,state in checks.items() if key[0] in names}
+    meta=domains.get(domain,{})
+    if (meta.get("state")!="checked" or type(meta.get("count")) is not int
+            or not part or meta["count"]!=len(part)):
+        return False
+    if domain=="signal":
+        return {ident for name,ident in part if name=="signal"}=={ident for name,ident in part if name=="signal_source"}
+    return True
+
+def domain_state(domains,checks,domain):
+    if domain is None:return "not_covered"
+    if not domain_complete(domains,checks,domain):return "unavailable"
+    names=("signal","signal_source") if domain=="signal" else (domain,)
+    return "reproduced" if all(v=="reproduced" for (name,_),v in checks.items() if name in names) else "mismatch"
+
+def signal_state(domains,checks,ident):
+    if not domain_complete(domains,checks,"signal"):return "unavailable"
+    pair=[checks.get((k,ident)) for k in ("signal","signal_source")]
+    return "reproduced" if all(v=="reproduced" for v in pair) else "mismatch" if "mismatch" in pair else "unavailable"
+
 def macro_ready(domains,checks,task_id):
     """Missing, incomplete or unavailable audit evidence cannot clear a task."""
-    domain=domains.get("macro",{})
-    count=sum(1 for name,_ in checks if name=="macro")
-    return (domain.get("state")=="checked" and type(domain.get("count")) is int
-            and domain["count"]==count and count>0
-            and checks.get(("macro",task_id))=="reproduced")
+    return domain_complete(domains,checks,"macro") and checks.get(("macro",task_id))=="reproduced"
 
 def coordinate(planning,agents,audit,catalog,hashes):
     passports=planning["model_passports"]
@@ -31,12 +50,6 @@ def coordinate(planning,agents,audit,catalog,hashes):
         c=registry.get(r["id"])
         if not c:raise ValueError("Unknown signal row")
         signal_by_code.setdefault(c["code"],[]).append(r)
-    def domain_state(domain):
-        if domain is None:return "not_covered"
-        d=domains.get(domain)
-        part=[v for (k,i),v in checks.items() if k==domain]
-        if not d or d["state"]!="checked" or not part:return "unavailable"
-        return "mismatch" if any(v!="reproduced" for v in part) else "reproduced"
     rows=[]
     for t in passports["tasks"]:
         if not t["models"] or len(set(t["models"]))!=len(t["models"]):raise ValueError("Missing or duplicate model route")
@@ -44,16 +57,16 @@ def coordinate(planning,agents,audit,catalog,hashes):
         signals=[]
         for code in sorted(set(t["source_codes"])):
             for r in signal_by_code.get(code,[]):
-                status="reproduced" if all(checks.get((k,r["id"]))=="reproduced" for k in ("signal","signal_source")) else "mismatch" if any(checks.get((k,r["id"]))=="mismatch" for k in ("signal","signal_source")) else "unavailable"
+                status=signal_state(domains,checks,r["id"])
                 signals.append(dict(id=r["id"],code=code,title=r["title"],period=r["period"],state=status))
         routes=[]
         for ident in t["models"]:
-            m=models[ident];domain=MODEL_DOMAINS[ident];arithmetic=domain_state(domain)
+            m=models[ident];domain=MODEL_DOMAINS[ident];arithmetic=domain_state(domains,checks,domain)
             # Do not let an unverified signal or input become an approved model assumption.
             blockers=[]
             if t["state"]=="verify_diagnostic":blockers.append("diagnostic")
             if m["state"]!="needs_assumptions":blockers.append("inputs")
-            if not macro_ready(domains,checks,t["id"]) or arithmetic in ("mismatch","unavailable") or any(r["state"]!="reproduced" for r in signals):blockers.append("arithmetic")
+            if not macro_ready(domains,checks,t["id"]) or arithmetic!="reproduced" or any(r["state"]!="reproduced" for r in signals):blockers.append("arithmetic")
             state="verify_diagnostic" if "diagnostic" in blockers else "verify_inputs" if "inputs" in blockers else "verify_arithmetic" if "arithmetic" in blockers else "prepare_assumptions"
             routes.append(dict(model=ident,title=m["title"],href=m["href"],state=state,blockers=blockers,arithmetic=arithmetic,limit=m["limit"]))
         rows.append(dict(id=t["id"],title=t["diagnostic"],year=t["year"],question=t["question"],source_codes=t["source_codes"],signals=signals,routes=routes))

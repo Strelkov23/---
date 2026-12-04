@@ -2,7 +2,7 @@
 import json,math
 from collections import Counter
 import provenance
-from agent_coordination import macro_ready
+from agent_coordination import macro_ready,domain_complete,domain_state,signal_state,MODEL_DOMAINS
 NOTE="Заключения объединяют наблюдения, проверку арифметики, варианты исследования и библиографические связи. Они не доказывают причины, не утверждают эффективность политики и не заменяют изучение полных текстов."
 def number(x):return type(x) in (int,float) and math.isfinite(x)
 def unique(rows,key):
@@ -30,7 +30,7 @@ def synthesize(diag,planning,agents,audit,forecast,catalog,hashes):
         for s in signals:
             c=registry[s["id"]]
             if c["code"] not in codes:continue
-            state="reproduced" if all(checks.get((k,s["id"]))=="reproduced" for k in ("signal","signal_source")) else "mismatch" if any(checks.get((k,s["id"]))=="mismatch" for k in ("signal","signal_source")) else "unavailable"
+            state=signal_state(domain_registry,checks,s["id"])
             evidence.append(dict(id=s["id"],code=c["code"],title=s["title"],period=s["period"],change=s["change"],unit=s["unit"],score=s["score"],audit=state,source_file=s["source_file"],source_sha256=s["source_sha256"]))
         literature=[]
         for l in topics:
@@ -39,17 +39,16 @@ def synthesize(diag,planning,agents,audit,forecast,catalog,hashes):
         projections=[]
         if forecast.get("multivariate",{}).get("target") in codes:
             for a in reviews:
-                projections.append(dict(horizon=a["horizon"],target=a["target"],target_status=a["target_status"],point=a["model_point"],model_mae=a["model_mae"],baseline_mae=a["baseline_mae"],comparison=a["comparison"]["status"],audit=checks.get(("forecast",str(a["horizon"])),"unavailable"),limit=a["limit"]))
-        domains={"balance":"sector","feasibility":"sector","capital":"sector","substitution":"sector","price":"sector","forecast":"forecast","labor":None}
+                projections.append(dict(horizon=a["horizon"],target=a["target"],target_status=a["target_status"],point=a["model_point"],model_mae=a["model_mae"],baseline_mae=a["baseline_mae"],comparison=a["comparison"]["status"],audit=checks.get(("forecast",str(a["horizon"])),"unavailable") if domain_complete(domain_registry,checks,"forecast") else "unavailable",limit=a["limit"]))
         routes=[]
         for k in t["models"]:
-            m=models[k];domain=domains[k];states=[v for (d,i),v in checks.items() if d==domain]
-            audit_state="not_covered" if domain is None else "unavailable" if not states or domain_registry.get(domain,{}).get("state")!="checked" else "mismatch" if any(v!="reproduced" for v in states) else "reproduced"
+            m=models[k]
+            audit_state=domain_state(domain_registry,checks,MODEL_DOMAINS[k])
             routes.append(dict(id=k,title=m["title"],href=m["href"],state=m["state"],arithmetic=audit_state,limit=m["limit"],assumptions=m["assumptions"],checks=m["checks"]))
         blockers=[]
         if t["state"]=="verify_diagnostic":blockers.append("diagnostic")
         if any(m["state"]!="needs_assumptions" for m in routes):blockers.append("inputs")
-        if not macro_ready(domain_registry,checks,t["id"]) or any(s["audit"]!="reproduced" for s in evidence) or any(p["audit"]!="reproduced" for p in projections) or any(m["arithmetic"] in ("mismatch","unavailable") for m in routes):blockers.append("arithmetic")
+        if not macro_ready(domain_registry,checks,t["id"]) or any(s["audit"]!="reproduced" for s in evidence) or any(p["audit"]!="reproduced" for p in projections) or any(m["arithmetic"]!="reproduced" for m in routes):blockers.append("arithmetic")
         state="verify_first" if blockers else "research_draft"
         rows.append(dict(id=t["id"],title=r["title"],state=state,blockers=blockers,observation=dict(year=r["year"],value=r["value"],unit=r["unit"],status=r["status"],formula=r["formula"],codes=r["codes"],limit=r["note"]),signals=evidence,
             literature=literature,forecasts=projections,models=routes,question=t["question"],

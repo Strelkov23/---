@@ -134,12 +134,15 @@ def observation_admission(normalized,discovered,codes,closed):
         try:
             known={}
             identities=set()
+            origins=set()
             for r in existing:
                 if r["period"] in known:raise ValueError("Duplicate year")
+                if any(not isinstance(r.get(k),str) or not r[k].strip() for k in ("title","unit","source")):raise ValueError("Incomplete registered metadata")
                 identities.add((r["title"],r["unit"]))
+                origins.add(r["source"])
                 known[r["period"]]=numeric(r["value"])
             row["registeredYears"]=len(known)
-            if len(identities)>1:raise ValueError("Incompatible registered metadata")
+            if len(identities)>1 or len(origins)>1:raise ValueError("Incompatible registered metadata or source")
             if not candidate or candidate.get("status")!="ok":
                 out.append(row);continue
             incoming={y:numeric(v) for y,v in candidate["values"].items() if 1991<=int(y)<=closed}
@@ -202,6 +205,23 @@ def shadow_method_screen(rows):
     state="insufficient_targets" if len(rows)<SHADOW_MIN_COMPARISON else "baseline_exact" if mae["last"]==0 else "candidate_for_review" if gain is not None and gain>=SHADOW_MIN_GAIN and wins*2>len(rows) else "no_robust_gain"
     return dict(state=state,targets=len(rows),wins=wins,relativeGain=gain,adopted=False)
 
+def shadow_history(normalized,code,unit,closed):
+    """Single annual Russian WDI fact series; fail closed on ambiguous history."""
+    known={}
+    identities=set()
+    for r in (normalized or {}).get("rows",[]):
+        if not isinstance(r,dict) or (r.get("dataset"),r.get("kind"),r.get("frequency"),r.get("territory"),r.get("series"))!=("wdi","fact","annual","Россия",code):
+            continue
+        period=r.get("period")
+        if not isinstance(period,str) or len(period)!=4 or not period.isascii() or not period.isdecimal() or not 1991<=int(period)<=closed:
+            continue
+        year=int(period);value=finite_number(r.get("value"))
+        if year in known or value is None or r.get("unit")!=unit or any(not isinstance(r.get(k),str) or not r[k].strip() for k in ("title","source")):
+            return {}
+        known[year]=value
+        identities.add((r["title"],r["unit"],r["source"]))
+    return known if len(identities)==1 else {}
+
 def shadow_validation(normalized,supplement,closed):
     """One-year rolling-origin check on newly found closed observations.
     Not historical vintages, not a prospective forecast, and never adoption.
@@ -215,7 +235,7 @@ def shadow_validation(normalized,supplement,closed):
         if normalized is None:
             coverage.append(dict(code=code,state="inputs_unavailable",tested=0));continue
         if normalized is not None:
-            known={int(r["period"]):finite_number(r["value"]) for r in normalized["rows"] if r.get("series")==code and isinstance(r.get("period"),str) and len(r["period"])==4 and r["period"].isascii() and r["period"].isdecimal() and 1991<=int(r["period"])<=closed}
+            known=shadow_history(normalized,code,s["unit"],closed)
             if not known:
                 coverage.append(dict(code=code,state="missing_history",tested=0));continue
             origin=max(known)
@@ -283,7 +303,7 @@ def gdp_growth_observations(normalized,closed):
     rows=(normalized or {}).get("rows",[])
     found={};identity=set()
     for r in rows:
-        if r.get("series")!=GDP_GROWTH_CODE:continue
+        if not isinstance(r,dict) or (r.get("dataset"),r.get("kind"),r.get("frequency"),r.get("territory"),r.get("series"))!=("wdi","fact","annual","Россия",GDP_GROWTH_CODE):continue
         y=r.get("period")
         if not isinstance(y,str) or len(y)!=4 or not y.isascii() or not y.isdecimal() or not 1991<=int(y)<=closed:continue
         value=finite_number(r.get("value"))
@@ -425,6 +445,8 @@ def validate(result,queue,manifest):
             raise ValueError("Invalid candidate state")
         if row["state"] in ("candidate_extension","already_registered") and not row["matchingYears"]:
             raise ValueError("No verified overlapping observations")
+        if row["state"]=="candidate_extension" and not row["newYears"] or row["state"]=="already_registered" and row["newYears"] or row["state"]=="candidate_new_series" and (row["registeredYears"] or row["matchingYears"]):
+            raise ValueError("Inconsistent reference admission state")
         if row["state"]=="unverified_overlap" and (not row["registeredYears"] or not row["candidateYears"] or row["matchingYears"] or row["conflictingYears"] or row["newYears"]!=row["candidateYears"]):
             raise ValueError("Invalid overlap state")
     if admission.get("counts")!={k:sum(r["state"]==k for r in admission["rows"]) for k in ADMISSION_STATES}:

@@ -1,7 +1,7 @@
 """Regression coverage for task coordination when verification evidence is missing."""
 import unittest
 from copy import deepcopy
-from agent_coordination import coordinate, macro_ready, MODEL_DOMAINS
+from agent_coordination import coordinate, macro_ready, MODEL_DOMAINS, domain_state, signal_state
 from research_synthesis import synthesize
 
 
@@ -45,6 +45,34 @@ class CoordinatorEvidenceTests(unittest.TestCase):
                 self.assertEqual(brief["state"],"verify_first")
                 self.assertIn("arithmetic",route["blockers"])
                 self.assertIn("arithmetic",brief["blockers"])
+
+    def test_model_domain_inventory(self):
+        for count in (0,2,True,None):
+            with self.subTest(count=count):
+                audit=deepcopy(self.audit)
+                audit["domains"][0]["count"]=count
+                route,brief=self.states(audit)
+                self.assertEqual(route["arithmetic"],"unavailable")
+                self.assertEqual(route["state"],"verify_arithmetic")
+                self.assertEqual(brief["state"],"verify_first")
+
+    def test_uncovered_labor_route(self):
+        self.task["models"]=["labor"]
+        route,brief=self.states(self.audit)
+        self.assertEqual(route["arithmetic"],"not_covered")
+        self.assertEqual(route["state"],"verify_arithmetic")
+        self.assertEqual(brief["state"],"verify_first")
+
+    def test_signal_inventory_requires_paired_rows(self):
+        domains={"signal":{"state":"checked","count":2}}
+        checks={("signal","x"):"reproduced",("signal_source","x"):"reproduced"}
+        self.assertEqual(signal_state(domains,checks,"x"),"reproduced")
+        self.assertEqual(signal_state(domains,checks,"missing"),"unavailable")
+        self.assertEqual(signal_state(domains,{("signal","x"):"reproduced",("signal_source","y"):"reproduced"},"x"),"unavailable")
+        for count in (True,1,3):
+            self.assertEqual(signal_state({"signal":{"state":"checked","count":count}},checks,"x"),"unavailable")
+        self.assertEqual(signal_state({"signal":{"state":"unavailable","count":2}},checks,"x"),"unavailable")
+        self.assertEqual(signal_state(domains,{**checks,("signal_source","x"):"mismatch"},"x"),"mismatch")
 
     def test_duplicate_route(self):
         self.task["models"]=["balance","balance"]
