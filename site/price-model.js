@@ -115,9 +115,8 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  const table=(host,headers,rows)=>{const t=document.createElement('table'),h=t.createTHead().insertRow(),b=t.createTBody();for(const v of headers){const th=document.createElement('th');th.scope='col';th.textContent=v;h.append(th)}for(const r of rows){const tr=b.insertRow();for(const v of r){const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=String(v)}}host.replaceChildren(t)};
  const field=(value,min,max,label)=>{const e=document.createElement('input');e.type='number';e.min=min;e.max=max;e.step='any';e.value=value;e.setAttribute('aria-label',label);return e};
  try{
-  const m=await load('price-data.json'),cost=m.names.map(n=>field('0',-100,300,'Изменение остаточных затрат: '+n)),hours=m.names.map(n=>field('',0,1e10,'Часы на млрд рублей выпуска: '+n));
+  const m=await load('price-data.json'),cost=m.names.map(n=>field('0',-100,300,'Изменение остаточных затрат: '+n));
   table($('price-controls'),['Группа','Отечественные промежуточные затраты, %','Импортные промежуточные затраты, %','Остаточный компонент, %','Изменение остаточных затрат, %'],m.names.map((n,i)=>[n,fmt(100*m.domestic[i]),fmt(100*m.imported[i]),fmt(100*m.residual[i]),cost[i]]));
-  table($('price-labor-controls'),['Группа','Прямые часы труда на млрд ₽ базового выпуска (ввод)'],m.names.map((n,i)=>[n,hours[i]]));
   const draw=()=>{
    $('price-results').replaceChildren();$('price-chart').replaceChildren();$('price-download').disabled=true;
    try{
@@ -126,28 +125,11 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
     table($('price-results'),['Группа','Расчётный индекс','Изменение, %','Прямой импорт, п.п.','Полный импорт, п.п.','Полный остаточный компонент, п.п.','Косвенный эффект, п.п.'],r.rows.map(x=>[x.name,...[x.index,x.change,x.directImport,x.totalImport,x.totalResidual,x.indirect].map(fmt)]));
     const chart=$('price-chart'),max=Math.max(1,...r.rows.map(x=>Math.abs(x.change)));
     for(const x of [...r.rows].sort((a,b)=>Math.abs(b.change)-Math.abs(a.change)).slice(0,8)){const d=document.createElement('div'),p=document.createElement('p'),track=document.createElement('div'),fill=document.createElement('div');d.className='dyn-bars';p.textContent=x.name+' · '+fmt(x.change)+'%';track.className='budget-bar-track';fill.className='budget-bar-fill';fill.style.width=Math.abs(x.change)/max*100+'%';if(x.change<0)fill.classList.add('price-negative');track.append(fill);d.append(p,track);chart.append(d)}
-    $('price-download').disabled=false;$('price-download').onclick=()=>csv('cost-price-scenario.csv',[['Модель','Распространение затрат, баланс 2021; не прогноз'],['Источник',m.source],['Шок импортных затрат, %',p.importShock],['Группа','Шок остаточных затрат, %'],...m.names.map((n,i)=>[n,p.residualShock[i]]),['Индекс условной корзины',r.basket],['Группа','Индекс','Изменение, %','Прямой импорт, п.п.','Полный импорт, п.п.','Полный остаток, п.п.','Косвенный эффект, п.п.'],...r.rows.map(x=>[x.name,x.index,x.change,x.directImport,x.totalImport,x.totalResidual,x.indirect])]);
+    $('price-download').disabled=false;$('price-download').onclick=()=>csv('cost-price-scenario.csv',[['Тип данных','УСЛОВНЫЙ РАСЧЁТ; не официальная статистика'],['Модель','Распространение затрат, баланс 2021; не прогноз'],['Источник',m.source],['Шок импортных затрат, %',p.importShock],['Группа','Шок остаточных затрат, %'],...m.names.map((n,i)=>[n,p.residualShock[i]]),['Индекс условной корзины',r.basket],['Группа','Индекс','Изменение, %','Прямой импорт, п.п.','Полный импорт, п.п.','Полный остаток, п.п.','Косвенный эффект, п.п.'],...r.rows.map(x=>[x.name,x.index,x.change,x.directImport,x.totalImport,x.totalResidual,x.indirect])]);
    }catch(e){$('price-status').textContent='Расчёт недоступен: '+e.message}
   };
-  let hourRecords=null,fileToken=0;
-  const hourStatus=$('price-hour-file-status');
-  $('price-hour-file').addEventListener('change',async()=>{
-   const input=$('price-hour-file'),file=input.files?.[0],token=++fileToken;input.value='';if(!file)return;
-   try{if(file.size>200000)throw Error('Файл слишком большой');const r=PriceModel.parseHours(await file.text(),m);if(token!==fileToken)return;hourRecords=r;hours.forEach((e,i)=>e.value=String(r[i].intensity));hourStatus.textContent='Импортировано '+r.length+' групп. Источники заданы пользователем и требуют проверки.';laborDraw()}
-   catch(e){if(token===fileToken)hourStatus.textContent='Файл не принят: '+e.message+'; прежние данные сохранены.'}
-  });
-  const laborDraw=()=>{
-   $('price-labor-results').replaceChildren();$('price-labor-download').disabled=true;
-   if(hourRecords&&hours.some((e,i)=>e.value===''||Number(e.value)!==hourRecords[i].intensity)){hourRecords=null;hourStatus.textContent='Часы изменены вручную; привязка к файлу снята.'}
-   try{
-    const p={hours:hours.map(e=>e.valueAsNumber),rublesPerHour:$('price-hour-value').valueAsNumber},r=PriceModel.labor(m,p),basket=PriceModel.laborBasket(m,p);
-    $('price-labor-status').textContent='Условный трудовой расчёт: только отечественные цепочки, пользовательские часы и оценка часа. Полные затраты на отечественный конечный спрос 2021: '+fmt(basket.full)+' ч; из них косвенные: '+fmt(basket.indirect)+' ч. Проверено по двойственной системе объёмов.';
-    table($('price-labor-results'),['Группа','Прямые часы','Полные часы','Косвенные часы','Условная денежная оценка, ₽'],r.map(x=>[x.name,...[x.directHours,x.fullHours,x.indirectHours,x.conditionalRubles].map(fmt)]));
-    $('price-labor-download').disabled=false;$('price-labor-download').onclick=()=>csv('labor-hour-valuation.csv',[['Модель','На млрд руб. базового отечественного конечного спроса; не рыночная цена'],['Источник баланса',m.source],['Условные рубли за час',p.rublesPerHour],['Полные часы корзины',basket.full],['Прямые часы корзины',basket.direct],['Косвенные часы корзины',basket.indirect],['Контроль по объёмам выпуска',basket.check],['Происхождение часов',hourRecords?'Пользовательский CSV с источниками':'Ручные допущения'],['Группа','Прямые часы','Полные часы','Косвенные часы','Условная оценка, руб.','Источник годовых часов'],...r.map((x,i)=>[x.name,x.directHours,x.fullHours,x.indirectHours,x.conditionalRubles,hourRecords?.[i]?.source??''])]);
-   }catch(e){$('price-labor-status').textContent='Введите часы по всем группам и условную оценку часа. Пустые данные не считаются нулём.'}
-  };
   $('price-form').addEventListener('input',draw);$('price-form').addEventListener('submit',e=>e.preventDefault());$('price-controls').addEventListener('input',draw);$('price-apply').onclick=()=>{const e=$('price-residual');if(e.validity.valid&&Number.isFinite(e.valueAsNumber)){cost.forEach(x=>x.value=e.value);draw()}};$('price-reset').onclick=()=>{$('price-form').reset();cost.forEach(x=>x.value=0);draw()};
-  $('price-labor-controls').addEventListener('input',()=>{fileToken++;laborDraw()});$('price-hour-value').addEventListener('input',laborDraw);draw();laborDraw();
+  draw();
  }catch(e){console.error(e);$('price-status').textContent='Не удалось загрузить базовые коэффициенты.'}
 });
 
@@ -175,30 +157,9 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    status.textContent='Индекс корзины: '+fmt(r.basket)+' · вклад импорта '+fmt(r.basketImport)+' п.п. · вклад остаточных затрат '+fmt(r.basketResidual)+' п.п. Раунды — вычислительное разложение, не сроки.';
    table(output,['Группа','Вес, %','Изменение индекса, %','Прямой эффект, п.п.','Косвенный эффект, п.п.','Вклад в корзину, п.п.','Неперенесённый эффект, п.п.'],r.rows.map(a=>[a.name,...[a.weight*100,a.change,a.direct,a.indirect,a.contribution,a.unpassed].map(fmt)]));exp.disabled=false;
   }catch(e){status.textContent='Расчёт недоступен: '+e.message;}};
-  exp.onclick=()=>{if(!latest)return;const {r,p}=latest;csv('sector-price-transmission.csv',[['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Индекс корзины',r.basket],['Вклад импорта',r.basketImport],['Вклад остатка',r.basketResidual],['Группа','Шок импорта','Шок остатка','Перенос','Вес','Изменение','Импортный эффект','Остаточный эффект','Неперенесённый эффект','Вклад в корзину','Прямой эффект','Раунд 1','Раунд 2','Раунд 3','Раунд 4','Раунд 5','Остаток'],...r.rows.map((a,i)=>[a.name,p.importShock[i],p.residualShock[i],p.passThrough[i],a.weight,a.change,a.importEffect,a.residualEffect,a.unpassed,a.contribution,...a.rounds,a.tail])]);};
+  exp.onclick=()=>{if(!latest)return;const {r,p}=latest;csv('sector-price-transmission.csv',[['Тип данных','УСЛОВНЫЙ РАСЧЁТ; не официальная статистика'],['Источник баланса',m.source],['Баланс',2021],['Манифест',manifest.data_fingerprint],['SHA-256',entry.sha256],['Индекс корзины',r.basket],['Вклад импорта',r.basketImport],['Вклад остатка',r.basketResidual],['Группа','Шок импорта','Шок остатка','Перенос','Вес','Изменение','Импортный эффект','Остаточный эффект','Неперенесённый эффект','Вклад в корзину','Прямой эффект','Раунд 1','Раунд 2','Раунд 3','Раунд 4','Раунд 5','Остаток'],...r.rows.map((a,i)=>[a.name,p.importShock[i],p.residualShock[i],p.passThrough[i],a.weight,a.change,a.importEffect,a.residualEffect,a.unpassed,a.contribution,...a.rounds,a.tail])]);};
   EconomicModelEvidence.attach(exp,()=>latest?EconomicModelEvidence.packet('price',latest.r,latest.p,{fingerprint:manifest.data_fingerprint,sha256:entry.sha256}):null,status);
   run.disabled=false;run.onclick();
  }catch(e){status.textContent='Проверенные данные недоступны: '+e.message;}
 });
 
-if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{
- const host=document.getElementById('price-labor-results');if(!host)return;
- const section=document.createElement('section');section.id='kpe-production';
- const add=(tag,text,parent=section)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
- add('h2','КПЭ 2.0: выполнение цели и производительность труда');
- add('p','Один однородный продукт, одинаковые единицы, период и границы учёта. Подтверждённый полезный выпуск вводится пользователем; качество и востребованность требуют документального подтверждения. Не рейтинг предприятий и не агрегирование разных продуктов.');
- const form=add('form',''),fields={};
- for(const [key,label] of [['confirmed','Подтверждённый полезный выпуск'],['target','Целевой выпуск в тех же единицах'],['hours','Совокупные часы труда за тот же период']]){
-  const l=add('label',label,form),e=add('input','',l);e.type='number';e.min='0';e.max='1000000000000000';e.step='any';e.required=true;fields[key]=e;
- }
- const button=add('button','Рассчитать КПЭ',form);button.type='submit';
- const status=add('p','Введите три значения.');status.setAttribute('role','status');
- const fmt=v=>v===null?'не определено':v.toLocaleString('ru-RU',{maximumFractionDigits:4});
- form.oninput=()=>{status.textContent='Параметры изменены. Выполните расчёт.'};
- form.onsubmit=e=>{e.preventDefault();try{
-  if(!form.checkValidity())throw Error('Проверьте значения');
-  const r=PriceModel.productionEfficiency(Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.valueAsNumber])));
-  status.textContent='Выполнение цели: '+(r.fulfillment===null?'не определено':fmt(100*r.fulfillment)+'%')+' · полезный выпуск на час: '+fmt(r.productivity)+'.';
- }catch{status.textContent='Расчёт недоступен. Проверьте исходные данные.';}};
- host.after(section);
-});

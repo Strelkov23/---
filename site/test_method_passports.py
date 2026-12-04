@@ -35,3 +35,10 @@ class MethodTests(unittest.TestCase):
         self.assertFalse(p.describe(dict(r,source="https://cbr.ru.example.org/"))["official_reference"])
         self.assertFalse(p.describe(dict(r,source="https://cbr.ru@other.example/"))["official_reference"])
         self.assertEqual(p.describe(dict(r,group="energy",source="https://github.com/owid/energy-data"))["source_class"],"independent")
+
+    def test_method_status(self):
+        self.assertEqual(m.method_status("index-builder.html","composite-index-method")[0],"archived")
+        self.assertEqual(m.method_status("prices.html","price-hours-import-method")[0],"archived")
+        self.assertEqual(m.method_status("scenario.html","global-plan-method")[0],"conditional_or_mixed")
+        self.assertEqual(m.method_status("labor.html","labor-data-method")[0],"local_description")
+        self.assertIn("не являются официальной статистикой",m.links("<h1>Тест</h1>","scenario.html"))

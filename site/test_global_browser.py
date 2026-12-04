@@ -731,25 +731,9 @@ with sync_playwright() as p:
         with page.expect_download() as d:
             page.locator("#price-download").click()
         assert d.value.suggested_filename=="cost-price-scenario.csv"
-        assert page.locator("#price-labor-download").is_disabled()
-        records=list(csv.reader(io.StringIO(Path("labor-hours-template.csv").read_text(encoding="utf-8-sig"))))
-        for row in records[1:]:
-            row[4]=str(float(row[3])/1000*1000)
-            row[5]="Test fixture only: not official data"
-        buf=io.StringIO();csv.writer(buf).writerows(records);payload=buf.getvalue().encode()
-        page.locator("#price-hour-file").set_input_files({"name":"hours.csv","mimeType":"text/csv","buffer":payload})
-        page.wait_for_function("document.querySelector('#price-hour-file-status').textContent.includes('Импортировано 19')")
-        page.locator("#price-hour-value").fill("400")
-        assert page.locator("#price-labor-results tbody tr").count()==19
-        assert not page.locator("#price-labor-download").is_disabled()
-        with page.expect_download() as d:
-            page.locator("#price-labor-download").click()
-        assert d.value.suggested_filename=="labor-hour-valuation.csv"
-        page.locator("#price-hour-file").set_input_files({"name":"bad.csv","mimeType":"text/csv","buffer":payload.replace(b",2021,",b",2022,",1)})
-        page.wait_for_function("document.querySelector('#price-hour-file-status').textContent.includes('Файл не принят')")
-        assert page.locator("#price-labor-results tbody tr").count()==19
-        page.locator("#price-labor-controls input").first.fill("1200")
-        assert "привязка к файлу снята" in page.locator("#price-hour-file-status").inner_text()
+        assert page.locator("#price-labor-download").count()==0
+        assert page.locator("#kpe-production").count()==0
+        assert "УСЛОВНЫЙ РАСЧЁТ" in d.value.path().read_text(encoding="utf-8-sig")
         page.goto("http://localhost:8765/technology.html",wait_until="load")
         page.wait_for_function("document.querySelector('#sub-export') && !document.querySelector('#sub-export').disabled",timeout=45000)
         page.locator("#sub-share-0").fill("10")
@@ -1558,20 +1542,8 @@ with sync_playwright() as p:
         assert any(x["period"]==report["parameters"]["base"] and x["value"]==100 for x in report["rows"])
         page.locator("#builder-method").select_option("mean")
         assert page.locator("#builder-json").is_disabled()
-        page.wait_for_function("document.querySelector('#composite-status').textContent.includes('Параметры изменены')")
-        selects=page.locator("#composite-components fieldset select").all()
-        selects[0].select_option("wdi:NE.EXP.GNFS.ZS")
-        selects[2].select_option("wdi:NE.IMP.GNFS.ZS")
-        page.locator("#composite-base").fill("2020")
-        page.locator("#composite-confirm").check()
-        page.locator("#composite-run").click()
-        page.wait_for_function("document.querySelector('#composite-status').textContent.includes('Рассчитано')")
-        with page.expect_download() as d:
-            page.locator("#composite-json").click()
-        c=json.loads(d.value.path().read_text())
-        assert page.locator('#composite-chart svg').count()==1
-        assert c["weights"]==[0.5,0.5] and len(c["components"])==2
-        assert abs(next(x for x in c["rows"] if x["period"]=="2020")["selected"]-100)<1e-9
+        assert page.locator("#composite-form").count()==0
+        assert "отключён" in page.locator("#composite").inner_text()
         page.goto("http://localhost:8765/report-builder.html",wait_until="load")
         page.wait_for_function("document.querySelector('#report-count').textContent.includes('Найдено')")
         page.locator("#report-query").fill("NY.GDP.MKTP.KD")
