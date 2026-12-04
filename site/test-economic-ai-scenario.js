@@ -1236,3 +1236,22 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.ok(noDemand.rows.every(r=>r.state==="unavailable"));
  console.log("Aggregation sensitivity: batched unit shocks match independent reference");
 }
+
+// Synthetic fixed-technology experiment: compare the executor with the checked engine.
+{
+ const E=require("./model-executor.js"),L=require("./aggregate-leontief.js");
+ const m={names:["A","B"],output:[100000,100000],demand:[70000,80000],flows:[[20000,10000],[0,20000]]};
+ const p={group:1,amount:10,supplier:0,buyer:1,pct:50};
+ const r=E.run("technology",m,p),expected=L.technology(m,[0,10000],0,1,50);
+ assert.deepEqual(r.result,expected);
+ assert.ok(Math.abs(r.result.modified-.15)<1e-12);
+ assert.ok(Math.abs(r.result.totalImpact-7031.25)<1e-8);
+ assert.equal(E.run("technology",m,{...p,pct:0}).result.totalImpact,0);
+ assert.throws(()=>E.run("technology",m,{...p,pct:101}));
+ assert.throws(()=>E.run("technology",m,{...p,buyer:2}));
+ const hash="a".repeat(64),fingerprint="b".repeat(64),manifest={data_fingerprint:fingerprint,files:{"sectors.json":{sha256:hash}}},entry={data:m,sha256:hash};
+ const report={schema:1,kind:"executed_model",fingerprint,source:{name:"sectors.json",sha256:hash},...r};
+ assert.equal(E.verify(report,manifest,entry).state,"reproduced");
+ const altered=JSON.parse(JSON.stringify(report));altered.result.totalImpact+=100;
+ assert.equal(E.verify(altered,manifest,entry).state,"mismatch");
+}
