@@ -37,14 +37,31 @@ def crosscheck(coord,brief):
     if brief["counts"]!={k:counts[k] for k in ("verify_first","research_draft")}:raise ValueError("Brief totals mismatch")
     return len(a)
 
+def require_productivity(audit,expected):
+    domains=[d for d in audit["domains"] if d["domain"]=="productivity"]
+    rows=[r for r in audit["rows"] if r["domain"]=="productivity"]
+    if len(domains)!=1 or domains[0]["state"]!="checked" or domains[0]["count"]!=4 or len(expected)!=4 or {r["id"] for r in expected}!={"agriculture","industry","services","sources"} or rows!=expected or any(r["state"]!="reproduced" for r in rows):
+        raise ValueError("Productivity calculation release blocked")
+    return True
+
 def validate(out):
     manifest=json.loads((out/"data-manifest.json").read_bytes())
-    names=set(BRIEF_INPUTS+OUTPUTS)
+    names=set(BRIEF_INPUTS+OUTPUTS+("labor-productivity-review.json","labor-data.json"))
     raw={n:(out/n).read_bytes() for n in names}
     data={n:json.loads(v) for n,v in raw.items()}
     for n in names:
         if manifest["files"].get(n)!={"sha256":provenance.sha(raw[n]),"bytes":len(raw[n])}:
             raise ValueError("Research manifest mismatch: "+n)
+    import agent_verification as V
+    audit=data["agent-verification.json"]
+    report=data["labor-productivity-review.json"]
+    source_hash=provenance.sha(raw["labor-data.json"])
+    report_hash=provenance.sha(raw["labor-productivity-review.json"])
+    if audit["files"].get("labor-data.json")!=source_hash or audit["files"].get("labor-productivity-review.json")!=report_hash:
+        raise ValueError("Productivity audit inputs changed")
+    expected=V.check_productivity(report,data["labor-data.json"])
+    expected.append(V.item("productivity","sources","Хеш исходных данных производительности",[("sha256",report["hashes"]=={"labor-data.json":source_hash})]))
+    require_productivity(audit,expected)
     coord,brief=(data[n] for n in OUTPUTS)
     for result,inputs in ((coord,COORD_INPUTS),(brief,BRIEF_INPUTS)):
         if result.get("schema")!=1 or result["hashes"]!={n:provenance.sha(raw[n]) for n in inputs}:
