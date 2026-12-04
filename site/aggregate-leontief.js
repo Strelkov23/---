@@ -20,19 +20,25 @@ const AggregateLeontief=(()=>{
   const baseline=mul(B,m.output).map((v,i)=>v-m.demand[i]);
   return {A,B,bound,baseline,signed:A.some(r=>r.some(v=>v<0)),names:[...m.names]};
  }
- function solve(B,y){
-  const n=y.length,t=B.map((r,i)=>[...r,y[i]]);
+ // Eliminate the coefficient matrix once for all right-hand sides.
+ function solveMany(B,ys){
+  const n=B.length,k=ys.length;
+  if(!n||!k||B.some(r=>r.length!==n||!r.every(finite))||ys.some(y=>y.length!==n||!y.every(finite)))throw Error("Некорректная система");
+  const t=B.map((r,i)=>[...r,...ys.map(y=>y[i])]);
   for(let j=0;j<n;j++){
-   let k=j;for(let i=j+1;i<n;i++)if(Math.abs(t[i][j])>Math.abs(t[k][j]))k=i;
-   if(!finite(t[k][j])||Math.abs(t[k][j])<1e-12)throw Error("Вырожденная система");
-   [t[k],t[j]]=[t[j],t[k]];
-   const p=t[j][j];for(let z=j;z<=n;z++)t[j][z]/=p;
-   for(let i=0;i<n;i++)if(i!==j){const q=t[i][j];for(let z=j;z<=n;z++)t[i][z]-=q*t[j][z];}
+   let pivot=j;for(let i=j+1;i<n;i++)if(Math.abs(t[i][j])>Math.abs(t[pivot][j]))pivot=i;
+   if(!finite(t[pivot][j])||Math.abs(t[pivot][j])<1e-12)throw Error("Вырожденная система");
+   [t[pivot],t[j]]=[t[j],t[pivot]];
+   const p=t[j][j];for(let z=j;z<n+k;z++)t[j][z]/=p;
+   for(let i=0;i<n;i++)if(i!==j){const q=t[i][j];for(let z=j;z<n+k;z++)t[i][z]-=q*t[j][z];}
   }
-  const x=t.map(r=>r[n]),residual=norm(mul(B,x).map((v,i)=>v-y[i]));
-  if(!x.every(finite)||!finite(residual)||residual>1e-8*Math.max(1,norm(y),norm(x)))throw Error("Расчёт не прошёл контроль невязки");
-  return {x,residual};
+  return ys.map((y,j)=>{
+   const x=t.map(r=>r[n+j]),residual=norm(mul(B,x).map((v,i)=>v-y[i]));
+   if(!x.every(finite)||!finite(residual)||residual>1e-8*Math.max(1,norm(y),norm(x)))throw Error("Расчёт не прошёл контроль невязки");
+   return {x,residual};
+  });
  }
+ function solve(B,y){return solveMany(B,[y])[0];}
  function scenario(m,group,amount){
   const d=prepare(m),n=d.names.length;
   if(!Number.isInteger(group)||group<0||group>=n||!finite(amount)||amount<0||amount>1e7)throw Error("Некорректный сценарий");
@@ -47,7 +53,10 @@ const AggregateLeontief=(()=>{
  function multi(m,y){
   const d=prepare(m),n=d.names.length;
   if(!Array.isArray(y)||y.length!==n||y.some(v=>!finite(v)||Math.abs(v)>1e7)||sum(y.map(Math.abs))>1e8)throw Error("Некорректный вектор спроса");
-  const r=solve(d.B,y),contributions=y.map((v,j)=>solve(d.B,y.map((_,i)=>i===j?v:0)).x);
+  const active=y.flatMap((v,j)=>v===0?[]:[j]);
+  const [r,...parts]=solveMany(d.B,[y,...active.map(j=>y.map((v,i)=>i===j?v:0))]);
+  const contributions=y.map(()=>Array(n).fill(0));
+  active.forEach((j,i)=>{contributions[j]=parts[i].x;});
   const recombined=r.x.map((_,i)=>sum(contributions.map(c=>c[i])));
   if(norm(recombined.map((v,i)=>v-r.x[i]))>1e-8*Math.max(1,norm(r.x),...contributions.map(norm)))throw Error("Не выполнена проверка суперпозиции");
   return {names:d.names,y:[...y],x:r.x,residual:r.residual,contributions,netDemand:sum(y),grossDemand:sum(y.map(Math.abs)),total:sum(r.x),baseOutput:[...m.output],negativeOutput:r.x.map((v,i)=>m.output[i]+v<0?i:-1).filter(i=>i>=0),bound:d.bound};
