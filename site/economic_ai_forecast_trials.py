@@ -36,15 +36,19 @@ def validate(d):
             elif not finite(r["actual"]) or before(r["seen"],r["target"]) or clock(r["seen"])<clock(r["issued"]):raise ValueError("Invalid trial observation")
         if t["result"]!=result(t):raise ValueError("Invalid trial score")
     return True
+def check_build_time(d,stamp):
+    now=clock(stamp)
+    if d["built"] is not None and clock(d["built"])>now:raise ValueError("Trial build time moved backwards")
+    if any(clock(t["selected"])>now or any(clock(r["issued"])>now or r["seen"] is not None and clock(r["seen"])>now for r in t["targets"]) for t in d["trials"]):raise ValueError("Trial history is newer than build")
 def advance(d,source,stamp):
     validate(d);tournament.validate(source);now=clock(stamp)
     # A recommendation must be reproducible from the archived paired observations.
     if source["summary"]!=tournament.summarize(source["rows"]):
         raise ValueError("Tournament summary does not match archived observations")
-    if d["built"] is not None and clock(d["built"])>now:raise ValueError("Trial build time moved backwards")
+    check_build_time(d,stamp)
     if source["built"] is not None and clock(source["built"])>now:raise ValueError("Tournament build is newer than trial")
     if any(clock(r["issued"])>now or r["seen"] is not None and clock(r["seen"])>now for r in source["rows"]):raise ValueError("Tournament history is newer than trial")
-    if any(clock(t["selected"])>now or any(clock(r["issued"])>now or r["seen"] is not None and clock(r["seen"])>now for r in t["targets"]) for t in d["trials"]):raise ValueError("Trial history is newer than build")
+
     # Commit only after every frozen forecast and observation has been checked.
     original=d
     d=deepcopy(d)
@@ -85,5 +89,8 @@ def publish(out,previous,stamp,refresh):
         if provenance.file_info(path)!=manifest["files"].get(FILE):raise ValueError("Trial checksum mismatch")
         d=read(path)
     if refresh:d=advance(d,read(out/tournament.FILE),stamp)
-    else:d["built"]=stamp
+    else:
+        validate(d)
+        check_build_time(d,stamp)
+        d["built"]=stamp
     validate(d);(out/FILE).write_text(json.dumps(d,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
