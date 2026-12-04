@@ -1433,6 +1433,13 @@ with sync_playwright() as p:
         dialect=csv.Sniffer().sniff(content[:4096],delimiters=";,")
         matched=list(csv.DictReader(io.StringIO(content),dialect=dialect))
         assert matched and len({r["Ключ территории"] for r in matched})==len(matched)
+
+        assert "SHA-256" in page.locator("#rd-status").inner_text()
+        manifest=json.loads(Path("data-manifest.json").read_text(encoding="utf-8"))
+        for r in matched:
+            assert r["Отпечаток манифеста"]==manifest["data_fingerprint"]
+            assert r["SHA-256 файла"]==manifest["files"][r["Файл наблюдений"]]["sha256"]
+
         for r in matched:
             assert int(r["Конечный год"])-int(r["Начальный год"])==4
             assert r["Источник в начале"] and r["Источник в конце"]
