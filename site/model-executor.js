@@ -45,7 +45,26 @@ const ModelExecutor=(()=>{
   JSON.stringify(result,(key,v)=>{if(typeof v==="number"&&!Number.isFinite(v))throw Error("Некорректное число полного расчёта");return v;});
   return {model:id,parameters:{...p},limit:spec.limit,summary,headers,rows,result};
  }
- return {definitions,run};
+ // Recompute the saved result, never use it as an input to the solver.
+ function verify(saved,manifest,entry){
+  if(!saved||saved.schema!==1||saved.kind!=="executed_model"||!Object.hasOwn(definitions,saved.model))throw Error("Неподдерживаемый протокол расчёта");
+  const file=definitions[saved.model].file,hash=entry?.sha256,validHash=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
+  if(!validHash(hash)||!validHash(manifest?.data_fingerprint)||saved.fingerprint!==manifest.data_fingerprint||saved.source?.name!==file||saved.source.sha256!==hash||manifest.files?.[file]?.sha256!==hash)return {state:"snapshot_mismatch",differences:[]};
+  const expected={schema:1,kind:"executed_model",fingerprint:manifest.data_fingerprint,source:{name:file,sha256:hash},...run(saved.model,entry.data,saved.parameters)};
+  const differences=[];
+  function compare(a,b,path){
+   if(differences.length>=30)return;
+   if(typeof a==="number"){if(!Number.isFinite(b)||Math.abs(a-b)>1e-8*Math.max(1,Math.abs(a),Math.abs(b)))differences.push(path);return;}
+   if(a===null||typeof a!=="object"){if(a!==b)differences.push(path);return;}
+   if(!b||typeof b!=="object"||Array.isArray(a)!==Array.isArray(b)){differences.push(path);return;}
+   const keys=Object.keys(a);
+   if(keys.length!==Object.keys(b).length)differences.push(path+" (структура)");
+   for(const k of keys){if(differences.length>=30)break;if(!Object.hasOwn(b,k))differences.push(path+"."+k);else compare(a[k],b[k],path+"."+k);}
+  }
+  compare(expected,saved,"report");
+  return {state:differences.length?"mismatch":"reproduced",differences};
+ }
+ return {definitions,run,verify};
 })();
 if(typeof module!=="undefined")module.exports=ModelExecutor;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
@@ -85,6 +104,24 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
    }catch(e){status.textContent="Расчёт отклонён: "+e.message;}
   };
   exp.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="executed-economic-model.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+  const replay=$("mx-replay-file"),replayStatus=$("mx-replay-status");let replaySeq=0;
+  if(replay&&replayStatus){
+   replay.disabled=false;
+   replay.onchange=async()=>{
+    const token=++replaySeq,file=replay.files?.[0];
+    replayStatus.textContent="";if(!file)return;
+    replayStatus.textContent="Проверка протокола и повторный расчёт…";
+    try{
+     if(file.size>2*1024*1024)throw Error("Файл больше 2 МБ");
+     const saved=JSON.parse(await file.text());
+     if(saved?.schema!==1||saved.kind!=="executed_model"||!Object.hasOwn(ModelExecutor.definitions,saved.model))throw Error("Неподдерживаемый протокол расчёта");
+     const entry=await Provenance.get(manifest,ModelExecutor.definitions[saved.model].file,root);
+     if(token!==replaySeq)return;
+     const r=ModelExecutor.verify(saved,manifest,entry);
+     replayStatus.textContent=r.state==="reproduced"?"Результат воспроизведён на той же версии данных. Это повторение алгоритма, не независимая научная валидация.":r.state==="snapshot_mismatch"?"Редакция данных отличается. Откройте исходный архивный снимок; расчёт не подтверждён.":"Результат не воспроизведён. Расхождения: "+r.differences.join("; ");
+    }catch(e){if(token===replaySeq)replayStatus.textContent="Протокол отклонён: "+e.message;}
+   };
+  }
   pick.onchange=select;await select();
  }catch(e){status.textContent="Расчётный модуль недоступен: "+e.message;}
 });
