@@ -357,6 +357,8 @@ import health_economics
 health_economics.publish(page,out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
 import literature_identity
 literature_identity.publish(page,out)
+import fasp_literature
+fasp_literature.publish(page,out)
 import economic_web_crawl
 economic_web_crawl.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
 import economic_eurostat_trade

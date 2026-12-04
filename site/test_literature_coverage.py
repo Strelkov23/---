@@ -56,7 +56,7 @@ class Coverage(unittest.TestCase):
         main={"articles":[dict(doi="10.1234/abc",title="Economic growth",published="2025-01",journal="J")]}
         doaj={"rows":{"a":dict(doi="10.1234/ABC",title="Economic Growth",year=2025,journal="J"),"b":dict(doi="https://doi.org/10.1234/abc",title="Other title",year=2024,journal="J"),"c":dict(doi="",title="Economic growth",year=2025,journal="J"),"d":dict(doi="",title="Economic growth",year=2025,journal="J")}}
         d=I.inventory(main,doaj)
-        self.assertEqual(d["counts"],dict(crossref=1,doaj=4,known_doi=1,without_doi=2,shared_doi=1,repeated_doi_records=2,metadata_review=1))
+        self.assertEqual(d["counts"],dict(crossref=1,doaj=4,europepmc=0,known_doi=1,without_doi=2,shared_doi=1,repeated_doi_records=2,metadata_review=1))
         self.assertEqual(len(d["records"][0]["refs"]),3)
         self.assertTrue(d["records"][0]["year_variation"])
         self.assertIn("10.1234/abc",I.render(d))
@@ -83,3 +83,22 @@ class Coverage(unittest.TestCase):
         self.assertEqual(d["rows"]["12345"]["topics"],["expenditure","health"])
         with self.assertRaises(ValueError):H.parse(payload("PPR"),"health","*",stamp)
         self.assertIn("europepmc.org/article/MED/12345",H.render(d))
+
+    def test_three_catalogue_fasp_leads(self):
+        import literature_identity as I
+        import fasp_literature as F
+        main={"articles":[dict(doi="10.1234/abc",title="Input-output model",published="2025",journal="J")]}
+        doaj={"rows":{"a":dict(doi="10.1234/ABC",title="Input-output model",year=2025,journal="J")}}
+        health={"rows":{"123":dict(doi="10.1234/abc",title="Input-output model",year=2025,journal="J"),"124":dict(doi="10.1234/health",title="Health economics",year=2026,journal="J"),"125":dict(doi="",title="Health economics",year=2026,journal="J")}}
+        identity=I.inventory(main,doaj,health)
+        self.assertEqual(identity["counts"]["known_doi"],2)
+        self.assertEqual(identity["counts"]["repeated_doi_records"],2)
+        self.assertEqual(identity["counts"]["without_doi"],1)
+        self.assertEqual(identity["counts"]["europepmc"],3)
+        tasks={r["id"]:r for r in F.collect(identity)["tasks"]}
+        self.assertEqual(tasks["balance"]["matched_doi"],1)
+        self.assertEqual(tasks["health"]["matched_doi"],1)
+        self.assertEqual(tasks["balance"]["candidates"][0]["sources"],["crossref","doaj","europepmc"])
+        self.assertTrue(all(r["model_admission"]=="not_admitted" for r in tasks.values()))
+        self.assertEqual(tasks["prices"]["matched_doi"],0)
+        self.assertIn("10.1234/abc",F.render(F.collect(identity)))
