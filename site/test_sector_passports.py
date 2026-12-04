@@ -96,4 +96,22 @@ class ClassificationCoverageTests(unittest.TestCase):
         self.assertEqual(sections["C"]["regional"][0]["regions"],1)
         self.assertEqual(sections["C"]["observations"],0)
         self.assertIn("finance-workbooks.html",c.render(data))
+    def test_acquisition_queue_priority_and_limits(self):
+        import classification_coverage as c
+        import sector_acquisition as a
+        data=c.create({"series":[]})
+        by={r["section"]:r for r in data["sections"]}
+        by["C"]["numeric_series"]=1
+        by["C"]["has_numeric_evidence"]=True
+        by["P"]["finance"]=[{"numeric":1}]
+        by["P"]["has_numeric_evidence"]=True
+        queue=a.create(data,"2026-12-04","a"*64)
+        self.assertEqual(len(queue["tasks"]),21)
+        self.assertEqual(len({r["id"] for r in queue["tasks"]}),21)
+        self.assertEqual([r["priority"] for r in queue["tasks"]],[1]*19+[2,3])
+        self.assertEqual(queue["tasks"][-2]["section"],"P")
+        self.assertTrue(all(r["model_admission"]=="not_admitted" for r in queue["tasks"]))
+        self.assertIn("statistical-discovery.html",a.render(queue))
+        by["P"]["has_numeric_evidence"]=False
+        with self.assertRaises(ValueError):a.create(data,"2026-12-04","a"*64)
 if __name__=="__main__":unittest.main()

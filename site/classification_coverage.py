@@ -115,7 +115,7 @@ def create(industrial,finance=None,regional=None,profiles=None):
 def render(data):
     e=lambda x:escape(str(x),quote=True)
     total=sum(r["has_numeric_evidence"] for r in data["sections"])
-    body='<section class="mast"><h1>Охват экономики по классификаторам</h1><p>'+e(data["note"])+'</p><p>Промышленные ряды, рентабельность ФНС и региональная отгрузка. '+str(total)+' из 21 раздела имеют хотя бы одно числовое наблюдение в этих классифицированных наборах. Это не полнота статистики отрасли.</p><p><a href="'+e(SOURCES["okved"])+'">ОКВЭД2 — Росстандарт</a> · <a href="'+e(SOURCES["okpd"])+'">ОКПД2 — Росстандарт</a> · <a href="classification-coverage.json">Данные JSON</a></p></section>'
+    body='<section class="mast"><h1>Охват экономики по классификаторам</h1><p>'+e(data["note"])+'</p><p>Промышленные ряды, рентабельность ФНС и региональная отгрузка. '+str(total)+' из 21 раздела имеют хотя бы одно числовое наблюдение в этих классифицированных наборах. Это не полнота статистики отрасли.</p><p><a href="'+e(SOURCES["okved"])+'">ОКВЭД2 — Росстандарт</a> · <a href="'+e(SOURCES["okpd"])+'">ОКПД2 — Росстандарт</a> · <a href="classification-coverage.json">Данные JSON</a> · <a href="sector-acquisition.html">Очередь пополнения</a></p></section>'
     body+='<section><h2>Виды деятельности — ОКВЭД2</h2><table><thead><tr><th>Раздел</th><th>Направление</th><th>Ряды с числами</th><th>Наблюдения</th><th>Статус промышленного набора</th><th>ФНС: числовые записи</th><th>Регионы: числовые записи</th><th>Справочный контекст</th></tr></thead><tbody>'
     labels={"observed":"Есть отдельные наблюдения","empty_series":"Ряды без чисел","not_indexed":"Нет рядов в этом наборе"}
     for r in data["sections"]:
