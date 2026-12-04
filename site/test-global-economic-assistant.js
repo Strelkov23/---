@@ -3589,3 +3589,12 @@ console.log("16 agent coordination checks passed");}
  A.doesNotMatch(C.premiseCards({...report,rows:[{...row,demographic_test:undefined}]},manifest,"Гипотезы")[0].description,/Корреляция/);
  console.log("Historical association retrieval: coefficient, sensitivity, stale sources and corrupted evidence checked");
 }
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const p=C.prompt("Сравни данные",{},[])[0].content;
+ A.ok(p.includes("официальные показатели — по определению поставщика"));
+ A.ok(p.includes("условные данные и расчёты помечай явно"));
+ A.ok(p.includes("пропуск не ноль"));
+ for(const server of [false,true])A.ok(C.generalChatPrompt("Объясни",[],9500,null,[],server).messages[0].content.includes("условные примеры обозначай явно"));
+ console.log("Source methodology and conditional-data prompt checks passed");
+}
