@@ -16,6 +16,23 @@ class NavTests(unittest.TestCase):
         self.assertIn('aria-current="page">Многовариантные сценарии',n.secondary("scenario.html"))
         self.assertIn("Отрасли",n.secondary("sector-1.html"))
         self.assertIn("Статистика",n.secondary("indicator-TEST.html"))
+    def test_public_navigation_keeps_all_routes(self):
+        class Routes(HTMLParser):
+            def __init__(self,source):
+                super().__init__()
+                self.links=[]
+                self.feed(source)
+            def handle_starttag(self,tag,attrs):
+                if tag=="a":self.links.append(dict(attrs))
+        expected={"index.html","economic-map.html","analyst-cockpit.html","economic-search.html","search.html"}|{g[0]+".html" for g in n.GROUPS}
+        for page in ("index.html","historical.html","analyst-cockpit.html","search.html","scenario.html"):
+            source=n.primary(page)
+            links=Routes(source).links
+            self.assertEqual(len(links),len(expected))
+            self.assertEqual({a["href"] for a in links},expected)
+            self.assertEqual(sum(a.get("aria-current")=="page" for a in links),1)
+            self.assertIn('<summary>Все разделы</summary>',source)
+            self.assertIn('class="public-nav-more"',source)
     def test_search_entries(self):
         rows=n.search_entries()
         self.assertEqual(len(rows),len({r["href"] for r in rows}))

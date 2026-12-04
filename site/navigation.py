@@ -178,7 +178,17 @@ def current_group(page):
     return next((g for g in GROUPS if any(href==page for href,_,_ in g[3])),None)
 def primary(page):
     group=current_group(page)
-    return a("index.html","Главная",page=="index.html")+a("analyst-cockpit.html","Кабинет аналитика",page=="analyst-cockpit.html")+a("economic-map.html","Карта России",page=="economic-map.html")+a("economic-search.html","Поисковик",page=="economic-search.html")+a("search.html","Поиск",page=="search.html")+''.join(a(g[0]+".html",g[1],g==group and page not in ("economic-map.html","analyst-cockpit.html")) for g in GROUPS)
+    direct=(("index.html","Главная"),("economic-map.html","Карта России"),
+            ("analyst-cockpit.html","Кабинет аналитика"),("economic-search.html","Поисковик"))
+    direct_paths={h for h,_ in direct}
+    entries=[(g[0]+".html",g[1],g==group and page not in direct_paths) for g in GROUPS]
+    entries.append(("search.html","Поиск",page=="search.html"))
+    # Native disclosure works without JavaScript; keep the active group immediately visible.
+    active=next((entry for entry in entries if entry[2]),None)
+    links=''.join(a(h,label,page==h) for h,label in direct)
+    if active:links+=a(*active)
+    remaining=[entry for entry in entries if entry!=active]
+    return links+'<details class="public-nav-more"><summary>Все разделы</summary><div>'+''.join(a(*entry) for entry in remaining)+'</div></details>'
 def secondary(page):
     g=current_group(page)
     if not g:return ""

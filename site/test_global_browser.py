@@ -13,6 +13,19 @@ with sync_playwright() as p:
         errors=[]
         page.on("pageerror",lambda e:errors.append(str(e)))
         page.goto("http://localhost:8765/index.html",wait_until="load")
+        nav=page.locator("#primary-navigation")
+        if width==390:
+            page.locator("#mobile-nav-toggle").click()
+        menu=nav.locator(".public-nav-more")
+        assert menu.locator("a").count()==7
+        assert menu.locator("a:visible").count()==0
+        menu.locator("summary").click()
+        assert menu.locator("a:visible").count()==7
+        assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
+        menu.locator("a[href='data-centre.html']").click()
+        assert page.url.endswith("/data-centre.html")
+        assert page.locator("#primary-navigation>a[aria-current=page]").get_attribute("href")=="data-centre.html"
+        page.goto("http://localhost:8765/index.html",wait_until="load")
         assert page.locator("h1").inner_text()=="Госплан 2.0"
         assert page.locator(".public-start-grid>a").count()==3
         assert set(page.locator(".public-start-grid>a").evaluate_all("(els)=>els.map(e=>e.getAttribute('href'))"))=={"#pulse-title","economic-map.html","scenario.html#development-planner"}
