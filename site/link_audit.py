@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from html import escape
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urlsplit, urljoin
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -53,35 +53,58 @@ def http_check(url):
         cause=getattr(e,"reason",e)
         return url,"error",("TLS: сертификат не подтверждён" if isinstance(cause,ssl.SSLCertVerificationError) else type(cause).__name__)
 
+PUBLIC_BASE="https://strelkov23.github.io/---/"
+PUBLIC_HOST=urlsplit(PUBLIC_BASE).hostname
+PUBLIC_PREFIX=urlsplit(PUBLIC_BASE).path
+
+def select_checks(external,priority,old,limit=60,priority_limit=25):
+    """Check unseen links first, then oldest actual checks, not HTTP detail codes."""
+    rank=lambda u:(u in old,old.get(u,("","",""))[2],u)
+    first=sorted((u for u in priority & external if trusted(u)),key=rank)[:min(limit,priority_limit)]
+    picked=set(first)
+    return first+sorted((u for u in external if trusted(u) and u not in picked),key=rank)[:limit-len(first)]
+
 def scan(out):
     pages={p.relative_to(out).as_posix():Page(p.read_text(encoding="utf-8")) for p in out.rglob("*.html")}
     files={p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
     files.update({"version.txt"}) # written by publish.yml after build
-    import posixpath
     issues=[]; external=set()
     for name,p in pages.items():
         for href in set(p.links):
-            try: u=urlsplit(href)
+            try:
+                u=urlsplit(href)
+                if u.scheme in ("mailto","tel","data","blob"):continue
+                if u.scheme and u.scheme not in ("http","https"):
+                    issues.append((name,href,"Неизвестная схема"));continue
+                absolute=bool(u.scheme or u.netloc)
+                resolved=urlsplit(urljoin(PUBLIC_BASE+name,href))
+                local=(resolved.hostname==PUBLIC_HOST and resolved.port in (None,80,443)
+                       and not resolved.username and not resolved.password)
+                path=unquote(resolved.path)
             except ValueError:
-                issues.append((name,href,"Некорректный URL")); continue
-            if u.scheme in ("http","https"):
-                external.add(href); continue
-            if u.netloc or u.scheme in ("mailto","tel","data","blob"):continue
-            if u.scheme:
-                issues.append((name,href,"Неизвестная схема"));continue
-            path=unquote(u.path)
-            if path.startswith("/"):
-                if path.startswith("/---/"):path=path[5:]
-                else:
-                    issues.append((name,href,"Абсолютный путь вне каталога GitHub Pages"));continue
-            elif path:path=posixpath.normpath(posixpath.join(posixpath.dirname(name),path))
-            else:path=name
+                issues.append((name,href,"Некорректный URL"));continue
+            if absolute and not (local and (path==PUBLIC_PREFIX.rstrip("/") or path.startswith(PUBLIC_PREFIX))):
+                if resolved.scheme in ("http","https") and resolved.hostname:
+                    external.add(resolved.geturl())
+                else:issues.append((name,href,"Некорректный URL"))
+                continue
+            if not local or not (path==PUBLIC_PREFIX.rstrip("/") or path.startswith(PUBLIC_PREFIX)):
+                issues.append((name,href,"Путь вне каталога GitHub Pages"));continue
+            path=path[len(PUBLIC_PREFIX):] if path.startswith(PUBLIC_PREFIX) else ""
+            import posixpath
+            if path:
+                normalized=posixpath.normpath(path)
+                if normalized==".." or normalized.startswith("../") or normalized.startswith("/"):
+                    issues.append((name,href,"Путь вне каталога GitHub Pages"));continue
+                path=normalized+("/" if path.endswith("/") and normalized!="." else "")
             if path.endswith("/") or path in ("","."):path=posixpath.join(path,"index.html").lstrip("./")
             elif path not in files and path+"/index.html" in files:path+="/index.html"
             if path not in files:
                 issues.append((name,href,"Файл не найден"))
-            elif u.fragment and path in pages and unquote(u.fragment) not in pages[path].ids and not u.fragment.startswith(":~:text="):
-                issues.append((name,href,"Раздел не найден"))
+            elif u.fragment and path in pages:
+                anchor=unquote(u.fragment).split(":~:text=",1)[0]
+                if anchor and anchor not in pages[path].ids:
+                    issues.append((name,href,"Раздел не найден"))
     return sorted(set(issues)),external
 
 def publish(page,out,connect,stamp,refresh):
@@ -108,11 +131,8 @@ def publish(page,out,connect,stamp,refresh):
         external.discard("")
         old={r[0]:(r[1],r[2],r[3]) for r in db.execute("select url,status,detail,checked from site_links")}
         if refresh:
-            rank=lambda u:(u in old,old.get(u,("","",""))[2],u)
             # Visible official statistics links have their own allocation; large archives still rotate.
-            first=sorted((u for u in priority if trusted(u)),key=rank)[:25]
-            picked=set(first)
-            pending=first+sorted((u for u in external if trusted(u) and u not in picked),key=rank)[:60-len(first)]
+            pending=select_checks(external,priority,old)
             with ThreadPoolExecutor(max_workers=8) as pool:
                 results=[(*r,stamp) for r in pool.map(http_check,pending)]
             db.executemany("insert or replace into site_links values(?,?,?,?)",results)
