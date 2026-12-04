@@ -19,4 +19,31 @@ class TournamentTests(unittest.TestCase):
     def test_invalid_issued(self):
         d=empty();r=row(0);r["issued"]="2000-01-01T00:00:00+00:00";d["rows"]=[r]
         with self.assertRaises(ValueError):validate(d)
+    def test_timezone_order_selects_first_issuance(self):
+        a=row(12,last=11,trend=10)
+        b=dict(a,issued="2011-12-01T00:15:00-01:00",predictions={"last":20,"trend8":10})
+        a["issued"]="2011-12-01T01:00:00+00:00"
+        self.assertEqual(summarize([b,a])[0]["development"]["last"],1)
+        d=empty();d["rows"]=[a]
+        a["issued"]="2012-01-01T00:15:00+01:00"
+        self.assertTrue(validate(d))
+        a["issued"]="2011-12-31T23:15:00-01:00"
+        with self.assertRaises(ValueError):validate(d)
+    def test_backdated_update_preserves_ledger(self):
+        from copy import deepcopy
+        d=empty()
+        d["rows"]=[row(12)]
+        d["built"]="2014-01-01T00:00:00+00:00"
+        old=deepcopy(d)
+        with self.assertRaises(ValueError):advance(d,{"series":[]},"2013-12-31T23:59:59+00:00")
+        self.assertEqual(d,old)
+    def test_duplicate_observation_rejected(self):
+        from copy import deepcopy
+        d=empty();old=deepcopy(d)
+        data={"series":[{"code":"X","source":"https://example.org","unit":"u","history":[{"period":"2025","value":10},{"period":"2025","value":12}]}]}
+        with self.assertRaises(ValueError):advance(d,data,"2026-01-01T00:00:00+00:00")
+        self.assertEqual(d,old)
+    def test_boolean_horizon_rejected(self):
+        d=empty();d["rows"]=[dict(row(12),horizon=True)]
+        with self.assertRaises(ValueError):validate(d)
 if __name__=="__main__":unittest.main()
