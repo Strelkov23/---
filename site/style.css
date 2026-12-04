@@ -927,3 +927,17 @@ html[data-theme=dark]{
  @media(max-width:600px){#ac-quick-grid{grid-template-columns:1fr}#ac-quick-grid button{min-height:88px}.ac-quick-status{padding:.75rem}}
 }
 @media print{.ac-quick-status{display:none!important}}
+
+/* Assistant public entry: one composer, optional examples, no automatic submission. */
+@media screen{
+ .gea-panel{background:#fff;color:#203d4c;color-scheme:light;border-color:#c9d6e0;border-radius:12px}
+ .gea-panel .gea-quick-start{padding:.5rem .7rem;border:1px solid #c9d6e0;border-radius:8px;background:#f4f8fa;color:#203d4c;margin:.35rem 0}
+ .gea-panel .gea-quick-start summary{font-weight:650;color:#17645f;min-height:32px;cursor:pointer}
+ .gea-panel .gea-quick-start p,.gea-panel .gea-quick-start small{font-size:.84rem;color:#465f70}
+ .gea-quick-examples{display:grid;grid-template-columns:1fr;gap:.45rem;margin:.5rem 0}
+ .gea-panel .gea-quick-examples button{background:#fff;color:#17645f;border:1px solid #8eaaa9;border-radius:7px;min-height:44px;text-align:left;white-space:normal}
+ .gea-panel .gea-chat-composer{background:#fff;color:#172b3d;border:1px solid #8ea6b6;border-radius:10px;resize:vertical;min-height:5rem}
+ .gea-panel .gea-chat-actions>.gea-chat-primary{background:#17645f;color:#fff;border:1px solid #17645f;min-height:44px;border-radius:8px;font-weight:650}
+ .gea-panel .gea-chat-actions button:not(.gea-chat-primary){min-height:40px;border-radius:7px}
+ .gea-panel :focus-visible{outline:3px solid #98601d;outline-offset:2px}
+}
