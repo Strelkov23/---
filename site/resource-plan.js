@@ -32,14 +32,25 @@ const ResourcePlan=(()=>{
   const x=Array(n).fill(0);
   basis.forEach((j,i)=>{if(j<n)x[j]=Math.max(0,t[i][size])});
   const slack=b.map((v,i)=>v-dot(A[i],x));
-  if(x.some(v=>!Number.isFinite(v))||slack.some((v,i)=>v< -1e-6*Math.max(1,b[i])))throw Error('LP feasibility check failed');
+  if(x.some(v=>!Number.isFinite(v))||slack.some((v,i)=>!Number.isFinite(v)||v< -1e-6*Math.max(1,b[i])))throw Error('LP feasibility check failed');
   const dual=t[m].slice(n,n+m),objective=dot(c,x),dualObjective=dot(dual,b);
   const dualSlack=c.map((v,j)=>sum(A.map((row,i)=>dual[i]*row[j]))-v);
   const gap=Math.abs(dualObjective-objective);
-  if(dual.some(v=>!Number.isFinite(v)||v< -1e-7)||dualSlack.some((v,j)=>v< -1e-7*Math.max(1,Math.abs(c[j])))||gap>1e-6*Math.max(1,Math.abs(objective)))throw Error('LP optimality check failed');
+  if(![objective,dualObjective,gap].every(Number.isFinite)||dual.some(v=>!Number.isFinite(v)||v< -1e-7)||dualSlack.some((v,j)=>!Number.isFinite(v)||v< -1e-7*Math.max(1,Math.abs(c[j])))||gap>1e-6*Math.max(1,Math.abs(objective)))throw Error('LP optimality check failed');
   const result={x,objective,slack,iterations,dual,dualObjective,gap};
   if(options.returnBasis)result.optimalBasis={indices:[...basis],rows:t.slice(0,m).map(r=>r.slice())};
   return result;
+ }
+ // Dual diagnostics are local to the current optimum; not causal estimates.
+ function constraintDiagnostics(labels,b,result){
+  if(!Array.isArray(labels)||labels.length!==b.length||result.slack.length!==b.length||result.dual.length!==b.length)throw Error("Invalid constraint diagnostics");
+  return labels.map((label,i)=>{
+   const limit=b[i],slack=result.slack[i],dual=result.dual[i];
+   if(![limit,slack,dual].every(Number.isFinite)||limit<0||slack< -1e-6*Math.max(1,limit)||dual< -1e-7)throw Error("Invalid constraint certificate");
+   const binding=Math.abs(slack)<=1e-6*Math.max(1,limit);
+   const price=Math.max(0,dual);
+   return {label,limit,used:limit-slack,slack,binding,shadowPrice:price};
+  });
  }
  function model(m,p){
   const n=m.names.length;
@@ -50,13 +61,14 @@ const ResourcePlan=(()=>{
   const b=[p.budget,p.importLimit,...m.output.map((v,i)=>v*p.cap[i]/100000),...m.demand.map((v,i)=>v*p.maxDemand[i]/100000)];
   const names=['Максимум конечного спроса','Максимум взвешенного спроса','Приоритеты с учётом импорта'];
   const objectives=[Array(n).fill(1),p.priority,p.priority.map((v,i)=>v-p.penalty*imp[i])];
+  const constraintLabels=["Лимит конечного спроса","Лимит импортных затрат",...m.names.map(name=>"Предел выпуска: "+name),...m.names.map(name=>"Предел спроса: "+name)];
   const results=objectives.map((c,i)=>{
    const r=solve(A,b,c),output=coeff.map(row=>dot(row,r.x)),imports=dot(imp,r.x),direct=sum(r.x),priority=dot(p.priority,r.x);
-   return {...r,name:names[i],direct,imports,priority,output,gross:sum(output),usedBudget:p.budget-direct,unusedImport:p.importLimit-imports,capacitySlack:output.map((v,j)=>b[2+j]-v),objectiveCoefficients:c};
+   return {...r,name:names[i],direct,imports,priority,output,gross:sum(output),usedBudget:p.budget-direct,unusedImport:p.importLimit-imports,capacitySlack:output.map((v,j)=>b[2+j]-v),objectiveCoefficients:c,constraints:constraintDiagnostics(constraintLabels,b,r)};
   });
   return {results,coeff,imp,A,b};
  }
- return {solve,model};
+ return {solve,model,constraintDiagnostics};
 })();
 if(typeof module!=='undefined')module.exports=ResourcePlan;
 
@@ -74,12 +86,17 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   table(controls,['Группа продукции','Приоритет (0–10)','Макс. прирост конечного спроса, %','Макс. прирост выпуска, %'],m.names.map((v,i)=>[v,priority[i],maximum[i],cap[i]]));
   restore(fields);
   let latest=null,params=null;
+  const constraintHost=node('section','');constraintHost.id='opt-constraint-diagnostics';detail.after(constraintHost);
   function showDetail(){
-   if(!latest)return;const r=latest.results[Number(select.value)||0];
+   constraintHost.replaceChildren();if(!latest)return;const r=latest.results[Number(select.value)||0];
    table(detail,['Группа','Прирост спроса, млрд ₽','Прирост спроса, % базы','Прирост выпуска, млрд ₽','Прирост выпуска, % базы','Импорт от спроса группы, млрд ₽','Остаток условного лимита выпуска, млрд ₽'],m.names.map((name,i)=>[name,fmtValue(r.x[i]),fmtValue(r.x[i]*100000/m.demand[i]),fmtValue(r.output[i]),fmtValue(r.output[i]*100000/m.output[i]),fmtValue(r.x[i]*latest.imp[i]),fmtValue(Math.max(0,r.capacitySlack[i]))]));
+   constraintHost.append(node('h3','Ограничения выбранного плана'),node('p','Двойственная оценка — локальная оценка изменения выбранной цели при увеличении лимита на 1 млрд руб. Остаток лимита и двойственная оценка не доказывают возможность расширения мощности. Нулевой остаток может иметь нулевую оценку. При значительных изменениях требуется новый расчёт.'));
+   const host=node('div','');host.className='table-scroll';constraintHost.append(host);
+   const ordered=[...r.constraints].sort((a,b)=>Number(b.binding)-Number(a.binding)||b.shadowPrice-a.shadowPrice);
+   table(host,['Ограничение','Лимит, млрд ₽','Использовано, млрд ₽','Остаток, млрд ₽','Активно','Двойственная оценка'],ordered.map(x=>[x.label,fmtValue(x.limit),fmtValue(x.used),fmtValue(x.slack),x.binding?'Да':'Нет',fmtValue(x.shadowPrice)]));
   }
   function draw(){
-   results.replaceChildren();detail.replaceChildren();$('opt-chart').replaceChildren();download.disabled=true;latest=null;
+   constraintHost.replaceChildren();results.replaceChildren();detail.replaceChildren();$('opt-chart').replaceChildren();download.disabled=true;latest=null;
    const all=[...priority,...cap,...maximum,...fields.map($)];
    if(all.some(x=>!x.value||!x.validity.valid||!Number.isFinite(x.valueAsNumber))){status.textContent='Проверьте допустимые пределы и веса.';return}
    const p={budget:$('opt-budget').valueAsNumber,importLimit:$('opt-import').valueAsNumber,penalty:$('opt-penalty').valueAsNumber,priority:priority.map(x=>x.valueAsNumber),maxDemand:maximum.map(x=>x.valueAsNumber),cap:cap.map(x=>x.valueAsNumber)};
