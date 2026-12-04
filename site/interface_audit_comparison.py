@@ -1,5 +1,5 @@
 """Compare two complete two-theme browser audits; never execute report content."""
-import argparse, hashlib, json, re
+import argparse, hashlib, json, re, sys
 from pathlib import Path
 from release_interface_gate import WIDTHS, CRITICAL_ROUTES
 
@@ -17,6 +17,7 @@ def counts(records,pages):
         if not isinstance(value,list):raise ValueError("Missing audit field: "+k)
         return len(value)
     for r in records:
+        if not isinstance(r,dict):raise ValueError("Invalid audit row")
         page,w=r.get("page"),r.get("width")
         key=(page,w)
         if not isinstance(page,str) or not re.fullmatch(r"[a-z0-9-]+\.html",page) or type(w) is not int or key not in expected or key in seen:
@@ -68,7 +69,12 @@ def main():
     parser.add_argument("candidate",type=Path)
     parser.add_argument("output",type=Path)
     args=parser.parse_args()
-    from layout_audit import PAGES
+    # layout_audit reads command-line arguments at import time.
+    argv=sys.argv
+    try:
+        sys.argv=argv[:1]
+        from layout_audit import PAGES
+    finally:sys.argv=argv
     result={}
     try:
         blobs=[]
