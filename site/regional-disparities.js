@@ -56,7 +56,18 @@ const RegionalStats=(()=>{
   const x=ranks(pairs.map(p=>p.x)),y=ranks(pairs.map(p=>p.y));
   return pearson(x.map((v,i)=>({x:v,y:y[i]})));
  }
- return {sample,stats,panel,pearson,spearman};
+ // Compare the same eligible territories at two distinct endpoints; no imputation.
+ function pairedChange(rows,start,end){
+  if(!Number.isInteger(start)||!Number.isInteger(end)||start>=end)throw Error('Некорректные годы сравнения');
+  const first=sample(rows.filter(r=>r.year===start)),last=sample(rows.filter(r=>r.year===end));
+  const pairs=[...first.out].filter(([id])=>last.out.has(id)).map(([id,a])=>{
+   const b=last.out.get(id),change=b.value-a.value;
+   if(!Number.isFinite(change))throw Error('Некорректное изменение');
+   return {id,a,b,change};
+  });
+  return {start,end,pairs,firstCount:first.out.size,lastCount:last.out.size,firstExcluded:first.excluded,lastExcluded:last.excluded,firstAmbiguous:first.ambiguous,lastAmbiguous:last.ambiguous,changeStats:stats(pairs.map(r=>r.change))};
+ }
+ return {sample,stats,panel,pearson,spearman,pairedChange};
 })();
 if(typeof module!=='undefined')module.exports=RegionalStats;
 
@@ -124,6 +135,22 @@ document.addEventListener('DOMContentLoaded',async()=>{
   raw.onclick=()=>csv('regional-dispersion-input-'+s.code+'.csv',[['Год','Ключ территории','Территория в источнике','Код','Показатель','Единица','Значение','Источник','Лист','Строка','Столбец','Примечание','Получено'],...result.years.flatMap(d=>d.entries.map(([id,r])=>[d.year,id,r.region,s.code,s.title,s.unit,r.value,s.source,r.sheet,r.row,r.column,r.note,r.seen]))]);audit.append(raw);host.append(audit);
   tbl(host,['Год','Территорий','Среднее','Медиана','P10','P90','P90/P10','CV, %','Джини','Мин.','Макс.'],result.years.map(d=>[d.year,...keys.map(k=>k==='gini'&&Number.isFinite(d.stats?.[k])?d.stats[k].toFixed(3):f(d.stats?.[k]))]));
   download.disabled=!result.years.some(d=>d.stats);download.onclick=()=>csv('regional-dispersion-'+s.code+'.csv',[['Год','Код','Показатель','Единица','Панель','Территорий','Среднее','Медиана','P10','P90','P90/P10','CV, %','Джини','Мин.','Макс.','Исключённых строк','Неоднозначных территорий','Источник'],...result.years.map(d=>[d.year,s.code,s.title,s.unit,balanced?'постоянная':'доступная',...keys.map(k=>d.stats?.[k]??''),d.excluded,d.ambiguous,s.source])]);
+  if(years.length>1){
+   const section=node('section','');section.id='rd-paired-change';
+   section.append(node('h3','Изменения по сопоставимым территориям · '+years[0]+'–'+Y),node('p','Сравнение одного показателя по одинаковым территориям в двух крайних годах выбранного периода. Промежуточные годы не обязательны; эта парная выборка отличается от постоянной панели за весь период. Изменения в исходных единицах, не темпы реального роста и не оценка причин.'));
+   try{
+    const p=RegionalStats.pairedChange(s.values,years[0],Y);
+    section.append(node('p','Совпадающих территорий: '+p.pairs.length+' · доступно в начале: '+p.firstCount+' · в конце: '+p.lastCount+' · медиана индивидуальных изменений: '+f(p.changeStats?.median)+' '+s.unit));
+    if(p.pairs.length){
+     const rows=[...p.pairs].sort((a,b)=>b.change-a.change||a.a.region.localeCompare(b.a.region,'ru'));
+     const detail=node('details','');detail.append(node('summary','Изменения по территориям'));
+     tbl(detail,['Территория','Начало · '+s.unit,'Конец · '+s.unit,'Разность · '+s.unit],rows.map(r=>[r.a.region,f(r.a.value),f(r.b.value),f(r.change)]));section.append(detail);
+     const btn=node('button','Скачать парное сравнение CSV');btn.type='button';btn.id='rd-paired-csv';
+     btn.onclick=()=>csv('regional-paired-'+s.code+'-'+p.start+'-'+p.end+'.csv',[['Код','Показатель','Единица','Ключ территории','Название в начале','Название в конце','Начальный год','Конечный год','Начальное значение','Конечное значение','Разность','Версия данных','Источник в начале','Источник в конце','Лист A','Строка A','Столбец A','Лист B','Строка B','Столбец B','Примечание A','Примечание B'],...rows.map(r=>[s.code,s.title,s.unit,r.id,r.a.region,r.b.region,p.start,p.end,r.a.value,r.b.value,r.change,version||'',r.a.source||s.source,r.b.source||s.source,r.a.sheet,r.a.row,r.a.column,r.b.sheet,r.b.row,r.b.column,r.a.note,r.b.note])]);section.append(btn);
+    }else section.append(node('p','Нет сопоставимых территорий в крайних годах; пропуски не заменяются нулём.'));
+   }catch(e){section.append(node('p','Сравнение недоступно: '+e.message));}
+   host.append(section);
+  }
   if(!t){cross.append(node('p','Выберите второй отличный от первого доступный ряд.'));save(ids);return}
   const aa=RegionalStats.sample(s.values.filter(r=>r.year===Y)).out,bb=RegionalStats.sample(t.values.filter(r=>r.year===Y)).out;
   const points=[...aa].filter(([id])=>bb.has(id)).map(([id,r])=>({id,name:r.region,nameB:bb.get(id).region,x:r.value,y:bb.get(id).value,rawA:r,rawB:bb.get(id)}));
