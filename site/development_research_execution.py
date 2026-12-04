@@ -520,8 +520,10 @@ def validate(result,queue,manifest):
         elif link["state"]=="insufficient_pairs" and (type(link.get("count")) is not int or not 0<=link["count"]<10):raise ValueError("Invalid pair count")
     acquisition=result.get("acquisition")
     if acquisition is not None:
-        allowed={code for codes in CODES.values() for code in codes}
-        if sources.get(WDI,{}).get("state")!="verified" or not isinstance(acquisition,dict) or set(acquisition)!={"requested","attempted","populated"} or any(not isinstance(v,list) or len(v)>16 or len(set(v))!=len(v) or not set(v)<=allowed for v in acquisition.values()) or not set(acquisition["populated"])<=set(acquisition["attempted"])<=set(acquisition["requested"]) or len(acquisition["attempted"])>8:
+        # The discovery ledger also contains approved sector-reference requests,
+        # not just the codes for current scenario tasks. Use its exact policy.
+        from economic_ai_discovery import planning_codes, MAX_BATCH
+        if sources.get(WDI,{}).get("state")!="verified" or not isinstance(acquisition,dict) or set(acquisition)!={"requested","attempted","populated"} or any(not isinstance(v,list) or list(planning_codes(v))!=v for v in acquisition.values()) or not set(acquisition["populated"])<=set(acquisition["attempted"])<=set(acquisition["requested"]) or len(acquisition["attempted"])>MAX_BATCH:
             raise ValueError("Invalid acquisition report")
     for r in result["rows"]:
         expected=execution_sources(r["id"])
