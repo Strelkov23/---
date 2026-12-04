@@ -92,7 +92,8 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  const table=(host,headers,rows)=>{const t=node('table',''),h=t.createTHead().insertRow(),b=t.createTBody();for(const v of headers){const th=node('th',v);th.scope='col';h.append(th)}for(const row of rows){const tr=b.insertRow();for(const v of row){const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v??'—'}}host.replaceChildren(t)};
  const field=(value,min,max,label)=>{const x=node('input','');x.type='number';x.value=value;x.min=min;x.max=max;x.step='0.1';x.setAttribute('aria-label',label);return x};
  try{
-  const m=await load('sectors.json'),n=m.names.length,qs=new URLSearchParams(location.search);
+  const manifest=await Provenance.validateManifest(await load('data-manifest.json')),entry=await Provenance.get(manifest,'sectors.json',root),m=entry.data,n=m.names.length,qs=new URLSearchParams(location.search);
+  const evidence=()=>[['Статус','Условный сценарий; не официальная статистика'],['Источник','https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx'],['Базовый год',2021],['Версия',version||''],['Отпечаток манифеста',manifest.data_fingerprint],['Файл','sectors.json'],['SHA-256',entry.sha256]];
   const vector=(name,d,min,max)=>{const raw=qs.get(name);if(!raw)return Array(n).fill(d);const v=raw.split(',').map(Number);return v.length===n&&v.every(x=>Number.isFinite(x)&&x>=min&&x<=max)?v:Array(n).fill(d)};
   const w=vector('opt-priority',1,0,10),caps=vector('opt-caps',10,0,100),max=vector('opt-maxima',20,0,20);
   const priority=m.names.map((v,i)=>field(w[i],0,10,'Вес: '+v)),cap=m.names.map((v,i)=>field(caps[i],0,100,'Предел выпуска: '+v)),maximum=m.names.map((v,i)=>field(max[i],0,20,'Предел спроса: '+v));
@@ -121,7 +122,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   };
   sweepExport.onclick=()=>{
    if(!sweep)return;
-   csv('resource-budget-sensitivity-2021.csv',[['Статус','Условный сценарий'],['Источник','https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx'],['Версия',version||''],['Критерий',sweep.criterion],['Лимит импорта, млрд ₽',params.importLimit],['Штраф импорта',params.penalty],['Группа','Вес','Предел спроса, %','Предел выпуска, %'],...m.names.map((name,i)=>[name,params.priority[i],params.maxDemand[i],params.cap[i]]),['Лимит спроса, млрд ₽','Спрос, млрд ₽','Выпуск, млрд ₽','Импорт, млрд ₽','Целевая функция','Двойственная оценка','Остаток лимита, млрд ₽','Невязка оптимальности'],...sweep.rows.map(r=>[r.budget,r.direct,r.gross,r.imports,r.objective,r.shadowPrice,r.unusedBudget,r.gap])]);
+   csv('resource-budget-sensitivity-2021.csv',[...evidence(),['Критерий',sweep.criterion],['Лимит импорта, млрд ₽',params.importLimit],['Штраф импорта',params.penalty],['Группа','Вес','Предел спроса, %','Предел выпуска, %'],...m.names.map((name,i)=>[name,params.priority[i],params.maxDemand[i],params.cap[i]]),['Лимит спроса, млрд ₽','Спрос, млрд ₽','Выпуск, млрд ₽','Импорт, млрд ₽','Целевая функция','Двойственная оценка','Остаток лимита, млрд ₽','Невязка оптимальности'],...sweep.rows.map(r=>[r.budget,r.direct,r.gross,r.imports,r.objective,r.shadowPrice,r.unusedBudget,r.gap])]);
   };
   clearSweep();
   function showDetail(){
@@ -132,6 +133,8 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    const host=node('div','');host.className='table-scroll';constraintHost.append(host);
    const ordered=[...r.constraints].sort((a,b)=>Number(b.binding)-Number(a.binding)||b.shadowPrice-a.shadowPrice);
    table(host,['Ограничение','Лимит, млрд ₽','Использовано, млрд ₽','Остаток, млрд ₽','Активно','Двойственная оценка'],ordered.map(x=>[x.label,fmtValue(x.limit),fmtValue(x.used),fmtValue(x.slack),x.binding?'Да':'Нет',fmtValue(x.shadowPrice)]));
+   const exp=node('button','Скачать ограничения CSV');exp.type='button';exp.id='opt-constraints-export';constraintHost.append(exp);
+   exp.onclick=()=>csv('resource-constraints-2021.csv',[...evidence(),['Критерий',r.name],['Лимит спроса, млрд ₽',params.budget],['Лимит импорта, млрд ₽',params.importLimit],['Штраф импорта',params.penalty],['Разрыв прямой и двойственной целей',r.gap],['Группа','Вес','Предел спроса, %','Предел выпуска, %'],...m.names.map((name,i)=>[name,params.priority[i],params.maxDemand[i],params.cap[i]]),['Ограничение','Лимит, млрд ₽','Использовано, млрд ₽','Остаток, млрд ₽','Активно','Двойственная оценка'],...ordered.map(x=>[x.label,x.limit,x.used,x.slack,x.binding?'Да':'Нет',x.shadowPrice])]);
   }
   function draw(){
    constraintHost.replaceChildren();results.replaceChildren();detail.replaceChildren();$('opt-chart').replaceChildren();download.disabled=true;latest=null;clearSweep();
@@ -139,7 +142,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    if(all.some(x=>!x.value||!x.validity.valid||!Number.isFinite(x.valueAsNumber))){status.textContent='Проверьте допустимые пределы и веса.';return}
    const p={budget:$('opt-budget').valueAsNumber,importLimit:$('opt-import').valueAsNumber,penalty:$('opt-penalty').valueAsNumber,priority:priority.map(x=>x.valueAsNumber),maxDemand:maximum.map(x=>x.valueAsNumber),cap:cap.map(x=>x.valueAsNumber)};
    try{latest=ResourcePlan.model(m,p);params=p}catch(e){console.error(e);status.textContent='Не удалось получить допустимое решение. Проверьте данные и ограничения.';return}
-   const r=latest.results;status.textContent='Рассчитано альтернатив: '+r.length+' · все решения проверены на соблюдение заданных ограничений.';
+   const r=latest.results;status.textContent='Рассчитано альтернатив: '+r.length+' · все решения проверены на соблюдение заданных ограничений. Исходный баланс проверен SHA-256.';
    table(results,['Критерий','Конечный спрос, млрд ₽','Взвешенный спрос, усл. ед.','Валовой выпуск, млрд ₽','Импортные затраты, млрд ₽','Неиспользованный лимит спроса, млрд ₽'],r.map(a=>[a.name,fmtValue(a.direct),fmtValue(a.priority),fmtValue(a.gross),fmtValue(a.imports),fmtValue(Math.max(0,a.usedBudget))]));
    const chart=$('opt-chart'),heading=node('h3','Сравнение рассчитанных альтернатив');chart.append(heading);
    for(const [label,key] of [['Дополнительный конечный спрос','direct'],['Дополнительный валовой выпуск','gross'],['Импортные промежуточные затраты','imports']]){
@@ -151,12 +154,12 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    chart.append(node('p','Шкала едина внутри каждого показателя; между показателями длины полос не сопоставляются.'));
    chart.append(node('p','Численная проверка оптимальности: максимальное расхождение прямой и двойственной целей — '+Math.max(...r.map(a=>a.gap)).toExponential(2)+' усл. ед.'));
    showDetail();
-   download.disabled=false;download.onclick=()=>csv('resource-allocation-2021.csv',[['Источник','https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx'],['Версия',version||''],['Лимит спроса, млрд ₽',params.budget],['Лимит импорта, млрд ₽',params.importLimit],['Штраф импорта',params.penalty],['Альтернатива','Группа','Вес','Макс. прирост спроса, %','Макс. прирост выпуска, %','Дополнительный спрос, млрд ₽','Дополнительный выпуск, млрд ₽','Импорт от дополнительного спроса, млрд ₽','Коэффициент цели','Суммарное значение цели','Двойственная цель','Невязка оптимальности'],...r.flatMap(a=>m.names.map((name,i)=>[a.name,name,params.priority[i],params.maxDemand[i],params.cap[i],a.x[i],a.output[i],a.x[i]*latest.imp[i],a.objectiveCoefficients[i],a.objective,a.dualObjective,a.gap]))]);
+   download.disabled=false;download.onclick=()=>csv('resource-allocation-2021.csv',[...evidence(),['Лимит спроса, млрд ₽',params.budget],['Лимит импорта, млрд ₽',params.importLimit],['Штраф импорта',params.penalty],['Альтернатива','Группа','Вес','Макс. прирост спроса, %','Макс. прирост выпуска, %','Дополнительный спрос, млрд ₽','Дополнительный выпуск, млрд ₽','Импорт от дополнительного спроса, млрд ₽','Коэффициент цели','Суммарное значение цели','Двойственная цель','Невязка оптимальности'],...r.flatMap(a=>m.names.map((name,i)=>[a.name,name,params.priority[i],params.maxDemand[i],params.cap[i],a.x[i],a.output[i],a.x[i]*latest.imp[i],a.objectiveCoefficients[i],a.objective,a.dualObjective,a.gap]))]);
    save(fields);const u=new URL(location.href);u.searchParams.set('opt-priority',p.priority.join(','));u.searchParams.set('opt-caps',p.cap.join(','));u.searchParams.set('opt-maxima',p.maxDemand.join(','));history.replaceState(null,'',u);
   }
   select.onchange=showDetail;
   $('opt-apply').onclick=()=>{const a=$('opt-cap'),b=$('opt-max');if(!a.validity.valid||!b.validity.valid||!a.value||!b.value)return;cap.forEach(x=>x.value=a.value);maximum.forEach(x=>x.value=b.value);draw()};
   $('opt-reset').onclick=()=>{priority.forEach(x=>x.value='1');cap.forEach(x=>x.value='10');maximum.forEach(x=>x.value='20');$('opt-budget').value='1000';$('opt-import').value='150';$('opt-penalty').value='2';$('opt-cap').value='10';$('opt-max').value='20';draw()};
   [...priority,...cap,...maximum].forEach(x=>x.oninput=draw);form.oninput=draw;form.onsubmit=e=>e.preventDefault();draw()
- }catch(e){console.error(e);status.textContent='Модель распределения недоступна в этой версии.'}
+ }catch(e){console.error(e);status.textContent='Модель распределения недоступна: '+e.message}
 });
