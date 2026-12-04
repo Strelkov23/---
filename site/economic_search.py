@@ -72,7 +72,7 @@ def build(out,stamp):
     known={normalize(r["code"]) for r in rows if r and r["kind"]=="paper" and normalize(r["code"])}
     if (out/"economic-doaj-discovery.json").exists():
         for key,r in read(out,"economic-doaj-discovery.json")["rows"].items():
-            doi=r["doi"]
+            doi=normalize(r["doi"])
             if doi and doi in known:continue
             if doi:known.add(doi)
             rows.append(record("external",r["title"],r["url"],"DOAJ; библиографические сведения. "+" · ".join([r["journal"],*r["authors"]]),"DOAJ",r["year"],doi or key))

@@ -353,6 +353,8 @@ economic_external_research.publish(out,Path('../history/published'),m.now(),'--r
 import economic_doaj
 doaj_report=economic_doaj.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
 page('open-research.html',economic_doaj.render(doaj_report))
+import literature_identity
+literature_identity.publish(page,out)
 import economic_web_crawl
 economic_web_crawl.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
 import economic_eurostat_trade

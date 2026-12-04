@@ -17,7 +17,7 @@ GROUPS={
     "observations":("data-registry.json","normalized-observations.json","classification-coverage.json","sector-acquisition.json"),
     "methods":("method-passports.json",),
     "balance":("sectors.json",),
-    "literature":("literature.json","economic-doaj-discovery.json"),
+    "literature":("literature.json","economic-doaj-discovery.json","literature-identity.json"),
     "coordination":("economic-ai-planning.json","economic-ai-agents.json","agent-coordination.json"),
 }
 def create(out):

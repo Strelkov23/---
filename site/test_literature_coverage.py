@@ -50,3 +50,14 @@ class Coverage(unittest.TestCase):
             path.write_text("journal,issn,records\nЖ,1234-5678,1\n",encoding="utf-8")
             with self.assertRaises(ValueError):p.verify_csv(path,p.REGISTRY_FIELDS,d["registry_journals"])
         self.assertIn("literature-journals.csv",p.render(d))
+
+    def test_exact_doi_inventory(self):
+        import literature_identity as I
+        main={"articles":[dict(doi="10.1234/abc",title="Economic growth",published="2025-01",journal="J")]}
+        doaj={"rows":{"a":dict(doi="10.1234/ABC",title="Economic Growth",year=2025,journal="J"),"b":dict(doi="https://doi.org/10.1234/abc",title="Other title",year=2024,journal="J"),"c":dict(doi="",title="Economic growth",year=2025,journal="J"),"d":dict(doi="",title="Economic growth",year=2025,journal="J")}}
+        d=I.inventory(main,doaj)
+        self.assertEqual(d["counts"],dict(crossref=1,doaj=4,known_doi=1,without_doi=2,shared_doi=1,repeated_doi_records=2,metadata_review=1))
+        self.assertEqual(len(d["records"][0]["refs"]),3)
+        self.assertTrue(d["records"][0]["year_variation"])
+        self.assertIn("10.1234/abc",I.render(d))
+        self.assertEqual(I.inventory({"articles":[]},{"rows":{}})["counts"]["known_doi"],0)
