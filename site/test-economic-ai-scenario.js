@@ -1216,3 +1216,23 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>L.solve([[1,0],[0,1]],[1]));
  console.log("Batched Leontief elimination: signed shocks, zero columns and independent residual checks");
 }
+
+// Synthetic aggregation sensitivity: batch results match independent unit shocks.
+{
+ const L=require("./aggregate-leontief.js");
+ const m={names:["A","B","C"],output:[100,100,100],demand:[80,70,0],flows:[[20,10,0],[0,20,10],[0,0,0]],effects:[[100,15,0],[0,90,0],[0,0,0]]};
+ const result=L.aggregationSensitivity(m),d=L.prepare(m);
+ assert.equal(result.compared,2);
+ for(let j=0;j<2;j++){
+  const unit=m.names.map((_,i)=>i===j?1:0),single=L.solve(d.B,unit);
+  const detail=m.effects.map(r=>r[j]/m.demand[j]),sum=a=>a.reduce((s,v)=>s+v,0);
+  const row=result.rows[j],aggregate=sum(single.x),detailed=sum(detail);
+  for(const [key,value] of Object.entries({aggregate,detailed,difference:aggregate-detailed,relativeL1:sum(single.x.map((v,i)=>Math.abs(v-detail[i])))/sum(detail.map(Math.abs)),residual:single.residual}))assert.ok(Math.abs(row[key]-value)<1e-10,key);
+ }
+ assert.equal(result.rows[2].state,"unavailable");
+ assert.equal(result.rows[2].aggregate,null);
+ const noDemand=L.aggregationSensitivity({...m,demand:[0,-1,0]});
+ assert.equal(noDemand.compared,0);
+ assert.ok(noDemand.rows.every(r=>r.state==="unavailable"));
+ console.log("Aggregation sensitivity: batched unit shocks match independent reference");
+}

@@ -111,9 +111,12 @@ const AggregateLeontief=(()=>{
  function aggregationSensitivity(m){
   const d=prepare(m),n=d.names.length;
   if(!Array.isArray(m.effects)||m.effects.length!==n||m.effects.some(r=>!Array.isArray(r)||r.length!==n||!r.every(finite)))throw Error("Нет детальной матрицы эффектов");
+  const active=m.demand.flatMap((v,j)=>v>0?[j]:[]);
+  const solutions=active.length?solveMany(d.B,active.map(j=>Array.from({length:n},(_,i)=>i===j?1:0))):[];
+  const byGroup=new Map(active.map((j,i)=>[j,solutions[i]]));
   const rows=d.names.map((name,j)=>{
-   if(m.demand[j]<=0)return {group:j+1,name,state:"unavailable",aggregate:null,detailed:null,difference:null,relativeL1:null,residual:null};
-   const y=Array.from({length:n},(_,i)=>i===j?1:0),r=solve(d.B,y);
+   if(!byGroup.has(j))return {group:j+1,name,state:"unavailable",aggregate:null,detailed:null,difference:null,relativeL1:null,residual:null};
+   const r=byGroup.get(j);
    const detail=m.effects.map(row=>row[j]/m.demand[j]),den=sum(detail.map(Math.abs));
    const aggregate=sum(r.x),detailed=sum(detail),difference=aggregate-detailed;
    const relativeL1=den>0?sum(r.x.map((v,i)=>Math.abs(v-detail[i])))/den:null;
