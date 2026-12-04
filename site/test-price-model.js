@@ -73,3 +73,18 @@ if(!process.argv.includes('--reference'))console.log('Allowlisted model executor
  assert.throws(()=>P.productionEfficiency({confirmed:1,target:-1,hours:1}));
  if(!process.argv.includes('--reference'))console.log('Labor basket and separate performance indicators checked');
 }
+
+// Synthetic known solutions, including pivot swaps and signed cost changes.
+{
+ const M=[[0,2,1],[1,1,0],[2,0,1]];
+ const expected=[[1,-2,3],[0,0,0],[-4,5,6]];
+ const rhs=expected.map(x=>M.map(r=>r.reduce((s,v,j)=>s+v*x[j],0)));
+ const before=JSON.stringify({M,rhs}),actual=P.linearMany(M,rhs);
+ actual.forEach((x,i)=>x.forEach((v,j)=>near(v,expected[i][j],1e-12)));
+ assert.equal(JSON.stringify({M,rhs}),before);
+ assert.throws(()=>P.linearMany(M,[]));
+ assert.throws(()=>P.linearMany(M,[[1,2]]));
+ assert.throws(()=>P.linearMany(M,[[1,2,NaN]]));
+ assert.throws(()=>P.linearMany([[1,1],[1,1]],[[2,2],[1,0]]));
+ if(!process.argv.includes('--reference'))console.log('Batched price equations: exact synthetic solutions, signed components and invalid inputs');
+}
