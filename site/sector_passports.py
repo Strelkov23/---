@@ -1,7 +1,8 @@
 """Sector research directory built from the exact published data, not invented observations.
 Thematic profiles are not a new statistical classification and do not form a partition.
 """
-import json
+import json,math,re
+from datetime import datetime,timezone
 from urllib.parse import urlencode
 from pathlib import Path
 
@@ -56,7 +57,24 @@ def summary(values):
     return dict(count=len(pairs),first=pairs[0][0] if pairs else None,last=pairs[-1][0] if pairs else None,value=pairs[-1][1] if pairs else None)
 def query(page,**params):
     return page+"?"+urlencode(params)
-def create(compare,catalog,industrial,national,finance=None):
+def baseline_pair(values,closed_year):
+    """Same published annual series only; no conversion to input-output prices."""
+    if type(closed_year) is not int or closed_year<2021:raise ValueError("Invalid closed year")
+    points={}
+    for period,v in values.items():
+        key=str(period)
+        if re.fullmatch(r"[0-9]{4}",key) and 2021<=int(key)<=closed_year and type(v) in (int,float) and math.isfinite(v):
+            y=int(key)
+            if y in points:raise ValueError("Duplicate annual observation")
+            points[y]=v
+    base=points.get(2021)
+    later=[y for y in points if y>2021]
+    end=max(later,default=None)
+    state="no_baseline" if base is None else "no_later" if end is None else "paired"
+    return dict(state=state,base_year=2021,base_value=base,latest_year=end,latest_value=points.get(end),closed_year=closed_year)
+
+def create(compare,catalog,industrial,national,finance=None,closed_year=None):
+    if closed_year is None:closed_year=datetime.now(timezone.utc).year-1
     result=[]
     for ident,title,note,codes,okved,terms,sources in PROFILES:
         rows=[]
@@ -71,6 +89,17 @@ def create(compare,catalog,industrial,national,finance=None):
         if ident=="finance":
             for code,s in national.items():
                 rows.append(dict(id=code,title=s["title"],unit=s["unit"],frequency="месячная",provider="Банк России",source=s["source"],checked=s.get("success"),status=s.get("status"),href=query("national.html",**{"national-code":code}),**summary({r["period"]:r["value"] for r in s["values"]})))
+        industry_by_id={s["id"]:s for s in industrial["series"]}
+        for r in rows:
+            if r["frequency"]!="годовая":continue
+            if r["provider"]=="Всемирный банк, WDI":
+                values=compare[r["id"]]["values"]
+            elif r["provider"]=="Росстат":
+                observations=industry_by_id[r["id"]]["values"]
+                values={str(x["period"]):x["value"] for x in observations}
+                if len(values)!=len(observations):raise ValueError("Duplicate industrial period")
+            else:continue
+            r["baseline_comparison"]=baseline_pair(values,closed_year)
         result.append(dict(id=ident,title=title,note=note,terms=terms,sources=sources,rows=rows,finance=finance_rows(ident,finance or {})))
     return result
 def publish(out):
