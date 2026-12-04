@@ -11,6 +11,7 @@ const ModelExecutor=(()=>{
   balance:{title:"Изменение конечного спроса",file:"sectors.json",fields:[["group","Группа","group"],["amount","Изменение спроса, млрд ₽","number",-10000,10000]],limit:"Валовой выпуск, не ВВП. Фиксированная технология 2021; без ресурсных ограничений."},
   price:{title:"Перенос затрат",file:"price-data.json",fields:[["importShock","Изменение импортных затрат, %","number",-100,300],["residualShock","Изменение остаточных затрат, %","number",-100,300],["passThrough","Доля переноса затрат, %","number",0,100]],limit:"Одинаковые параметры для всех групп. Индекс отечественного конечного спроса, не ИПЦ."},
   substitution:{title:"Замещение промежуточного импорта",file:"price-data.json",fields:[["buyer","Покупатель","group"],["supplier","Отечественный поставщик","group"],["share","Доля замещения, %","number",0,100],["costRatio","Коэффициент стоимости","number",.1,3],["growth","Прирост спроса, %","number",0,20],["spare","Резерв выпуска, %","number",0,100],["importLimit","Лимит импорта, млрд ₽","number",0,10000000]],limit:"Один маршрут замещения; не подтверждает физическую заменяемость. Стоимость перехода не моделируется."},
+  resource:{title:"Оптимизация конечного спроса",file:"sectors.json",fields:[["budget","Лимит спроса, млрд ₽","number",0,100000],["importLimit","Лимит импорта, млрд ₽","number",0,100000],["spare","Резерв выпуска, %","number",0,100],["maxDemand","Предел прироста спроса, %","number",0,20]],limit:"Максимум дополнительного конечного спроса при единых отраслевых лимитах; фиксированная технология 2021. Без трудового ограничения, не прогноз."},
   capital:{title:"Оптимизация капитала",file:"sectors.json",fields:[["years","Горизонт, периодов","number",1,10],["budget","Бюджет за период, млрд ₽","number",0,10000000],["ratio","Капиталоёмкость","number",.1,20],["depreciation","Амортизация, %","number",0,100],["growth","Прирост спроса за период, %","number",0,20],["objective","Критерий","objective"]],limit:"Единые коэффициенты по группам; полная модель запаса капитала без трудового и импортного лимитов. Не фактические фонды и не прогноз."}
  };
  function run(id,m,p){
@@ -34,6 +35,11 @@ const ModelExecutor=(()=>{
    result=T.substitute(m,{growth:p.growth,spare:p.spare,importLimit:p.importLimit,routes:[{buyer:p.buyer,supplier:p.supplier,share:p.share,costRatio:p.costRatio}]});
    summary=[["Импорт до, млрд ₽",result.base.totalImports],["Импорт после, млрд ₽",result.changed.totalImports],["Достижимая доля спроса, %",100*result.changed.alpha],["Невязка, млрд ₽",result.changed.residual]];
    headers=["Группа","Выпуск до, млрд ₽","Выпуск после, млрд ₽"];rows=result.rows.map(r=>[r.name,r.outputBase,r.outputChanged]);
+  }else if(id==="resource"){
+   const solved=R.model(m,{budget:p.budget,importLimit:p.importLimit,penalty:0,priority:fill(1),maxDemand:fill(p.maxDemand),cap:fill(p.spare)});
+   result=solved.results[0];
+   summary=[["Дополнительный спрос, млрд ₽",result.direct],["Дополнительный выпуск, млрд ₽",result.gross],["Импорт, млрд ₽",result.imports],["Разрыв двойственной оценки, млрд ₽",result.gap]];
+   headers=["Группа","Спрос, млрд ₽","Выпуск, млрд ₽","Остаток резерва выпуска, млрд ₽"];rows=m.names.map((name,i)=>[name,result.x[i],result.output[i],result.capacitySlack[i]]);
   }else{
    if(!Number.isInteger(p.years))throw Error("Горизонт должен быть целым");
    result=D.capitalHorizon(m,{years:p.years,budget:p.budget,ratio:fill(p.ratio),depreciation:fill(p.depreciation),growth:fill(p.growth)},p.objective,R.solve);
