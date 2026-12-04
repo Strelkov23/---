@@ -7,3 +7,16 @@ assert.equal(R.sample(rows.filter(r=>r.year===2020)).out.size,3);assert.equal(R.
 assert.equal(R.sample([{region:'Москва',value:1},{region:'г. Москва',value:2}]).out.size,0);
 assert.equal(R.pearson([{x:1,y:2},{x:2,y:4},{x:3,y:6}]),1);assert.equal(R.pearson([{x:1,y:2},{x:1,y:4},{x:1,y:6}]),null);
 console.log('Regional dispersion tests passed');
+
+// Synthetic panel: preserve year order, duplicate years, missing observations
+// and conservative exclusion rules when replacing repeated archive scans.
+{
+ const input=[...rows,{region:'г. Москва',year:2021,value:8},{region:'Томская область',year:2021,value:0},{region:'Санкт-Петербург',year:2021,value:null},{region:'Томская область',year:2020,value:7}];
+ const reference=(data,years,balanced)=>{
+  const sets=years.map(y=>R.sample(data.filter(r=>r.year===y)));
+  const ids=sets.length?[...sets[0].out.keys()].filter(id=>sets.every(s=>s.out.has(id))):[];
+  return {common:ids.length,years:sets.map((s,i)=>{const entries=[...s.out.entries()].filter(([id])=>!balanced||ids.includes(id));return {year:years[i],entries,excluded:s.excluded,ambiguous:s.ambiguous,stats:R.stats(entries.map(([,r])=>r.value))}})};
+ };
+ for(const years of [[],[2020],[2021,2020],[2020,2021,2020],[2021,2022],[2022]])for(const balanced of [true,false])assert.deepEqual(R.panel(input,years,balanced),reference(input,years,balanced));
+ console.log('Regional panels: indexed scan matches reference for incomplete and balanced samples');
+}
