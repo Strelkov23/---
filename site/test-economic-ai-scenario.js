@@ -1162,3 +1162,12 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.equal(H.gate({...task,models:null},m,{schema:1,rows:[row]}).ready,false);
  console.log("Model handoff: diagnostic and model identity checks");
 }
+
+// Synthetic invalid protocol checks; no official observations are supplied.
+{
+ const E=require("./model-executor.js"),hash="a".repeat(64),fingerprint="b".repeat(64),manifest={data_fingerprint:fingerprint,files:{"sectors.json":{sha256:hash}}},entry={sha256:hash,data:null};
+ const saved={schema:1,kind:"executed_model",model:"balance",fingerprint,source:{name:"sectors.json",sha256:hash}};
+ for(const v of [null,{...saved,kind:"other"},{...saved,model:"unknown"},{...saved,schema:2}])assert.throws(()=>E.verify(v,manifest,entry));
+ for(const v of [{...saved,fingerprint:"c".repeat(64)},{...saved,source:{...saved.source,sha256:"c".repeat(64)}},{...saved,source:{...saved.source,name:"price-data.json"}}])assert.equal(E.verify(v,manifest,entry).state,"snapshot_mismatch");
+ console.log("Executed model replay: protocol and snapshot checks");
+}
