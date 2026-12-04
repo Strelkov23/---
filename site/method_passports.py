@@ -140,10 +140,18 @@ MODELS=[
 ("index-builder.html","indicator-builder-method","Конструктор показателей","Календарные разности, прирост, базовый индекс, среднее","Не заполняет пропуски; проверка экономического смысла пользователем."),
 ("data-registry.html","registry-export-method","Подборка данных","Длинный формат","Нет автоматического согласования единиц."),
 ]
+# A local formula description is not an official statistical methodology.
+ARCHIVED={"composite-index-method","price-hours-import-method"}
+SCENARIO_PAGES={"scenario.html","prices.html","technology.html","forecast.html","food-balance.html","cost-structure.html"}
+def method_status(name,anchor):
+    if anchor in ARCHIVED:return "archived","Архив: инструмент отключён; не официальная методика"
+    if name in SCENARIO_PAGES:return "conditional_or_mixed","Расчёт / смешанный раздел: условные значения не являются фактами"
+    return "local_description","Локальное пояснение или расчёт; официальность формулы не подтверждена"
+
 def links(body,name):
     items=[x for x in MODELS if x[0]==name]
     if not items:return body
-    note='<aside class="method-panel" aria-label="Методика расчётов"><strong>Как получены результаты</strong><p>Откройте формулы и ограничения до интерпретации.</p><ul>'+''.join('<li><a href="methodology.html#'+escape(a)+'">'+escape(title)+'</a> — '+escape(limit)+'</li>' for _,a,title,_,limit in items)+'</ul></aside>'
+    note='<aside class="method-panel" aria-label="Методика расчётов"><strong>Как получены результаты</strong><p>Опубликованные показатели сохраняют методику и источник поставщика. Расчёты сайта, условные сценарии и цели не являются официальной статистикой. Откройте формулы, источники и ограничения до интерпретации.</p><ul>'+''.join('<li><a href="methodology.html#'+escape(a)+'">'+escape(title)+'</a> — '+escape(method_status(name,a)[1])+'; '+escape(limit)+'</li>' for _,a,title,_,limit in items)+'</ul></aside>'
     # Place immediately after the first heading, including pages generated at build.
     return re.sub(r'(</h1>)',lambda m:m.group(0)+note,body,count=1,flags=re.I) if re.search(r'</h1>',body,re.I) else note+body
 
@@ -153,9 +161,10 @@ def publish(page,out):
     for name,anchor,title,method,limit in MODELS:
         if not re.search(r'\bid=["\']'+re.escape(anchor)+r'["\']',html):raise ValueError("Missing method anchor "+anchor)
         if not (out/name).is_file():raise ValueError("Missing method page "+name)
-        rows.append(dict(version=VERSION,title=title,method=method,limitation=limit,page=name,method_url="methodology.html#"+anchor))
+        state,label=method_status(name,anchor)
+        rows.append(dict(version=VERSION,title=title,method=method,limitation=limit,page=name,method_url="methodology.html#"+anchor,method_status=state,method_status_label=label,official_method_verified=False))
     (out/"method-passports.json").write_text(json.dumps(rows,ensure_ascii=False),encoding="utf-8")
     with (out/"method-passports.csv").open("w",encoding="utf-8-sig",newline="") as f:
         w=csv.DictWriter(f,fieldnames=list(rows[0]));w.writeheader();w.writerows(rows)
-    body='<section class="mast"><h1>Паспорта методик и расчётов</h1><p>Версия структуры паспорта '+VERSION+'. Описания не являются независимой научной сертификацией. Для исходных показателей — <a href="data-registry.html">паспорта рядов</a>; для расчётов сайта — формулы и ограничения по ссылкам ниже.</p><p><a href="method-passports.csv">CSV</a> · <a href="method-passports.json">JSON</a> · <a href="methodology.html">Полная методология</a></p></section><section><h2>Расчётные инструменты</h2><div class="portal-grid">'+''.join('<article><h3>'+escape(r["title"])+'</h3><p>'+escape(r["method"])+'</p><p><strong>Ограничение:</strong> '+escape(r["limitation"])+'</p><p><a href="'+escape(r["method_url"])+'">Формулы и методика</a> · <a href="'+escape(r["page"])+'">Открыть инструмент</a></p></article>' for r in rows)+'</div></section>'
+    body='<section class="mast"><h1>Паспорта методик и расчётов</h1><p>Версия структуры паспорта '+VERSION+'. Описания не являются независимой научной сертификацией. Для исходных показателей — <a href="data-registry.html">паспорта рядов</a>; для расчётов сайта — формулы и ограничения по ссылкам ниже.</p><p><a href="method-passports.csv">CSV</a> · <a href="method-passports.json">JSON</a> · <a href="methodology.html">Полная методология</a></p></section><section><h2>Расчётные инструменты</h2><div class="portal-grid">'+''.join('<article><h3>'+escape(r["title"])+'</h3><p>'+escape(r["method"])+'</p><p><strong>Статус:</strong> '+escape(r["method_status_label"])+'</p><p><strong>Ограничение:</strong> '+escape(r["limitation"])+'</p><p><a href="'+escape(r["method_url"])+'">Формулы и методика</a> · <a href="'+escape(r["page"])+'">Открыть инструмент</a></p></article>' for r in rows)+'</div></section>'
     page("method-passports.html",body)

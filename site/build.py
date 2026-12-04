@@ -353,6 +353,8 @@ import consistency
 consistency.publish(page,out,m.now())
 import observation_contract
 observation_contract.publish(page,out,m.now())
+import source_comparability
+source_comparability.publish(page,out,m.now())
 import economic_external_research
 economic_external_research.publish(out,Path('../history/published'),m.now(),'--refresh' in sys.argv)
 import economic_doaj

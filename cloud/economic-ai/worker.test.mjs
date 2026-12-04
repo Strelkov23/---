@@ -90,3 +90,9 @@ test("status reports configured capabilities without invoking model",async()=>{
 });
 
 test("status distinguishes missing bindings from disabled generation",async()=>{const e=env();delete e.AI;const r=await handle(new Request("https://worker.example.org/v1/status",{headers:{Origin:ORIGIN}}),e);const d=await r.json();assert.equal(d.inference,false);assert.equal(d.configuration.enabled,true);assert.equal(d.configuration.ai,false);});
+
+test("trusted economic policy distinguishes conditional calculations from official metrics",()=>{
+ assert.match(ECONOMIC_POLICY,/published official indicator definitions/);
+ assert.match(ECONOMIC_POLICY,/conditional inputs and local calculations explicitly/);
+ assert.match(ECONOMIC_POLICY,/Never replace missing observations with zero/);
+});

@@ -2762,7 +2762,7 @@ console.log("16 agent coordination checks passed");}
   let payload;
   const make=answer=>async(_url,options)=>{
    payload=JSON.parse(options.body);
-   return new Response(JSON.stringify({choices:[{message:{content:answer}}]}),{headers:{"Content-Type":"application/json"}});
+   return new Response(JSON.stringify({choices:[{message:{content:answer},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}});
   };
   const good=await C.requestServerResearch(url,q,rows,{fetcher:make("Выпуск составил 25 тонн [obs1].")});
   A.equal(good.state,"complete");A.equal(good.check.passed,true);A.deepEqual(payload.messages,plan.messages);
@@ -3588,4 +3588,50 @@ console.log("16 agent coordination checks passed");}
  A.doesNotMatch(C.premiseCards({...report,rows:[{...row,state:"source_changed",current_value:null}]},manifest,"Гипотезы")[0].description,/Корреляция/);
  A.doesNotMatch(C.premiseCards({...report,rows:[{...row,demographic_test:undefined}]},manifest,"Гипотезы")[0].description,/Корреляция/);
  console.log("Historical association retrieval: coefficient, sensitivity, stale sources and corrupted evidence checked");
+}
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const p=C.prompt("Сравни данные",{},[])[0].content;
+ A.ok(p.includes("официальные показатели — по определению поставщика"));
+ A.ok(p.includes("условные данные и расчёты помечай явно"));
+ A.ok(p.includes("пропуск не ноль"));
+ for(const server of [false,true])A.ok(C.generalChatPrompt("Объясни",[],9500,null,[],server).messages[0].content.includes("условные примеры обозначай явно"));
+ console.log("Source methodology and conditional-data prompt checks passed");
+}
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const rows=[{id:"actual",kind:"Наблюдение",title:"Выпуск",description:"125 тонн",value:125,unit:"тонн",href:"https://example.org/stat"},{id:"sim",kind:"Условный расчёт",title:"Сценарий",description:"150 тонн",value:150,unit:"тонн",href:"https://example.org/model"}];
+ const check=text=>C.researchAnswerCheck(text,rows,true);
+ A.ok(check("Выпуск 125 тонн [actual].").passed);
+ A.ok(check("Условный сценарий: 150 тонн [sim].").passed);
+ A.ok(check("Выпуск 150 тонн [sim].").flags.includes("unlabelled_scenario"));
+ A.ok(check("Выпуск 125 тонн [actual]. https://example.org/fake").flags.includes("unknown_source_urls"));
+ A.ok(check("Выпуск 125 тонн [actual]. https://example.org/stat").passed);
+ A.ok(check("Выпуск 125 тонн [actual]. https://example.org/stat?fake=1").flags.includes("unknown_source_urls"));
+ const reply=text=>async()=>new Response(JSON.stringify({choices:[{message:{content:text},finish_reason:"stop"}]}),{headers:{"Content-Type":"application/json"}});
+ (async()=>{
+  const r=await C.requestServerResearch("https://ai.example.org/v1/chat","Выпуск?",rows,{fetcher:reply("Выпуск 150 тонн [sim].")});
+  A.equal(r.state,"notice");A.ok(r.check.flags.includes("unlabelled_scenario"));A.ok(!r.answer.includes("150 тонн"));
+  const v=await C.reviewResearchAnswer("Выпуск 150 тонн [sim].","Выпуск?",{},rows,async()=>"Условный сценарий: 150 тонн [sim].");
+  A.equal(v.state,"repair_accepted");
+  console.log("Archive research source URL and scenario label checks passed");
+ })().catch(e=>{console.error(e);process.exitCode=1;});
+}
+
+{const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const rows=[{id:"obs",kind:"Наблюдение",title:"Выпуск",description:"125 тонн",value:125,unit:"тонн",href:"https://example.org/stat"}];
+ const url="https://ai.example.org/v1/chat",q="Выпуск?";
+ const nd=(answer,finish)=>async()=>new Response(JSON.stringify({delta:answer})+"\n"+(finish?JSON.stringify({done:true,finish_reason:finish})+"\n":""),{headers:{"Content-Type":"application/x-ndjson"}});
+ const json=(finish)=>async()=>new Response(JSON.stringify({choices:[{message:{content:"Выпуск 125 тонн [obs]."},finish_reason:finish}]}),{headers:{"Content-Type":"application/json"}});
+ (async()=>{
+  for(const [fetcher,state] of [[nd("Выпуск 125 тонн [obs].","stop"),"complete"],[nd("Выпуск 999 тонн [obs].","stop"),"notice"],[nd("Выпуск 125 тонн [obs].","length"),"notice"],[nd("Выпуск 125 тонн [obs].",null),"notice"],[json(undefined),"notice"],[json("content_filter"),"notice"],[json("stop"),"complete"]]){
+   const published=[];
+   const result=await C.requestServerResearch(url,q,rows,{fetcher,onText:text=>published.push(text)});
+   A.equal(result.state,state);
+   if(state==="complete")A.deepEqual(published,[result.answer]);
+   else{A.deepEqual(published,[]);A.ok(!result.answer.includes("тонн"));}
+   A.equal(result.sources[0].id,"obs");
+  }
+  console.log("Verified archive display and terminal finish checks passed");
+ })().catch(e=>{console.error(e);process.exitCode=1;});
 }

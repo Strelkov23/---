@@ -58,7 +58,7 @@ with sync_playwright() as p:
             assert page.locator("#theme-mode").input_value()=="dark"
         page.close()
     # The production audit includes 320px, which the prior visual matrix missed.
-    for route,control in (("scenario.html","#dyn-calibration-file"),("desk.html","#project-restore"),("prices.html","#price-hour-file")):
+    for route,control in (("scenario.html","#dyn-calibration-file"),("desk.html","#project-restore"),("product-labor.html","#pl-file")):
         page=browser.new_page(viewport={"width":320,"height":800})
         page.goto("http://localhost:8765/"+route,wait_until="load")
         page.wait_for_function("document.documentElement.dataset.theme !== undefined")
@@ -69,6 +69,12 @@ with sync_playwright() as p:
             assert field.evaluate("e=>e.getBoundingClientRect().right<=innerWidth+2"),(route,control,theme)
             assert page.evaluate("document.documentElement.scrollWidth<=innerWidth+2"),(route,theme)
         page.close()
+    page=browser.new_page(viewport={"width":320,"height":800})
+    page.goto("http://localhost:8765/prices.html",wait_until="load")
+    assert page.locator("#price-hour-file").count()==0
+    assert page.locator("#kpe-production").count()==0
+    assert page.locator("body").evaluate("(e)=>e.scrollWidth<=innerWidth+2")
+    page.close()
     page=browser.new_page(viewport={"width":390,"height":844})
     page.goto("http://localhost:8765/economic-map.html#geo-dashboard",wait_until="load")
     assert page.locator("#geo-dashboard").evaluate("e=>e.open")

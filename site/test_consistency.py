@@ -48,3 +48,26 @@ class ConsistencyTests(unittest.TestCase):
             catalog[1]["unit"]="млн руб."
             (out/"historical.json").write_text(json.dumps(dict(series=catalog)),encoding="utf-8")
             with self.assertRaises(ValueError):c.budget_observations(out)
+
+    def test_source_comparability_policy(self):
+        import source_comparability as s
+        def obs(dataset,code,period,frequency,unit,value,kind="fact"):
+            return dict(dataset=dataset,series=code,title=code,territory="Россия",period=period,frequency=frequency,unit=unit,value=value,kind=kind,source="https://cbr.ru/",source_level="series",observed_at=None,published_at=None,checked_at=None,success_at=None,status="Тестовые данные")
+        def passport(o,value_class):
+            return dict(id=o["dataset"]+":"+o["series"],title=o["title"],unit=o["unit"],frequency=o["frequency"],territory=o["territory"],source=o["source"],value_class=value_class,value_class_label="Тестовый тип",source_class_label="Тестовый источник")
+        a=obs("national","CPI_YOY","2025-12","monthly","% г/г","0")
+        b=obs("national","CPI_TARGET","2025-12","monthly","%","4","target")
+        w=obs("wdi","FP.CPI.TOTL.ZG","2024","annual","% за год","7")
+        norm=dict(schema=1,rows=[a,b,w,dict(a,period="2026-01",value=None)])
+        reg=dict(rows=[passport(a,"published"),passport(b,"target"),passport(w,"published_estimate_possible")])
+        d=s.create(norm,reg,"2026-12-04")
+        pairs={r["id"]:r for r in d["pairs"]}
+        self.assertEqual(pairs["inflation_period"]["right"]["latest"]["value"],"0")
+        self.assertEqual(pairs["inflation_period"]["right"]["latest"]["period"],"2025-12")
+        self.assertEqual(pairs["inflation_period"]["left"]["latest"]["period"],"2024")
+        self.assertEqual(pairs["inflation_target"]["right"]["value_class"],"target")
+        self.assertEqual(pairs["fx_period"]["left"]["state"],"not_indexed")
+        self.assertTrue(all(not r["merge_allowed"] and not r["automatic_difference_allowed"] for r in d["pairs"]))
+        self.assertIn("Не объединять автоматически",s.render(d))
+        reg["rows"][0]["unit"]="руб."
+        with self.assertRaises(ValueError):s.create(norm,reg,"2026-12-04")
