@@ -106,3 +106,48 @@ console.log('Shift-share: reconciliation, territorial matching, zero and missing
 const signal=M.relativeSignal({first:ss0,shiftShare:ss},10);assert.ok(Math.abs(signal.score-30)<1e-9);assert.equal(signal.bin,4);
 for(const [score,bin] of [[-20,0],[-10,1],[-9,2],[0,2],[9,2],[10,3],[20,4]])assert.equal(M.relativeSignal({first:{value:100},shiftShare:{regionalEffect:score}},10).bin,bin);
 assert.deepEqual(M.relativeSignal({first:{value:0},shiftShare:ss},10),{score:null,bin:-1});assert.equal(M.relativeSignal({first:ss0,shiftShare:null},10).bin,-1);assert.equal(M.relativeSignal({first:ss0,shiftShare:ss},0).bin,-1);
+
+// Synthetic snapshot: same arithmetic with fewer repeated sample computations.
+{
+ let calls=0;const sample=rows=>{calls++;return S.sample(rows);};
+ const c=M.createCalculator(dset,sample),original=M.calculate(dset,'light',2024,S.sample);
+ assert.deepEqual(c.calculate('light',2024),original);assert.equal(calls,1);
+ assert.deepEqual(c.calculate('light',2024),original);assert.equal(calls,1);
+ assert.deepEqual(c.regionalChanges('light',2022,2024,territories),M.regionalChanges(dset,'light',2022,2024,territories,S.sample));assert.equal(calls,2);
+ assert.deepEqual(c.concentrationRows('C',2024,territories),M.concentrationRows(dset,'C',2024,territories,S.sample));
+ assert.deepEqual(c.structuralRows('C',2022,2024,territories),M.structuralRows(dset,'C',2022,2024,territories,S.sample));
+ assert.deepEqual(c.regionalProfile(territories[0].key,2024),M.regionalProfile(dset,territories[0].key,2024,S.sample));
+ const before=calls;c.regionalProfile(territories[1].key,2024);c.structuralRows('C',2022,2024,territories);assert.equal(calls,before);
+ const changed={...dset,rows:dset.rows.map(r=>r.group==='light'&&r.region===a&&r.year===2024?{...r,value:30}:r)};
+ const next=M.createCalculator(changed,S.sample);assert.notDeepEqual(next.calculate('light',2024),original);assert.deepEqual(c.calculate('light',2024),original);
+ console.log('Regional atlas: snapshot-scoped slice reuse, identical outputs and isolated data revisions');
+}
+
+// Synthetic asynchronous archive transport. No official observations used.
+(async()=>{
+ const calls=[],release={},manifest={data_fingerprint:'a'.repeat(64)},base='snapshot/';
+ const pending=M.loadArchive(manifest,base,(m,name,b)=>{
+  assert.equal(m,manifest);assert.equal(b,base);calls.push(name);
+  return new Promise((resolve,reject)=>{release[name]={resolve,reject};});
+ });
+ await Promise.resolve();
+ assert.deepEqual(calls,['regional-manufacturing.json','regional-mining-energy.json','regional-boundaries.geojson']);
+ const manufacturing={data:{rows:[]},sha256:'b'.repeat(64)},geo={features:[]};
+ release[calls[2]].resolve({data:geo});release[calls[1]].reject(Error('Optional input unavailable'));release[calls[0]].resolve(manufacturing);
+ const result=await pending;
+ assert.equal(result.manufacturing,manufacturing);assert.equal(result.geo,geo);assert.equal(result.extra,null);assert.equal(result.extraError,'Optional input unavailable');
+ for(const name of [calls[0],calls[2]])await assert.rejects(M.loadArchive(manifest,base,async(m,n)=>{if(n===name)throw Error('Required input invalid');return {data:{}}}),/Required input invalid/);
+ const valid=await M.loadArchive(manifest,base,async(m,n)=>({data:{name:n}}));assert.equal(valid.extra.data.name,calls[1]);assert.equal(valid.extraError,'');
+ console.log('Regional atlas: concurrent verified requests, optional and required failure handling');
+})().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Synthetic geometry fixture: preserve old exact SVG coordinate transform and ring order.
+{
+ const features=[{rings:[[[0,0],[2,0],[2,2],[0,0]],[[.5,.5],[1,.5],[1,1],[.5,.5]]]},{rings:[[[3,1],[4,1],[4,2],[3,1]]]},{rings:[]}];
+ const coords=features.flatMap(f=>f.rings.flat()),xmin=Math.min(...coords.map(p=>p[0])),xmax=Math.max(...coords.map(p=>p[0])),ymin=Math.min(...coords.map(p=>p[1])),ymax=Math.max(...coords.map(p=>p[1]));
+ const scale=Math.min(1040/(xmax-xmin),530/(ymax-ymin)),x=v=>40+(1040-scale*(xmax-xmin))/2+(v-xmin)*scale,y=v=>45+(530-scale*(ymax-ymin))/2+(v-ymin)*scale;
+ const expected=features.map(f=>f.rings.map(r=>r.map((p,i)=>(i?'L':'M')+x(p[0]).toFixed(2)+' '+y(p[1]).toFixed(2)).join(' ')+' Z').join(' '));
+ const g=M.prepareGeometry(features);assert.deepEqual(g,{w:1120,h:620,paths:expected});
+ assert.equal(M.prepareGeometry([]),null);assert.equal(M.prepareGeometry([{rings:[[[1,0],[1,1]]]}]),null);assert.equal(M.prepareGeometry([{rings:[[[NaN,0],[1,1]]]}]),null);
+ console.log('Regional map: one-time path construction preserves geometry and ring order');
+}
