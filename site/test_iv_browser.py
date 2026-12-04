@@ -102,6 +102,29 @@ with sync_playwright() as p:
         assert page.locator("#allocation-rows tr").count()==19
         page.locator("#allocation-budget").fill("1000")
         assert "opt-budget=1000" in page.locator("#allocation-deep").get_attribute("href")
+        page.locator("#allocation-sensitivity-pick").locator("xpath=ancestor::details").locator("summary").click()
+        page.locator("#allocation-sensitivity-pick").select_option("0")
+        page.locator("#allocation-sensitivity-step").fill("1")
+        page.locator("#allocation-sensitivity-run").click()
+        assert "Изменение условной цели" in page.locator("#allocation-sensitivity-status").inner_text()
+        assert not page.locator("#allocation-sensitivity-export").is_disabled()
+        assert not page.locator("#allocation-sensitivity-ai").is_disabled()
+        page.locator("#allocation-sensitivity-ai").click()
+        assert page.locator("#gea-model-evidence").is_visible()
+        assert page.locator("#gea-model-preview article").count()==3
+        assert "Изменение одного ограничения" in page.locator("#gea-model-preview").inner_text()
+        assert "SHA-256" in page.locator("#gea-model-preview").inner_text()
+        assert "Условный эксперимент" in page.locator("#gea-model-preview").inner_text()
+        page.locator("#gea-model-local-summary").click()
+        assert "без обращения к облачному ИИ" in page.locator("#gea-model-output").inner_text()
+        page.locator("#gea-close").click()
+        page.locator("#allocation-sensitivity-step").fill("2")
+        assert page.locator("#allocation-sensitivity-export").is_disabled()
+        assert page.locator("#allocation-sensitivity-ai").is_disabled()
+        assert page.locator("#gea-model-evidence").is_hidden()
+        assert page.locator("#gea-model-preview").inner_text()==""
+        assert page.locator("#gea-model-output").inner_text()==""
+
         page.wait_for_function("!document.getElementById('trajectory-run').disabled")
         page.locator("#trajectory-years").fill("2")
         page.locator("#trajectory-run").click()
