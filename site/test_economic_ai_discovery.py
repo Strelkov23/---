@@ -319,4 +319,37 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(report["queue"]["priority"],[])
         self.assertEqual(report["queue"]["pending"],0)
         self.assertIn("нет активных приоритетов",C.render(report))
+    def test_sector_feedback_is_verified_and_bounded(self):
+        import tempfile,json
+        from pathlib import Path
+        import classification_coverage as coverage
+        import sector_acquisition as sectors
+        codes=("NV.AGR.TOTL.KD","NV.IND.MANF.KD")
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            cov=coverage.create({"series":[]})
+            raw=json.dumps(cov).encode()
+            (root/sectors.INPUT).write_bytes(raw)
+            queue=sectors.create(cov,STAMP,provenance.sha(raw))
+            (root/sectors.FILE).write_text(json.dumps(queue))
+            def manifest():
+                files={name:provenance.file_info(root/name) for name in (sectors.INPUT,sectors.FILE)}
+                (root/"data-manifest.json").write_text(json.dumps(dict(schema=provenance.SCHEMA,files=files,data_fingerprint=provenance.fingerprint(files))))
+            manifest()
+            self.assertEqual(sectors.priorities(root,set(),STAMP),codes)
+            self.assertEqual(sectors.priorities(root,{codes[0]},STAMP),codes[1:])
+            self.assertEqual(sectors.priorities(root,set(),"2026-12-28T03:17:00+00:00"),())
+            self.assertEqual(planning_codes([*codes,"NY.TEST"]),codes)
+            queue["tasks"][0]["priority"]=99
+            (root/sectors.FILE).write_text(json.dumps(queue))
+            self.assertEqual(sectors.priorities(root,set(),STAMP),())
+            manifest()
+            self.assertEqual(sectors.priorities(root,set(),STAMP),())
+        def catalogue(page):
+            rows=[dict(id=code,source={"id":"2"},name=code,unit="USD",sourceNote="Reference definition") for code in codes]
+            return [{"page":1,"pages":1,"total":len(rows)},rows]
+        data=advance(blank(),set(),STAMP,True,catalogue,observation,priority_codes=codes)
+        self.assertEqual(data["planning_priority"]["populated"],list(codes))
+        self.assertEqual(data["rows"][codes[0]]["values"],{"2025":3.0})
+        self.assertEqual(refresh_queue(data["rows"],STAMP,codes),[])
 if __name__=="__main__":unittest.main()

@@ -14,7 +14,7 @@ PROJECTS={
 }
 # Keys remain stable; changes to their meaning require a schema revision.
 GROUPS={
-    "observations":("data-registry.json","normalized-observations.json"),
+    "observations":("data-registry.json","normalized-observations.json","classification-coverage.json","sector-acquisition.json"),
     "methods":("method-passports.json",),
     "balance":("sectors.json",),
     "literature":("literature.json","economic-doaj-discovery.json"),
