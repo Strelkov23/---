@@ -2,22 +2,32 @@
 const ChainStress=(()=>{
  const sum=a=>a.reduce((s,x)=>s+x,0);
  const finite=x=>typeof x==='number'&&Number.isFinite(x);
+ const vector=(v,n,check=finite)=>Array.isArray(v)&&v.length===n&&Array.from(v).every(check);
  function validate(m){
-  const n=m.names.length;
-  if(n!==19||[m.output,m.demand,m.imports].some(v=>!Array.isArray(v)||v.length!==n||v.some(x=>!finite(x)))||[m.effects,m.flows].some(a=>!Array.isArray(a)||a.length!==n||a.some(r=>!Array.isArray(r)||r.length!==n||r.some(x=>!finite(x)))))throw Error('Invalid balance dimensions');
+  const n=m?.names?.length;
+  if(n!==19||!vector(m.names,n,x=>typeof x==='string'&&!!x.trim())||new Set(m.names).size!==n||
+     [m.output,m.demand,m.imports].some(v=>!vector(v,n))||
+     [m.effects,m.flows].some(a=>!vector(a,n,r=>vector(r,n))))throw Error('Invalid balance dimensions');
   if(m.output.some(x=>x<=0))throw Error('Non-positive base output');
   return n;
  }
  function calculate(m,shock,caps){
   const n=validate(m);
-  if(shock.length!==n||caps.length!==n||shock.some(v=>!finite(v)||v< -20||v>20)||caps.some(v=>!finite(v)||v<0||v>100))throw Error('Invalid scenario');
+  if(!vector(shock,n,v=>finite(v)&&v>=-20&&v<=20)||!vector(caps,n,v=>finite(v)&&v>=0&&v<=100))throw Error('Invalid scenario');
   const direct=shock.map((v,i)=>m.demand[i]*v/100000);
   const contributions=m.effects.map(row=>row.map((v,i)=>v*shock[i]/100000));
   const dx=contributions.map(sum),pct=dx.map((v,i)=>v*100000/m.output[i]),importByShock=m.imports.map((v,i)=>v*shock[i]/100000);
+  // Finite arithmetic is mandatory before comparing the conditional limits.
+  if(![...direct,...dx,...pct,...importByShock,...contributions.flat(),sum(direct),sum(dx),sum(importByShock),sum(importByShock.filter(v=>v>0)),sum(importByShock.filter(v=>v<0))].every(finite))throw Error('Nonfinite scenario result');
   const bounds=pct.map((v,i)=>v>0?caps[i]/v:v<0?100/(-v):Infinity);
   const alpha=Math.min(1,...bounds);
+  // Recheck the reconstructed scale in output units and in percentage terms.
+  const tolerance=1e-8;
+  if(!finite(alpha)||alpha<0||alpha>1||pct.some((v,i)=>alpha*v>caps[i]+tolerance||alpha*v< -100-tolerance)||
+     dx.some((v,i)=>!finite(alpha*v)||!finite(m.output[i]/1000+alpha*v)))throw Error('Invalid proportional scale');
   const binding=bounds.map((v,i)=>v<=1&&Math.abs(v-alpha)<=1e-10?i:-1).filter(i=>i>=0);
   const rows=m.names.map((name,i)=>({name,shock:shock[i],direct:direct[i],dx:dx[i],pct:pct[i],cap:caps[i],shortfall:Math.max(0,dx[i]-m.output[i]*caps[i]/100000),belowZero:pct[i]<-100,scaled:alpha*dx[i],positive:sum(contributions[i].filter(v=>v>0)),negative:sum(contributions[i].filter(v=>v<0)),binding:binding.includes(i)}));
+  if(rows.some(r=>![r.shortfall,r.positive,r.negative,r.scaled].every(finite))||alpha<1&&binding.length===0)throw Error('Unverified bottleneck');
   return {rows,direct:sum(direct),total:sum(dx),imports:sum(importByShock),grossImportIncrease:sum(importByShock.filter(v=>v>0)),grossImportDecrease:sum(importByShock.filter(v=>v<0)),alpha,binding,contributions};
  }
  function concentration(values){
@@ -96,7 +106,8 @@ document.addEventListener('DOMContentLoaded',async()=>{
   function draw(){
    latest=null;metrics.replaceChildren();out.replaceChildren();matrix.replaceChildren();graph.replaceChildren();decomp.replaceChildren();btn.disabled=matrixBtn.disabled=decompCsv.disabled=true;decompStatus.textContent='';
    if([...shocks,...caps].some(x=>!x.value||!x.validity.valid)){status.textContent='Проверьте значения: спрос −20…20%, пределы 0…100%.';return}
-   const p=shocks.map(x=>x.valueAsNumber),c=caps.map(x=>x.valueAsNumber),r=ChainStress.calculate(m,p,c);
+   const p=shocks.map(x=>x.valueAsNumber),c=caps.map(x=>x.valueAsNumber);
+   let r;try{r=ChainStress.calculate(m,p,c);}catch{status.textContent='Расчёт отклонён: проверьте параметры и согласованность исходного баланса.';return;}
    latest=r;renderConstraints(r);renderBreakdown();
    const failed=r.rows.filter(x=>x.pct>x.cap+1e-9||x.belowZero).length;
    status.textContent='Превышения / отрицательный выпуск: '+failed+' из 19 групп · максимальная доля единого сценария: '+f(r.alpha*100)+'%. Это условная проверка, не прогноз мощности.';
