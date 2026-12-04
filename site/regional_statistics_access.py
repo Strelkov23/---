@@ -9,6 +9,10 @@ SPECS=(
  ("GRP","ВРП в текущих ценах","млн руб.","GRP_95b8dd2585","Росстат · прямой импорт","https://rosstat.gov.ru/storage/mediabank/VRP_s1998.xlsx","import_GRP"),
  ("INV","Инвестиции в основной капитал","В фактически действовавших ценах, миллионов рублей","R_88230ed30f2f2738_bf6a5a3983",KIND,MIRROR+"data_10_socio_economic_102_v20260313.zip","import_INV"),
  ("POP","Численность населения","Оценка на конец года, тысяч человек","R_f39e59bbabc208f3_4c391d1044",KIND,MIRROR+"data_01_socio_economic_102_v20260313.zip","import_POP"),
+ ("UNEMP","Уровень безработицы: Уровень безработицы","По данным выборочных обследований рабочей силы, в процентах","R_a4138d558584b81a_1db3db8e79",KIND,MIRROR+"data_02_socio_economic_102_v20260313.zip",None),
+ ("EMP","Уровень занятости населения в трудоспособном возрасте","По данным выборочных обследований рабочей силы, в процентах","R_e8fd80380742955e_1db3db8e79",KIND,MIRROR+"data_02_socio_economic_102_v20260313.zip",None),
+ ("AGRI","Индексы производства продукции сельского хозяйства: Всего","В хозяйствах всех категорий, в сопоставимых ценах, в процентах к предыдущему году","R_0d908bcd3212513f_9ad629fc14",KIND,MIRROR+"data_13_socio_economic_102_v20260313.zip",None),
+ ("RETAIL","Оборот розничной торговли на душу населения","В фактически действовавших ценах, рублей","R_1f8efa58e94578b7_fca0b9a0b9",KIND,MIRROR+"data_15_socio_economic_102_v20260313.zip",None),
 )
 NOTE="Отдельные ряды для анализа территорий, без смешивания источников и автоматического замещения. Архивная обработка Росстата не является новым прямым импортом. Территории могут пересекаться; число названий не равно числу субъектов. Номинальные показатели не являются индексами физического объёма."
 def verify_series(meta,data,spec,closed):
@@ -22,6 +26,7 @@ def verify_series(meta,data,spec,closed):
     for r in values:
         region,year,value=r["region"],r["year"],r["value"]
         if not isinstance(region,str) or not region.strip() or len(region)>250 or type(year) is not int or not 1990<=year<=closed or type(value) not in (int,float) or not math.isfinite(value) or value<0 or (region,year) in keys:raise ValueError("Invalid or duplicated regional observation")
+        if ident in ("EMP","UNEMP") and value>100:raise ValueError("Invalid labour rate")
         keys.add((region,year));periods.setdefault(year,set()).add(region)
     first,last=min(periods),max(periods)
     if (meta["count"],meta["regions"],meta["first"],meta["last"])!=(len(keys),len({r for r,y in keys}),first,last):raise ValueError("Catalogue count mismatch")
@@ -35,7 +40,8 @@ def build(out,stamp):
     for spec in SPECS:
         ident,title,unit,code,kind,source,channel=spec
         row=dict(id=ident,title=title,unit=unit,source=source,kind=kind,code=code,state="unavailable",primary_success=None,primary_status="Не проверено",observations=None,first=None,last=None,latest_territories=None)
-        channels=[s for s in catalogue["sources"] if s["code"]==channel]
+        if channel is None:row["primary_status"]="Прямой канал не задан в этом реестре"
+        channels=[s for s in catalogue["sources"] if channel is not None and s["code"]==channel]
         if len(channels)==1:
             row.update(primary_status=channels[0]["status"],primary_success=channels[0].get("success"))
         matches=[m for m in catalogue["series"] if m["code"]==code]
