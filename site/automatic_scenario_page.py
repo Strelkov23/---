@@ -14,7 +14,15 @@ def render(data):
         for v in row["variants"]:
             cells=[esc(row["title"]),esc(STRATEGIES[v["id"]]),fmt(100*v["terminalShare"]),fmt(v["deltaPP"]),fmt(v["cumulativeDemand"]),fmt(v["deltaDemand"])]
             parts.append('<tr>'+''.join('<td>'+cell+'</td>' for cell in cells)+'</tr>')
-    parts.append('</tbody></table></div></section><section><h2>Параметры и ограничения по периодам</h2>')
+    parts.append('</tbody></table></div></section>')
+    if data.get("interaction"):
+        parts.append('<section><h2>Совместное действие ограничений</h2><p>Разность совместной потери и суммы двух отдельных потерь. Отрицательная величина показывает перекрытие ограничений в данном расчёте; положительная — усиление. Это сравнение четырёх условных экспериментов, не вероятностная оценка и не причинный эффект.</p><div class="table-scroll"><table><thead><tr><th>Стратегия</th><th>Потеря от импорта, млрд ₽</th><th>Потеря от мощностей, млрд ₽</th><th>Совместная потеря, млрд ₽</th><th>Взаимодействие, млрд ₽</th><th>Взаимодействие конечной доли, п.п.</th></tr></thead><tbody>')
+        for v in data["interaction"]:
+            q=v["cumulativeDemand"]
+            cells=[esc(STRATEGIES[v["id"]]),fmt(q["importLoss"]),fmt(q["capacityLoss"]),fmt(q["jointLoss"]),fmt(q["interaction"]),fmt(v["terminalPP"]["interaction"])]
+            parts.append('<tr>'+''.join('<td>'+cell+'</td>' for cell in cells)+'</tr>')
+        parts.append('</tbody></table></div></section>')
+    parts.append('<section><h2>Параметры и ограничения по периодам</h2>')
     for row in data["rows"]:
         p=row["params"]
         parts.append('<details><summary>'+esc(row["title"])+'</summary><p>Горизонт: '+esc(p["years"])+' лет · рост спроса '+fmt(p["growth"])+'% · резерв мощностей '+fmt(p["spare"])+'% · инвестиции '+fmt(p["investment"])+' млрд ₽/год · импорт '+fmt(p["importLimit"])+' млрд ₽/год · капиталоёмкость '+fmt(p["capitalRatio"])+' · выбытие '+fmt(p["depreciation"])+'%.</p>')
