@@ -1,6 +1,7 @@
 """Bounded memory of reproducible hypothetical experiments, not learned coefficients."""
 import json, math, re, html
 from datetime import datetime
+from pathlib import Path
 import provenance
 FILE="calibration-history.json"
 LIMIT=30
@@ -61,6 +62,8 @@ def publish(out,previous,built):
         if provenance.file_info(p)!=m["files"].get(FILE):raise ValueError("History checksum mismatch")
         d=json.loads(p.read_bytes())
     g=json.loads((out/"calibration-grid.json").read_bytes())
+    identity=validate_identity(g.get("modelIdentity"))
+    if identity["files"]!={n:provenance.file_info(Path(__file__).resolve().parent/n)["sha256"] for n in MODEL_FILES}:raise ValueError("Current calibration code mismatch")
     if g["hashes"]["sectors.json"]!=provenance.sha((out/"sectors.json").read_bytes()):raise ValueError("Balance mismatch")
     d=advance(d,g,built)
     (out/FILE).write_text(json.dumps(d,ensure_ascii=False,allow_nan=False),encoding="utf-8")
