@@ -463,6 +463,31 @@ with sync_playwright() as p:
         with page.expect_download() as decomp:
             page.locator("#stress-decomp-csv").click()
         assert decomp.value.suggested_filename=="chain-group-contributions-1-2021.csv"
+
+        # Explicit conditional budget sweep: verify the form, export and stale-result clearing.
+        page.wait_for_function("document.querySelector('#opt-sweep-run') && !document.querySelector('#opt-sweep-run').disabled",timeout=45000)
+        page.locator("#opt-sweep-budget").evaluate("(el)=>{for(let p=el.parentElement;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;}")
+        page.locator("#opt-reset").click()
+        page.locator("#opt-choice").select_option("0")
+        assert page.locator("#opt-sweep-export").is_disabled()
+        page.locator("#opt-sweep-budget").fill("2000")
+        page.locator("#opt-sweep-run").click()
+        assert page.locator("#opt-budget-sensitivity tbody tr").count()==6
+        assert "6 условных вариантов" in page.locator("#opt-sweep-status").inner_text()
+        with page.expect_download() as budget_sweep:
+            page.locator("#opt-sweep-export").click()
+        assert budget_sweep.value.suggested_filename=="resource-budget-sensitivity-2021.csv"
+        assert "Условный сценарий" in budget_sweep.value.path().read_text(encoding="utf-8-sig")
+        page.locator("#opt-choice").select_option("1")
+        assert page.locator("#opt-sweep-export").is_disabled()
+        assert page.locator("#opt-budget-sensitivity tbody tr").count()==0
+        page.locator("#opt-sweep-run").click()
+        assert page.locator("#opt-budget-sensitivity tbody tr").count()==6
+        page.locator("#opt-import").fill("0")
+        assert page.locator("#opt-sweep-export").is_disabled()
+        page.locator("#opt-reset").click()
+        page.locator("#opt-choice").select_option("0")
+
         page.locator("#stress-reset").click()
         page.locator("#global-run").wait_for()
         page.wait_for_function("!document.querySelector('#global-run').disabled")
