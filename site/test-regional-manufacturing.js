@@ -140,3 +140,14 @@ assert.deepEqual(M.relativeSignal({first:{value:0},shiftShare:ss},10),{score:nul
  const valid=await M.loadArchive(manifest,base,async(m,n)=>({data:{name:n}}));assert.equal(valid.extra.data.name,calls[1]);assert.equal(valid.extraError,'');
  console.log('Regional atlas: concurrent verified requests, optional and required failure handling');
 })().catch(e=>{console.error(e);process.exitCode=1;});
+
+// Synthetic geometry fixture: preserve old exact SVG coordinate transform and ring order.
+{
+ const features=[{rings:[[[0,0],[2,0],[2,2],[0,0]],[[.5,.5],[1,.5],[1,1],[.5,.5]]]},{rings:[[[3,1],[4,1],[4,2],[3,1]]]},{rings:[]}];
+ const coords=features.flatMap(f=>f.rings.flat()),xmin=Math.min(...coords.map(p=>p[0])),xmax=Math.max(...coords.map(p=>p[0])),ymin=Math.min(...coords.map(p=>p[1])),ymax=Math.max(...coords.map(p=>p[1]));
+ const scale=Math.min(1040/(xmax-xmin),530/(ymax-ymin)),x=v=>40+(1040-scale*(xmax-xmin))/2+(v-xmin)*scale,y=v=>45+(530-scale*(ymax-ymin))/2+(v-ymin)*scale;
+ const expected=features.map(f=>f.rings.map(r=>r.map((p,i)=>(i?'L':'M')+x(p[0]).toFixed(2)+' '+y(p[1]).toFixed(2)).join(' ')+' Z').join(' '));
+ const g=M.prepareGeometry(features);assert.deepEqual(g,{w:1120,h:620,paths:expected});
+ assert.equal(M.prepareGeometry([]),null);assert.equal(M.prepareGeometry([{rings:[[[1,0],[1,1]]]}]),null);assert.equal(M.prepareGeometry([{rings:[[[NaN,0],[1,1]]]}]),null);
+ console.log('Regional map: one-time path construction preserves geometry and ring order');
+}
