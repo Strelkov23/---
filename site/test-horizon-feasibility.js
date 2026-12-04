@@ -97,3 +97,25 @@ assert.throws(()=>H.calculate(m,{...p,totalBudget:-1},R.solve));
  assert.equal(html.split('id="hf-total-budget"').length,2);
  console.log('Shared horizon cap: all five calendars, zero budget and full-target deficit OK');
 }
+
+// Synthetic cases: the same feasible LP, with deliberately corrupted solver receipts.
+{
+ const mutations=[
+  z=>({...z,x:z.x.slice(1)}),
+  z=>({...z,x:z.x.map((v,i)=>i===1?-1:v)}),
+  z=>({...z,x:z.x.map((v,i)=>i===1?NaN:v)}),
+  z=>({...z,x:z.x.map((v,i)=>i===1?v+100:v)}),
+  z=>({...z,dual:undefined}),
+  z=>({...z,dual:z.dual.map(()=>0)}),
+  z=>({...z,dual:z.dual.map((v,i)=>i===0?-1:v)}),
+  z=>({...z,objective:z.objective+1}),
+  z=>({...z,dualObjective:Infinity}),
+  z=>({...z,gap:-1}),
+  z=>({...z,iterations:0})
+ ];
+ for(const mutate of mutations)assert.throws(()=>H.calculate(m,p,(A,b,c,o)=>mutate(R.solve(A,b,c,o))));
+ const sparse=(A,b,c,o)=>{const z=R.solve(A,b,c,o);delete z.x[1];return z};
+ assert.throws(()=>H.calculate(m,p,sparse));
+ const checked=H.calculate(m,p,R.solve);near(checked.beta,.5);assert.ok(checked.gap<=1e-6);
+ console.log('Horizon certificate rejects malformed, infeasible and falsely certified solver results');
+}
