@@ -46,4 +46,33 @@ class CalibrationHistory(unittest.TestCase):
         g=grid();d=C.advance(blank(),g,g["built"])
         d["entries"][0]["id"]="bad"
         with self.assertRaises(ValueError):C.validate(d)
+    def test_comparison(self):
+        def identity(token):
+            files={n:token*64 for n in C.MODEL_FILES}
+            return dict(method="dynamic-2021-grid-v1",files=files,
+                        fingerprint=C.provenance.sha("".join(f"{n}\\t{files[n]}\\n" for n in C.MODEL_FILES).encode("ascii")))
+        a=grid();a["modelIdentity"]=identity("a")
+        d=C.advance(blank(),a,a["built"])
+        self.assertEqual(C.compare_latest(d)["state"],"insufficient_history")
+        b=copy.deepcopy(a);b["hashes"]["sectors.json"]="b"*64
+        b["cases"][0]["rows"][0]["deltaPP"]=2
+        C.advance(d,b,b["built"])
+        r=C.compare_latest(d)
+        self.assertEqual(r["state"],"data_changed");self.assertEqual(r["changed"],1)
+        self.assertEqual(len(r["rows"]),27);self.assertFalse(r["admitted"])
+        self.assertTrue(r["reviewRequired"]);self.assertIn("Повторная оценка",C.render(d))
+        c=copy.deepcopy(b);c["modelIdentity"]=identity("b")
+        C.advance(d,c,c["built"])
+        self.assertEqual(C.compare_latest(d)["state"],"code_changed")
+        changed=copy.deepcopy(c);changed["hashes"]["sectors.json"]="c"*64;changed["modelIdentity"]=identity("c")
+        C.advance(d,changed,changed["built"])
+        self.assertEqual(C.compare_latest(d)["state"],"mixed_change")
+        C.advance(d,a,a["built"])
+        self.assertEqual(d["entries"][0]["id"],C.key(a))
+        self.assertEqual(len(d["entries"]),4)
+        legacy=grid();C.advance(d,legacy,legacy["built"])
+        self.assertEqual(C.compare_latest(d)["state"],"code_unknown")
+        e=copy.deepcopy(a);e["cases"][0]["rows"][0]["deltaDemand"]=1
+        z=C.advance(blank(),a,a["built"]);C.advance(z,e,e["built"])
+        self.assertEqual(C.compare_latest(z)["state"],"reproduction_review")
 if __name__=="__main__":unittest.main()

@@ -49,7 +49,11 @@ def advance(d,g,built):
     validate(d);validate_grid(g)
     if stamp(g["built"])>stamp(built):raise ValueError("Future experiment")
     k=key(g)
-    if not any(e["id"]==k for e in d["entries"]):d["entries"].insert(0,{"id":k,"grid":g})
+    # Retain one record per identity; the first record is always the last evaluated result,
+    # including a return to a previously encountered input/code combination.
+    prior=next((e for e in d["entries"] if e["id"]==k),None)
+    if prior is not None:d["entries"].remove(prior)
+    d["entries"].insert(0,prior if prior is not None else {"id":k,"grid":g})
     d["dropped"]+=max(0,len(d["entries"])-LIMIT)
     d["entries"]=d["entries"][:LIMIT];d["built"]=built
     return validate(d)
@@ -68,9 +72,55 @@ def publish(out,previous,built):
     d=advance(d,g,built)
     (out/FILE).write_text(json.dumps(d,ensure_ascii=False,allow_nan=False),encoding="utf-8")
     return d
+def compare_latest(d):
+    """Match all 27 sensitivity cells by identity; distinguish data and code changes.
+    Results are differences of conditional effects, not new measured economic values.
+    """
+    validate(d)
+    if len(d["entries"])<2:return {"state":"insufficient_history","rows":[]}
+    current,previous=d["entries"][:2]
+    a,b=current["grid"],previous["grid"]
+    same_data=a["hashes"]==b["hashes"]
+    ia,ib=a.get("modelIdentity"),b.get("modelIdentity")
+    same_code=ia["fingerprint"]==ib["fingerprint"] if ia and ib else None
+    state=("code_unknown" if same_code is None else
+           "same_inputs" if same_data and same_code else
+           "data_changed" if same_code else
+           "code_changed" if same_data else "mixed_change")
+    def cells(g):
+        return {(c["capitalRatio"],c["depreciation"],r["id"]):r for c in g["cases"] for r in c["rows"]}
+    x,y=cells(a),cells(b)
+    if len(x)!=27 or set(x)!=set(y):raise ValueError("Nonmatching calibration cells")
+    rows=[]
+    for k in sorted(x):
+        pp=x[k]["deltaPP"]-y[k]["deltaPP"]
+        demand=x[k]["deltaDemand"]-y[k]["deltaDemand"]
+        if not math.isfinite(pp) or not math.isfinite(demand):raise ValueError("Nonfinite change")
+        changed=any(not math.isclose(x[k][v],y[k][v],rel_tol=1e-8,abs_tol=1e-8) for v in ("deltaPP","deltaDemand"))
+        rows.append(dict(capitalRatio=k[0],depreciation=k[1],strategy=k[2],changePP=pp,changeDemand=demand,changed=changed))
+    count=sum(r["changed"] for r in rows)
+    # A same-input discrepancy is a reproducibility signal, never proof of a code defect.
+    if state=="same_inputs" and count:state="reproduction_review"
+    return dict(state=state,current=current["id"],previous=previous["id"],sameData=same_data,sameCode=same_code,
+                changed=count,rows=rows,reviewRequired=bool(count or state in ("mixed_change","code_changed","code_unknown")),
+                admitted=False)
+def render_comparison(d):
+    r=compare_latest(d)
+    if r["state"]=="insufficient_history":return '<p>Повторная оценка: пока нет двух различных сохранённых результатов.</p>'
+    labels={"code_unknown":"Версия прежнего кода неизвестна","same_inputs":"Те же входы и отпечаток кода",
+            "data_changed":"Изменился файл баланса; отпечаток кода совпадает",
+            "code_changed":"Изменился отпечаток кода; файл баланса совпадает",
+            "mixed_change":"Изменились и данные, и код","reproduction_review":"Расхождение при совпадающих входах и отпечатке кода"}
+    names={"output":"Выпуск","gap":"Разрыв","maximin":"Максимин"}
+    rows=sorted(r["rows"],key=lambda x:(not x["changed"],x["capitalRatio"],x["depreciation"],x["strategy"]))
+    table='<div class="table-scroll"><table><thead><tr><th>Капиталоёмкость</th><th>Выбытие, %</th><th>Стратегия</th><th>Изменение эффекта, п. п.</th><th>Изменение эффекта спроса, млрд ₽</th></tr></thead><tbody>'
+    for x in rows:
+        table+='<tr>'+''.join('<td>'+html.escape(str(v))+'</td>' for v in (x["capitalRatio"],x["depreciation"],names[x["strategy"]],format(x["changePP"],".8g"),format(x["changeDemand"],".8g")))+'</tr>'
+    table+='</tbody></table></div>'
+    return '<h3>Повторная оценка расчётов</h3><p>'+html.escape(labels[r["state"]])+'. Изменились '+str(r["changed"])+' из 27 сопоставленных ячеек. '+('Требуется исследовательская проверка.' if r["reviewRequired"] else 'Численных расхождений сверх допуска не выявлено.')+'</p><p>Сравниваются последние два различных сохранённых результата, в порядке последней оценки, а не обязательно соседние календарные публикации. Хеш файла не доказывает изменение конкретного показателя; совпадение хеша кода не гарантирует совпадение среды. Различия эффектов не подтверждают новые коэффициенты и не принимаются автоматически.</p><details><summary>Все 27 сопоставлений</summary>'+table+'</details>'
 def render(d):
     legacy=sum("modelIdentity" not in e["grid"] for e in d["entries"])
     versions={e["grid"]["modelIdentity"]["fingerprint"] for e in d["entries"] if "modelIdentity" in e["grid"]}
     current=d["entries"][0]["grid"].get("modelIdentity") if d["entries"] else None
     detail=('<p>Отпечаток последнего сохранённого эксперимента: <code>'+html.escape(current["fingerprint"])+'</code>.</p>') if current else ''
-    return '<section><h2>Память экспериментов</h2><p>'+html.escape(NOTE)+'</p><p>Уникальных наборов: '+str(len(d["entries"]))+'; удалено при ротации: '+str(d["dropped"])+'. Повторные расчёты на неизменных данных и коде не дублируются.</p><p>Версий расчётного кода: '+str(len(versions))+'; старых записей без отпечатка кода: '+str(legacy)+'. Отпечаток связывает четыре файла реализации, но не гарантирует идентичность среды выполнения.</p>'+detail+'<p><a href="'+FILE+'">История результатов (JSON)</a></p></section>'
+    return '<section><h2>Память экспериментов</h2><p>'+html.escape(NOTE)+'</p><p>Уникальных наборов: '+str(len(d["entries"]))+'; удалено при ротации: '+str(d["dropped"])+'. Повторные расчёты на неизменных данных и коде не дублируются.</p><p>Версий расчётного кода: '+str(len(versions))+'; старых записей без отпечатка кода: '+str(legacy)+'. Отпечаток связывает четыре файла реализации, но не гарантирует идентичность среды выполнения.</p>'+detail+render_comparison(d)+'<p><a href="'+FILE+'">История результатов (JSON)</a></p></section>'
