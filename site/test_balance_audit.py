@@ -39,3 +39,13 @@ class BalanceAuditTests(unittest.TestCase):
         self.assertIsNone(s.calculate(rows,m)["groups"][0]["baseline_composition"])
         rows[0]["L1"]="NaN"
         with self.assertRaises(ValueError):s.calculate(rows,m)
+
+    def test_product_labor_inputs(self):
+        import product_labor as p
+        rows,products,_=self.fixture()
+        products=[dict(code=k,name=k,**v) for k,v in products.items()]
+        d=p.create(rows,products)
+        self.assertEqual(d["L"],[[1.2,.3],[.4,1.1]])
+        self.assertEqual([x["output"] for x in d["products"]],[180,260])
+        self.assertNotIn("hours",d["products"][0])
+        with self.assertRaises(ValueError):p.create(rows,products[:1])

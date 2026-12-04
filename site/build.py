@@ -323,6 +323,9 @@ import balance_audit
 balance_audit.publish(page,out)
 import product_sensitivity
 product_sensitivity.publish(page,out)
+import product_labor
+product_labor.publish(page,out)
+shutil.copy("product-labor.js",out/"product-labor.js")
 import capacity_calibration_review
 capacity_review=capacity_calibration_review.publish(out,m.now())
 page('capacity-calibration-review.html',capacity_calibration_review.render(capacity_review))

@@ -16,7 +16,7 @@ PROJECTS={
 GROUPS={
     "observations":("data-registry.json","normalized-observations.json","classification-coverage.json","sector-acquisition.json"),
     "methods":("method-passports.json",),
-    "balance":("sectors.json","product-sensitivity.json"),
+    "balance":("sectors.json","product-sensitivity.json","product-labor-input.json"),
     "literature":("literature.json","economic-doaj-discovery.json","literature-identity.json","health-economics.json","fasp-literature.json"),
     "coordination":("economic-ai-planning.json","economic-ai-agents.json","agent-coordination.json"),
 }
