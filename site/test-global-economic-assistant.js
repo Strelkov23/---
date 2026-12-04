@@ -3561,3 +3561,19 @@ console.log("16 agent coordination checks passed");}
  A.equal(core.taskToolRegistry().flatMap(t=>t.templates).length,8);
  console.log("Assistant tool registry: unique tools, read-only scope, planning templates and detached copies checked");
 }
+
+{
+ const A=require("node:assert/strict"),C=require("./global-economic-assistant.js");
+ const names=["research-hypotheses.json","economic-ai-diagnostics.json","compare.json","catalog.json"],hashes=Object.fromEntries(names.map(n=>[n,"a".repeat(64)])),manifest={files:Object.fromEntries(names.map(n=>[n,{sha256:hashes[n]}]))};
+ const pairs=Array.from({length:12},(_,i)=>({year:2010+i,dependency_change:i,labour_growth_pct:-2*i}));
+ const row={id:"age-dependency-2025",rule:"age-dependency",year:2025,state:"retained",hypothesis:"Изменение возрастной нагрузки сопровождается изменением предложения труда.",original_value:100,current_value:100,unit:"п.п.",causal_test:"not_run",demographic_test:{state:"calculated",through_year:2025,r:-1,pairs}};
+ const report={schema:1,hashes,rows:[row]},cards=C.premiseCards(report,manifest,"Гипотезы");
+ A.equal(cards.length,1);A.match(cards[0].description,/Корреляция.*-1\.000/);A.match(cards[0].description,/рассчитано 12 из 12/);A.match(cards[0].description,/не причинная оценка/);
+ const altered=JSON.parse(JSON.stringify(report));altered.rows[0].demographic_test.r=.5;
+ A.throws(()=>C.premiseCards(altered,manifest,"Гипотезы"),/coefficient mismatch/);
+ altered.rows[0].demographic_test.r=-1;altered.rows[0].demographic_test.pairs[1].year=2010;
+ A.throws(()=>C.premiseCards(altered,manifest,"Гипотезы"),/Invalid association/);
+ A.doesNotMatch(C.premiseCards({...report,rows:[{...row,state:"source_changed",current_value:null}]},manifest,"Гипотезы")[0].description,/Корреляция/);
+ A.doesNotMatch(C.premiseCards({...report,rows:[{...row,demographic_test:undefined}]},manifest,"Гипотезы")[0].description,/Корреляция/);
+ console.log("Historical association retrieval: coefficient, sensitivity, stale sources and corrupted evidence checked");
+}
