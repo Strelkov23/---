@@ -57,6 +57,34 @@ def association_sensitivity(pairs):
     return dict(state="partial" if undefined else "calculated",tested=len(values),undefined=undefined,
                 minimum=min(values) if values else None,maximum=max(values) if values else None)
 
+def average_ranks(values):
+    """One-based midranks, preserving exact ties."""
+    if not all(M.finite(v) for v in values):raise ValueError("Invalid rank inputs")
+    order=sorted(range(len(values)),key=values.__getitem__)
+    ranks=[0.0]*len(values)
+    i=0
+    while i<len(order):
+        j=i+1
+        while j<len(order) and values[order[j]]==values[order[i]]:j+=1
+        rank=(i+1+j)/2
+        for k in order[i:j]:ranks[k]=rank
+        i=j
+    return ranks
+
+def rank_association(pairs):
+    n=len(pairs)
+    result=dict(state="short_series",n=n,rho=None)
+    if n<10:return result
+    a=average_ranks([r["dependency_change"] for r in pairs])
+    b=average_ranks([r["labour_growth_pct"] for r in pairs])
+    try:rho=correlation(a,b)
+    except StatisticsError:
+        result["state"]="constant_series"
+    else:
+        if not math.isfinite(rho):raise ValueError("Nonfinite rank correlation")
+        result.update(state="calculated",rho=max(-1.0,min(1.0,rho)))
+    return result
+
 def demographic_test(data,catalog,end_year):
     """Compare adjacent-year changes within the observation period of a proposal."""
     report={"state":"source_mismatch","through_year":end_year,"r":None,"pairs":[]}
@@ -85,6 +113,7 @@ def demographic_test(data,catalog,end_year):
         previous=(ratio,labour)
     pairs=report["pairs"]
     report["state"]="short_series"
+    report["rank_association"]=rank_association(pairs)
     if len(pairs)>=10:
         try:
             coefficient=correlation([r["dependency_change"] for r in pairs],[r["labour_growth_pct"] for r in pairs])
@@ -164,6 +193,12 @@ def render(d):
             parts.append('<p>'+e(reasons[check["state"]])+' Число пар '+e(len(pairs))+'.</p>')
         parts.append('<p>Сопоставлены годовое изменение числа людей 65 лет и старше на 100 жителей в возрасте 15–64 лет и годовой темп прироста всей рабочей силы России. Расчёт использует только соседние годы с наблюдениями по всем трём рядам WDI.</p>'
                      '<p>Возрастной состав рабочей силы отличается от группы 15–64 лет. Миграция и участие в рабочей силе отдельно не учтены. Корреляция не устанавливает причинную связь.</p>')
+        rank=check.get("rank_association")
+        if rank:
+            if rank["state"]=="calculated":
+                parts.append('<p>Ранговая корреляция Спирмена <strong>'+e(format(rank["rho"],".3f"))+'</strong> на тех же '+e(rank["n"])+' парах. Равные значения получают средний ранг. Сопоставление с Пирсоном характеризует линейную и монотонную связь; не проверяет статистическую значимость, причинность или произвольную нелинейную зависимость.</p>')
+            else:
+                parts.append('<p>Ранговая корреляция недоступна: недостаточная выборка или постоянный ряд.</p>')
         sensitivity=check.get("sensitivity")
         if sensitivity:
             if sensitivity["state"]=="short_series":

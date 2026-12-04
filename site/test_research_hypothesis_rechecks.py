@@ -40,6 +40,8 @@ class Rechecks(unittest.TestCase):
         result=R.demographic_test(data,catalog,2015)
         self.assertEqual(len(result["pairs"]),15)
         self.assertAlmostEqual(result["r"],1)
+        self.assertEqual(result["rank_association"]["n"],15)
+        self.assertEqual(result["rank_association"]["state"],"calculated")
         self.assertEqual(result["sensitivity"]["tested"],15)
         self.assertAlmostEqual(result["sensitivity"]["minimum"],1)
         self.assertEqual(result["pairs"][-1]["year"],2015)
@@ -71,6 +73,18 @@ class Rechecks(unittest.TestCase):
         self.assertEqual(result["state"],"partial")
         self.assertEqual(result["undefined"],1)
         self.assertEqual(result["tested"],11)
+    def test_rank_association(self):
+        self.assertEqual(R.average_ranks([3,1,1,4,3]),[3.5,1.5,1.5,5,3.5])
+        pairs=[dict(dependency_change=i,labour_growth_pct=i**3) for i in range(12)]
+        self.assertAlmostEqual(R.rank_association(pairs)["rho"],1)
+        self.assertLess(R.association_sensitivity(pairs)["maximum"],1)
+        reversed_pairs=[dict(dependency_change=i//2,labour_growth_pct=-(i//2)) for i in range(12)]
+        self.assertAlmostEqual(R.rank_association(reversed_pairs)["rho"],-1)
+        self.assertEqual(R.rank_association(pairs[:9])["state"],"short_series")
+        constant=[dict(dependency_change=0,labour_growth_pct=i) for i in range(12)]
+        self.assertIsNone(R.rank_association(constant)["rho"])
+        self.assertEqual(R.rank_association(constant)["state"],"constant_series")
+        with self.assertRaises(ValueError):R.average_ranks([float("nan"),1])
     def test_revision_and_disappearance(self):
         old=R.collect(R.blank(),*fixture(),STAMP,HASHES)
         self.assertEqual(len(old["rows"]),1)
