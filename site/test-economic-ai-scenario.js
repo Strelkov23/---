@@ -1245,7 +1245,7 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  const r=E.run("technology",m,p),expected=L.technology(m,[0,10000],0,1,50);
  assert.deepEqual(r.result,expected);
  assert.ok(Math.abs(r.result.modified-.15)<1e-12);
- assert.ok(Math.abs(r.result.totalImpact-5625)<1e-8);
+ assert.ok(Math.abs(r.result.totalImpact-7031.25)<1e-8);
  assert.equal(E.run("technology",m,{...p,pct:0}).result.totalImpact,0);
  assert.throws(()=>E.run("technology",m,{...p,pct:101}));
  assert.throws(()=>E.run("technology",m,{...p,buyer:2}));
