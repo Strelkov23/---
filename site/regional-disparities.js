@@ -77,8 +77,8 @@ document.addEventListener('DOMContentLoaded',async()=>{
  const $=id=>document.getElementById(id),form=$('rd-form');if(!form)return;
  const a=$('rd-a'),b=$('rd-b'),year=$('rd-year'),status=$('rd-status'),host=$('rd-results'),cross=$('rd-cross'),download=$('rd-csv'),crossCSV=$('rd-cross-csv');
  const ids=['rd-a','rd-b','rd-year','rd-span','rd-panel'],initial=new URLSearchParams(location.search);
- let catalog=[],pair=[],seq=0,first=true;
- const cache=new Map(),f=v=>Number.isFinite(v)?fmt(v):'—',ns='http://www.w3.org/2000/svg';
+ let catalog=[],pair=[],seq=0,first=true,manifest=null;
+ const reader=Provenance.createReader({maxEntries:8}),f=v=>Number.isFinite(v)?fmt(v):'—',ns='http://www.w3.org/2000/svg';
  const link=(t,u)=>{const a=node('a',t);a.href=u;a.target='_blank';a.rel='noopener noreferrer';return a};
  function tbl(parent,headers,rows){const t=node('table',''),h=t.createTHead().insertRow(),body=t.createTBody();headers.forEach(x=>{const c=node('th',x);c.scope='col';h.append(c)});for(const row of rows){const tr=body.insertRow();for(const x of row)tr.insertCell().textContent=x??'—'}parent.append(t)}
  function metric(parent,label,value){const box=node('div','');box.className='metric';box.append(node('b',value),node('span',label));parent.append(box)}
@@ -97,7 +97,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
   btn('Скачать PNG',async()=>{const u=URL.createObjectURL(blob());try{const im=new Image();im.src=u;await im.decode();const c=document.createElement('canvas');c.width=1900;c.height=940;c.getContext('2d').drawImage(im,0,0,c.width,c.height);save(await new Promise((r,j)=>c.toBlob(v=>v?r(v):j(Error('PNG')),'image/png')),'png')}finally{URL.revokeObjectURL(u)}});
   tools.append(msg);parent.append(tools);
  }
- async function get(meta){if(!cache.has(meta.code)){const req=load(meta.file).catch(e=>{cache.delete(meta.code);throw e});cache.set(meta.code,req);if(cache.size>8)cache.delete(cache.keys().next().value)}return {...await cache.get(meta.code),code:meta.code}}
+ async function get(meta){const entry=await reader.get(manifest,meta.file,root);return {...entry.data,code:meta.code,verifiedHash:entry.sha256,verifiedFile:meta.file}}
  async function select(){
   const token=++seq,old=first?initial.get('rd-year'):year.value;pair=[];host.replaceChildren();cross.replaceChildren();download.disabled=crossCSV.disabled=true;status.textContent='Загрузка показателей…';
   const ma=catalog.find(s=>s.code===a.value),mb=catalog.find(s=>s.code===b.value);
@@ -113,7 +113,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
   const years=Array.from({length:span},(_,i)=>Y-span+1+i);
   const result=RegionalStats.panel(s.values,years,balanced),last=result.years.at(-1),st=last.stats;
   host.replaceChildren();cross.replaceChildren();download.disabled=crossCSV.disabled=true;
-  status.textContent='Территорий с данными за '+Y+': '+(st?.n||0)+' · общая панель за период: '+result.common+' · неоднозначные названия в последнем году: '+last.ambiguous;
+  status.textContent='Территорий с данными за '+Y+': '+(st?.n||0)+' · общая панель за период: '+result.common+' · неоднозначные названия в последнем году: '+last.ambiguous+' · целостность файла проверена SHA-256';
   host.append(node('h3',s.title+' · '+s.unit),link('Первоисточник A',s.source),node('p','Выборка без федеральных округов, общероссийских итогов, совмещённых областей и неоднозначных территорий. Это ограниченная, невзвешенная выборка, не оценка неравенства населения России.'));
   if(st){
    const m=node('div','');m.className='metrics';for(const [label,v] of [['Медиана',st.median],['P90 / P10',st.ratio],['Коэффициент вариации, %',st.cv],['Джини территорий',st.gini]])metric(m,label,label==='Джини территорий'&&Number.isFinite(v)?v.toFixed(3):f(v));host.append(m);
@@ -132,9 +132,9 @@ document.addEventListener('DOMContentLoaded',async()=>{
   audit.append(node('p','Исключённые строки: агрегаты, названия вне консервативного словаря, неоднозначные дубликаты. В постоянной панели дополнительно исключаются территории с пропусками в любом выбранном году.'));
   tbl(audit,['Год','Территорий в расчёте','Исключённые строки до формирования панели','Неоднозначные территории'],result.years.map(d=>[d.year,d.stats?.n||0,d.excluded,d.ambiguous]));
   const raw=node('button','Скачать состав расчётной выборки CSV');raw.type='button';raw.disabled=!result.years.some(d=>d.entries.length);
-  raw.onclick=()=>csv('regional-dispersion-input-'+s.code+'.csv',[['Год','Ключ территории','Территория в источнике','Код','Показатель','Единица','Значение','Источник','Лист','Строка','Столбец','Примечание','Получено'],...result.years.flatMap(d=>d.entries.map(([id,r])=>[d.year,id,r.region,s.code,s.title,s.unit,r.value,s.source,r.sheet,r.row,r.column,r.note,r.seen]))]);audit.append(raw);host.append(audit);
+  raw.onclick=()=>csv('regional-dispersion-input-'+s.code+'.csv',[['Год','Ключ территории','Территория в источнике','Код','Показатель','Единица','Значение','Источник','Лист','Строка','Столбец','Примечание','Получено','Отпечаток манифеста','Файл наблюдений','SHA-256 файла'],...result.years.flatMap(d=>d.entries.map(([id,r])=>[d.year,id,r.region,s.code,s.title,s.unit,r.value,s.source,r.sheet,r.row,r.column,r.note,r.seen,manifest.data_fingerprint,s.verifiedFile,s.verifiedHash]))]);audit.append(raw);host.append(audit);
   tbl(host,['Год','Территорий','Среднее','Медиана','P10','P90','P90/P10','CV, %','Джини','Мин.','Макс.'],result.years.map(d=>[d.year,...keys.map(k=>k==='gini'&&Number.isFinite(d.stats?.[k])?d.stats[k].toFixed(3):f(d.stats?.[k]))]));
-  download.disabled=!result.years.some(d=>d.stats);download.onclick=()=>csv('regional-dispersion-'+s.code+'.csv',[['Год','Код','Показатель','Единица','Панель','Территорий','Среднее','Медиана','P10','P90','P90/P10','CV, %','Джини','Мин.','Макс.','Исключённых строк','Неоднозначных территорий','Источник'],...result.years.map(d=>[d.year,s.code,s.title,s.unit,balanced?'постоянная':'доступная',...keys.map(k=>d.stats?.[k]??''),d.excluded,d.ambiguous,s.source])]);
+  download.disabled=!result.years.some(d=>d.stats);download.onclick=()=>csv('regional-dispersion-'+s.code+'.csv',[['Год','Код','Показатель','Единица','Панель','Территорий','Среднее','Медиана','P10','P90','P90/P10','CV, %','Джини','Мин.','Макс.','Исключённых строк','Неоднозначных территорий','Источник','Отпечаток манифеста','Файл наблюдений','SHA-256 файла'],...result.years.map(d=>[d.year,s.code,s.title,s.unit,balanced?'постоянная':'доступная',...keys.map(k=>d.stats?.[k]??''),d.excluded,d.ambiguous,s.source,manifest.data_fingerprint,s.verifiedFile,s.verifiedHash])]);
   if(years.length>1){
    const section=node('section','');section.id='rd-paired-change';
    section.append(node('h3','Изменения по сопоставимым территориям · '+years[0]+'–'+Y),node('p','Сравнение одного показателя по одинаковым территориям в двух крайних годах выбранного периода. Промежуточные годы не обязательны; эта парная выборка отличается от постоянной панели за весь период. Изменения в исходных единицах, не темпы реального роста и не оценка причин.'));
@@ -146,7 +146,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
      const detail=node('details','');detail.append(node('summary','Изменения по территориям'));
      tbl(detail,['Территория','Начало · '+s.unit,'Конец · '+s.unit,'Разность · '+s.unit],rows.map(r=>[r.a.region,f(r.a.value),f(r.b.value),f(r.change)]));section.append(detail);
      const btn=node('button','Скачать парное сравнение CSV');btn.type='button';btn.id='rd-paired-csv';
-     btn.onclick=()=>csv('regional-paired-'+s.code+'-'+p.start+'-'+p.end+'.csv',[['Код','Показатель','Единица','Ключ территории','Название в начале','Название в конце','Начальный год','Конечный год','Начальное значение','Конечное значение','Разность','Версия данных','Источник в начале','Источник в конце','Лист A','Строка A','Столбец A','Лист B','Строка B','Столбец B','Примечание A','Примечание B'],...rows.map(r=>[s.code,s.title,s.unit,r.id,r.a.region,r.b.region,p.start,p.end,r.a.value,r.b.value,r.change,version||'',r.a.source||s.source,r.b.source||s.source,r.a.sheet,r.a.row,r.a.column,r.b.sheet,r.b.row,r.b.column,r.a.note,r.b.note])]);section.append(btn);
+     btn.onclick=()=>csv('regional-paired-'+s.code+'-'+p.start+'-'+p.end+'.csv',[['Код','Показатель','Единица','Ключ территории','Название в начале','Название в конце','Начальный год','Конечный год','Начальное значение','Конечное значение','Разность','Версия данных','Отпечаток манифеста','Файл наблюдений','SHA-256 файла','Источник в начале','Источник в конце','Лист A','Строка A','Столбец A','Лист B','Строка B','Столбец B','Примечание A','Примечание B'],...rows.map(r=>[s.code,s.title,s.unit,r.id,r.a.region,r.b.region,p.start,p.end,r.a.value,r.b.value,r.change,version||'',manifest.data_fingerprint,s.verifiedFile,s.verifiedHash,r.a.source||s.source,r.b.source||s.source,r.a.sheet,r.a.row,r.a.column,r.b.sheet,r.b.row,r.b.column,r.a.note,r.b.note])]);section.append(btn);
     }else section.append(node('p','Нет сопоставимых территорий в крайних годах; пропуски не заменяются нулём.'));
    }catch(e){section.append(node('p','Сравнение недоступно: '+e.message));}
    host.append(section);
@@ -170,10 +170,11 @@ document.addEventListener('DOMContentLoaded',async()=>{
   const counts=new Map();for(const p of points)counts.set(quadrant(p),(counts.get(quadrant(p))||0)+1);
   tbl(cross,['Группа по медианам','Территорий'],[...counts]);
   const detail=node('details','');detail.append(node('summary','Территории и исходные значения'));tbl(detail,['Территория','A · '+s.unit,'B · '+t.unit,'Группа'],points.sort((a,b)=>a.name.localeCompare(b.name,'ru')).map(p=>[p.name,f(p.x),f(p.y),quadrant(p)]));cross.append(detail);
-  crossCSV.disabled=false;crossCSV.onclick=()=>csv('regional-cross-'+Y+'.csv',[['Ключ территории','Территория A','Территория B','Год','Код A','Показатель A','Единица A','Значение A','Код B','Показатель B','Единица B','Значение B','Группа','Медиана A','Медиана B','Источник A','Источник B','Лист A','Строка A','Столбец A','Лист B','Строка B','Столбец B','Примечание A','Примечание B','Пар наблюдений','Пирсон','Спирмен'],...points.map(p=>[p.id,p.name,p.nameB,Y,s.code,s.title,s.unit,p.x,t.code,t.title,t.unit,p.y,quadrant(p),sx.median,sy.median,s.source,t.source,p.rawA.sheet,p.rawA.row,p.rawA.column,p.rawB.sheet,p.rawB.row,p.rawB.column,p.rawA.note,p.rawB.note,points.length,correlation??'',rankCorrelation??''])]);save(ids)
+  crossCSV.disabled=false;crossCSV.onclick=()=>csv('regional-cross-'+Y+'.csv',[['Ключ территории','Территория A','Территория B','Год','Код A','Показатель A','Единица A','Значение A','Код B','Показатель B','Единица B','Значение B','Группа','Медиана A','Медиана B','Источник A','Источник B','Лист A','Строка A','Столбец A','Лист B','Строка B','Столбец B','Примечание A','Примечание B','Пар наблюдений','Пирсон','Спирмен','Отпечаток манифеста','Файл A','SHA-256 A','Файл B','SHA-256 B'],...points.map(p=>[p.id,p.name,p.nameB,Y,s.code,s.title,s.unit,p.x,t.code,t.title,t.unit,p.y,quadrant(p),sx.median,sy.median,s.source,t.source,p.rawA.sheet,p.rawA.row,p.rawA.column,p.rawB.sheet,p.rawB.row,p.rawB.column,p.rawA.note,p.rawB.note,points.length,correlation??'',rankCorrelation??'',manifest.data_fingerprint,s.verifiedFile,s.verifiedHash,t.verifiedFile,t.verifiedHash])]);save(ids)
  }
  try{
-  catalog=(await load('historical.json')).series.filter(s=>s.regions>=3);
+  manifest=await Provenance.validateManifest(await load('data-manifest.json'));
+  catalog=(await reader.get(manifest,'historical.json',root)).data.series.filter(s=>s.regions>=3);
   for(const s of catalog)for(const picker of [a,b])picker.add(new Option(s.title+' · '+s.unit+' · '+s.kind,s.code));
   const preferred=catalog.find(s=>s.code.startsWith('GRP_PC_'));if(preferred)a.value=preferred.code;
   const second=catalog.find(s=>s.code.startsWith('HH_CONS_PC_'))||catalog.find(s=>s.code!==a.value);if(second)b.value=second.code;
