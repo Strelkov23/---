@@ -106,3 +106,19 @@ console.log('Shift-share: reconciliation, territorial matching, zero and missing
 const signal=M.relativeSignal({first:ss0,shiftShare:ss},10);assert.ok(Math.abs(signal.score-30)<1e-9);assert.equal(signal.bin,4);
 for(const [score,bin] of [[-20,0],[-10,1],[-9,2],[0,2],[9,2],[10,3],[20,4]])assert.equal(M.relativeSignal({first:{value:100},shiftShare:{regionalEffect:score}},10).bin,bin);
 assert.deepEqual(M.relativeSignal({first:{value:0},shiftShare:ss},10),{score:null,bin:-1});assert.equal(M.relativeSignal({first:ss0,shiftShare:null},10).bin,-1);assert.equal(M.relativeSignal({first:ss0,shiftShare:ss},0).bin,-1);
+
+// Synthetic snapshot: same arithmetic with fewer repeated sample computations.
+{
+ let calls=0;const sample=rows=>{calls++;return S.sample(rows);};
+ const c=M.createCalculator(dset,sample),original=M.calculate(dset,'light',2024,S.sample);
+ assert.deepEqual(c.calculate('light',2024),original);assert.equal(calls,1);
+ assert.deepEqual(c.calculate('light',2024),original);assert.equal(calls,1);
+ assert.deepEqual(c.regionalChanges('light',2022,2024,territories),M.regionalChanges(dset,'light',2022,2024,territories,S.sample));assert.equal(calls,2);
+ assert.deepEqual(c.concentrationRows('C',2024,territories),M.concentrationRows(dset,'C',2024,territories,S.sample));
+ assert.deepEqual(c.structuralRows('C',2022,2024,territories),M.structuralRows(dset,'C',2022,2024,territories,S.sample));
+ assert.deepEqual(c.regionalProfile(territories[0].key,2024),M.regionalProfile(dset,territories[0].key,2024,S.sample));
+ const before=calls;c.regionalProfile(territories[1].key,2024);c.structuralRows('C',2022,2024,territories);assert.equal(calls,before);
+ const changed={...dset,rows:dset.rows.map(r=>r.group==='light'&&r.region===a&&r.year===2024?{...r,value:30}:r)};
+ const next=M.createCalculator(changed,S.sample);assert.notDeepEqual(next.calculate('light',2024),original);assert.deepEqual(c.calculate('light',2024),original);
+ console.log('Regional atlas: snapshot-scoped slice reuse, identical outputs and isolated data revisions');
+}
