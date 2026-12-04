@@ -20,3 +20,18 @@ class MethodTests(unittest.TestCase):
         x=m.links("<h1>Тест</h1><p>Текст</p>","scenario.html")
         self.assertIn("global-plan-method",x)
         self.assertEqual(m.links("test","unknown.html"),"test")
+
+    def test_source_policy(self):
+        import source_policy as p
+        r=dict(group="national",code="CPI_YOY",source="https://cbr.ru/statistics/",mode="auto",method_level="explained")
+        self.assertTrue(p.describe(r)["official_reference"])
+        self.assertEqual(p.describe(r)["source_class"],"official_ru")
+        self.assertFalse(p.describe(dict(r,code="CPI_TARGET"))["official_reference"])
+        self.assertEqual(p.describe(dict(r,group="forecast",mode="derived"))["value_class"],"calculated")
+        self.assertFalse(p.describe(dict(r,mode="manual"))["official_reference"])
+        w=p.describe(dict(r,group="wdi",source="https://api.worldbank.org/v2/country/RUS"))
+        self.assertTrue(w["official_reference"])
+        self.assertEqual(w["value_class"],"published_estimate_possible")
+        self.assertFalse(p.describe(dict(r,source="https://cbr.ru.example.org/"))["official_reference"])
+        self.assertFalse(p.describe(dict(r,source="https://cbr.ru@other.example/"))["official_reference"])
+        self.assertEqual(p.describe(dict(r,group="energy",source="https://github.com/owid/energy-data"))["source_class"],"independent")

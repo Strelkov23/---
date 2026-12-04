@@ -32,7 +32,7 @@ def create(out):
         groups[key]=members
     return {"schema":SCHEMA,"projects":PROJECTS,"groups":groups,
             "manifest":"data-manifest.json","transport":"same_release_static_files",
-            "policy":"Integrity is not authenticity or model admission. Preserve source, period, units, and assumptions; no inferred values from missing observations."}
+            "policy":"Integrity is not authenticity or model admission. Use official published metrics and source methodologies for official reference; distinguish provider estimates, documentary copies, targets and conditional experiments. Preserve source, period, units, methodology and assumptions; no inferred values from missing observations. User-authored metrics are not official indicators."}
 
 def publish(out):
     data=create(out)

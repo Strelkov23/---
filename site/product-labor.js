@@ -11,7 +11,7 @@ const ProductLabor=(()=>{
   if(!Array.isArray(input)||input.length!==n)throw Error("Нужны все продуктовые позиции");
   const by=new Map();
   for(const r of input){
-   if(!r||typeof r.code!=="string"||by.has(r.code)||!finite(r.hours)||r.hours<0||r.hours>1e13||typeof r.source!=="string"||!r.source.trim()||r.source.length>1000)throw Error("Недопустимые часы, код или источник");
+   if(!r||typeof r.code!=="string"||by.has(r.code)||!finite(r.hours)||r.hours<0||r.hours>1e13||typeof r.source!=="string"||!r.source.trim()||r.source.length>1000||!["documented_input","assumption"].includes(r.input_kind))throw Error("Укажите тип ввода, допустимые часы, код и источник или обоснование");
    by.set(r.code,r);
   }
   const coeff=m.products.map(p=>{
@@ -24,7 +24,7 @@ const ProductLabor=(()=>{
    if(![full,indirect,coeff[j]].every(finite))throw Error("Некорректное число");
    return {code:p.code,name:p.name,direct:coeff[j],full,indirect,signed:full<0||indirect<0};
   });
-  return {schema:1,year:2021,units:"чел.-ч на млн рублей конечного спроса в оценке 2021",admission:"conditional_experiment_only",rows,assumptions:m.products.map(p=>({...by.get(p.code)}))};
+  return {schema:2,year:2021,result_kind:"conditional_calculation_not_official",contains_assumptions:input.some(r=>r.input_kind==="assumption"),units:"чел.-ч на млн рублей конечного спроса в оценке 2021",admission:"conditional_experiment_only",rows,assumptions:m.products.map(p=>({...by.get(p.code)}))};
  }
  return {validate,calculate};
 })();
@@ -40,14 +40,15 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
  try{
   const manifest=await Provenance.validateManifest(await load("data-manifest.json")),verified=await Provenance.get(manifest,"product-labor-input.json",root),m=verified.data;
   ProductLabor.validate(m);
-  const fields=[],body=table($("pl-fields"),["Продукт","Выпуск, млн ₽","Часы за год","Источник / допущение"]);
+  const fields=[],body=table($("pl-fields"),["Продукт","Выпуск, млн ₽","Часы за год","Тип исходных данных","Источник / обоснование"]);
   for(const p of m.products){
    const tr=body.insertRow();tr.insertCell().textContent=p.code+" · "+p.name;tr.insertCell().textContent=fmt(p.output);
    const hours=el("input","",tr.insertCell());hours.type="number";hours.min="0";hours.max="10000000000000";hours.step="any";hours.setAttribute("aria-label","Часы: "+p.code);
+   const kind=el("select","",tr.insertCell());kind.replaceChildren(new Option("Выберите тип",""),new Option("Документированные, не проверены сайтом","documented_input"),new Option("УСЛОВНЫЕ данные","assumption"));kind.setAttribute("aria-label","Тип данных: "+p.code);
    const source=el("input","",tr.insertCell());source.type="text";source.maxLength=1000;source.setAttribute("aria-label","Источник: "+p.code);
-   hours.oninput=source.oninput=()=>{clear();status.textContent="Параметры изменены.";};fields.push({p,hours,source});
+   hours.oninput=source.oninput=kind.onchange=()=>{clear();status.textContent="Параметры изменены.";};fields.push({p,hours,source,kind});
   }
-  const template=()=>({schema:1,year:2021,input_sha256:verified.sha256,rows:m.products.map(p=>({code:p.code,year:2021,output:p.output,hours:null,source:""}))});
+  const template=()=>({schema:2,year:2021,input_sha256:verified.sha256,rows:m.products.map(p=>({code:p.code,year:2021,output:p.output,hours:null,input_kind:"",source:""}))});
   $("pl-template").onclick=()=>download("product-labor-template.json",template());
   let uploadToken=0;
   $("pl-file").onchange=async()=>{
@@ -55,19 +56,19 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
    try{
     if(f.size>1000000)throw Error("Файл слишком большой");
     const d=JSON.parse(await f.text());if(token!==uploadToken)return;
-    if(d.schema!==1||d.year!==2021||d.input_sha256!==verified.sha256)throw Error("Шаблон не соответствует версии данных");
+    if(d.schema!==2||d.year!==2021||d.input_sha256!==verified.sha256)throw Error("Шаблон не соответствует версии данных");
     ProductLabor.calculate(m,d.rows);
-    const by=new Map(d.rows.map(r=>[r.code,r]));for(const x of fields){const r=by.get(x.p.code);x.hours.value=String(r.hours);x.source.value=r.source;}
+    const by=new Map(d.rows.map(r=>[r.code,r]));for(const x of fields){const r=by.get(x.p.code);x.hours.value=String(r.hours);x.source.value=r.source;x.kind.value=r.input_kind;}
     status.textContent="Загружены совместимые коэффициенты. Выполните расчёт.";
    }catch(e){if(token===uploadToken)status.textContent="Загрузка отклонена: "+e.message;}
   };
   $("pl-run").onclick=()=>{
    clear();try{
     if(fields.some(x=>x.hours.value===""||!x.hours.validity.valid))throw Error("Введите часы по всем продуктам; пропуски не равны нулю");
-    report={...ProductLabor.calculate(m,fields.map(x=>({code:x.p.code,year:2021,output:x.p.output,hours:x.hours.valueAsNumber,source:x.source.value.trim()}))),input_sha256:verified.sha256,fingerprint:manifest.data_fingerprint};
+    report={...ProductLabor.calculate(m,fields.map(x=>({code:x.p.code,year:2021,output:x.p.output,hours:x.hours.valueAsNumber,input_kind:x.kind.value,source:x.source.value.trim()}))),input_sha256:verified.sha256,fingerprint:manifest.data_fingerprint};
     const b=table($("pl-results"),["Продукт","Прямые","Косвенные","Полные","Предупреждение"]);
     for(const r of report.rows){const tr=b.insertRow();for(const v of [r.code+" · "+r.name,fmt(r.direct),fmt(r.indirect),fmt(r.full),r.signed?"Отрицательный компонент":"—"])tr.insertCell().textContent=v;}
-    $("pl-export").disabled=false;status.textContent="Расчёт выполнен. Источники и допущения сохранены в протоколе.";
+    $("pl-export").disabled=false;status.textContent="УСЛОВНЫЙ РАСЧЁТ — не официальная статистика. "+(report.contains_assumptions?"Есть условные исходные данные. ":"Введённые документированные данные не проверены сайтом. ")+"Источники и типы ввода сохранены в протоколе.";
    }catch(e){status.textContent="Расчёт отклонён: "+e.message;}
   };
   $("pl-export").onclick=()=>{if(report)download("product-labor-experiment.json",report);};
