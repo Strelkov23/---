@@ -82,4 +82,36 @@ class ForecastMemoryTests(unittest.TestCase):
         self.assertIsNone(d["rows"][0]["first_actual"])
         self.assertIs(advance(d,sample(110),"2028-01-01T00:00:00+00:00"),d)
         self.assertEqual(d["rows"][0]["first_actual"],110)
+    def test_revision_requires_first_observation(self):
+        d=advance(empty(),sample(),"2026-01-01T00:00:00+00:00")
+        d["rows"][0]["latest_actual"]=110
+        with self.assertRaisesRegex(ValueError,"Invalid revised fact"):
+            validate(d)
+    def test_offline_publication_preserves_chronology_and_scores(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        # All values in this fixture are synthetic, not statistical observations.
+        d=advance(empty(),sample(),"2026-01-01T00:00:00+00:00")
+        d=advance(d,sample(110),"2028-01-01T00:00:00+00:00")
+        with TemporaryDirectory() as directory:
+            previous=Path(directory)/"previous";previous.mkdir()
+            out=Path(directory)/"out";out.mkdir()
+            path=previous/FILE
+            def archive():
+                path.write_text(json.dumps(d),encoding="utf-8")
+                (previous/"data-manifest.json").write_text(json.dumps({"files":{FILE:provenance.file_info(path)}}),encoding="utf-8")
+            archive()
+            with self.assertRaisesRegex(ValueError,"time moved backwards"):
+                publish(out,previous,"2027-12-31T23:59:59+00:00",False)
+            self.assertFalse((out/FILE).exists())
+            result=publish(out,previous,"2028-02-01T00:00:00+00:00",False)
+            self.assertEqual(result["rows"],d["rows"])
+            self.assertEqual(result["summary"],d["summary"])
+            self.assertEqual(result["built"],"2028-02-01T00:00:00+00:00")
+            prior_bytes=(out/FILE).read_bytes()
+            d["summary"][0]["mae"]=0
+            archive()
+            with self.assertRaisesRegex(ValueError,"summary does not match"):
+                publish(out,previous,"2028-03-01T00:00:00+00:00",False)
+            self.assertEqual((out/FILE).read_bytes(),prior_bytes)
 if __name__=="__main__":unittest.main()
