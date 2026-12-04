@@ -29,3 +29,12 @@ console.log('IV allocation: full constraint diagnostics, zero limits and export'
  A.equal(p.budget,100);A.equal(p.cap[0],10);
  console.log('IV allocation: single-limit relaxation, shadow-price bound and unchanged assumptions');
 }
+
+// Synthetic model interpretation packet: exact source identity and matching experiment.
+{
+ const base=C.summarize(m,p,0),q=C.sensitivity(m,p,0,0,10),packet=C.evidence(base,q,p,0,origin);
+ A.equal(packet.kind,'allocation-sensitivity');A.equal(packet.fingerprint,origin.fingerprint);A.equal(packet.cards.length,3);A.ok(packet.cards.every(x=>x.description.includes(origin.sha256)&&x.limit.includes('Условный эксперимент')&&x.description.length<=800));
+ for(const change of [{baseObjective:999},{oldLimit:999},{estimate:999},{actual:NaN},{changedGap:100},{label:'Other'},{increment:0}])A.throws(()=>C.evidence(base,{...q,...change},p,0,origin));
+ A.throws(()=>C.evidence(base,q,p,0,{}));
+ console.log('Allocation AI evidence: matching scenario, source hashes and conditional interpretation');
+}
