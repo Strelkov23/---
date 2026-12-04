@@ -46,4 +46,19 @@ class TournamentTests(unittest.TestCase):
     def test_boolean_horizon_rejected(self):
         d=empty();d["rows"]=[dict(row(12),horizon=True)]
         with self.assertRaises(ValueError):validate(d)
+    def test_failed_validation_preserves_existing_tournament(self):
+        from copy import deepcopy
+        d=empty()
+        d["rows"]=[dict(row(12),actual=None,seen=None)]
+        old=deepcopy(d)
+        series={"code":"X","source":"https://example.org","unit":"u","monthly":False,
+                "history":[{"period":str(y),"value":10} for y in range(2005,2014)],
+                "results":[{"origin":"2013","target":"2015","horizon":True,"development":{"last":0,"trend8":0}}]}
+        with self.assertRaisesRegex(ValueError,"Invalid issuance"):
+            advance(d,{"series":[series]},"2014-01-01T00:00:00+00:00")
+        self.assertEqual(d,old)
+        series["results"][0]["horizon"]=2
+        self.assertIs(advance(d,{"series":[series]},"2014-01-01T00:00:00+00:00"),d)
+        self.assertEqual(len(d["rows"]),2)
+        self.assertEqual(next(r for r in d["rows"] if r["target"]=="2012")["actual"],10)
 if __name__=="__main__":unittest.main()

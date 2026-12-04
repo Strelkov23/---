@@ -3,6 +3,7 @@ Freeze all candidates before target starts. Compare first facts only.
 """
 import json,math
 from collections import defaultdict
+from copy import deepcopy
 import forecast,provenance
 from economic_ai_forecast_memory import finite,period_ok,before,clock
 FILE="economic-ai-forecast-tournament.json"
@@ -66,6 +67,9 @@ def advance(d,current,stamp):
             if len(train)<forecast.MIN_TRAIN or "last" not in methods:continue
             predictions={m:forecast.predict(train,f["horizon"],m,bounds) for m in methods}
             new.append(dict(code=s["code"],source=s["source"],unit=s["unit"],horizon=f["horizon"],origin=f["origin"],target=f["target"],issued=stamp,predictions=predictions,actual=None,seen=None))
+    # Publish a new ledger only after all forecasts and observations validate.
+    original=d
+    d=deepcopy(d)
     for r in d["rows"]:
         fact=known.get((r["code"],r["source"],r["unit"]),{}).get(r["target"])
         if r["actual"] is None and fact is not None and not before(stamp,r["target"]):r["actual"]=fact;r["seen"]=stamp
@@ -74,7 +78,10 @@ def advance(d,current,stamp):
         if key(r) not in ids:d["rows"].append(r);ids.add(key(r))
     d["rows"].sort(key=lambda r:(r["actual"] is None,clock(r["issued"]),key(r)),reverse=True)
     d["dropped"]+=max(0,len(d["rows"])-LIMIT);d["rows"]=d["rows"][:LIMIT]
-    d["summary"]=summarize(d["rows"]);d["built"]=stamp;validate(d);return d
+    d["summary"]=summarize(d["rows"]);d["built"]=stamp
+    validate(d)
+    original.update(d)
+    return original
 def publish(out,previous,stamp,refresh):
     d=empty();path=previous/FILE
     if path.exists():
