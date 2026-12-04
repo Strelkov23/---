@@ -478,6 +478,22 @@ with sync_playwright() as p:
             page.locator("#opt-sweep-export").click()
         assert budget_sweep.value.suggested_filename=="resource-budget-sensitivity-2021.csv"
         assert "Условный сценарий" in budget_sweep.value.path().read_text(encoding="utf-8-sig")
+
+        resource_manifest=json.loads(Path("data-manifest.json").read_text(encoding="utf-8"))
+        resource_hash=resource_manifest["files"]["sectors.json"]["sha256"]
+        sweep_text=budget_sweep.value.path().read_text(encoding="utf-8-sig")
+        assert resource_manifest["data_fingerprint"] in sweep_text and resource_hash in sweep_text
+        assert "SHA-256" in page.locator("#opt-status").inner_text()
+        with page.expect_download() as constraints:
+            page.locator("#opt-constraints-export").click()
+        assert constraints.value.suggested_filename=="resource-constraints-2021.csv"
+        constraints_text=constraints.value.path().read_text(encoding="utf-8-sig")
+        assert resource_hash in constraints_text and "Двойственная оценка" in constraints_text
+        with page.expect_download() as resource_allocation:
+            page.locator("#opt-csv").click()
+        resource_text=resource_allocation.value.path().read_text(encoding="utf-8-sig")
+        assert "Условный сценарий" in resource_text and resource_hash in resource_text
+
         page.locator("#opt-choice").select_option("1")
         assert page.locator("#opt-sweep-export").is_disabled()
         assert page.locator("#opt-budget-sensitivity tbody tr").count()==0
