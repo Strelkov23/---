@@ -70,6 +70,24 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(result["built"],stamp)
             self.assertTrue(M.verify_final_inventory(result,dict(files={**final,FILE:{"sha256":"c"*64,"bytes":3}})))
             with self.assertRaises(ValueError):M.verify_final_inventory(result,dict(files=old))
+    def test_source_task_priorities(self):
+        from economic_ai_memory import source_tasks
+        stamp="2026-12-04T06:00:00+00:00"
+        backlog=[dict(id="a",state="unavailable",next_check=None),
+                 dict(id="b",state="unavailable",next_check="2026-12-05T00:00:00+00:00"),
+                 dict(id="c",state="partial",next_check="2026-12-03T00:00:00+00:00"),
+                 dict(id="d",state="waiting",next_check="bad"),
+                 dict(id="e",state="overdue",next_check=None)]
+        tracking=[dict(id=r["id"],state=r["state"],snapshots=n,first_observed=stamp) for r,n in zip(backlog,[3,4,2,1,1])]
+        result=source_tasks(backlog,tracking,stamp)
+        self.assertEqual(result["counts"],{"1":2,"2":2,"3":1})
+        self.assertEqual([r["id"] for r in result["rows"]],["a","c","e","d","b"])
+        self.assertEqual(result["rows"][-1]["schedule"],"scheduled_later")
+        self.assertTrue(all(r["execution"]=="review_only" and r["acceptance"] for r in result["rows"]))
+        self.assertEqual(source_tasks([],[],stamp)["counts"],{"1":0,"2":0,"3":0})
+        with self.assertRaises(ValueError):source_tasks(backlog,tracking[:-1],stamp)
+        tracking[0]["state"]="waiting"
+        with self.assertRaises(ValueError):source_tasks(backlog,tracking,stamp)
     def test_self_reference(self):
         row={"time":"2026-11-27T03:17:00+00:00","changes":{},"freshness":{k:0 for k in STATES},"recent_rejected":0,"recent_import_events":0}
         d={"schema":1,"note":NOTE,"built":row["time"],"latest":row,"history":[row],"files":{FILE:{"sha256":"0"*64,"bytes":1}},"backlog":[]}
