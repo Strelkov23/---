@@ -2,31 +2,33 @@
 const PriceModel=(()=>{
  const sum=a=>a.reduce((s,v)=>s+v,0),finite=Number.isFinite;
  const calibration=typeof module!=='undefined'?require('./labor-calibration.js'):LaborCalibration;
- function linear(M,b){
-  const n=b.length;
-  if(!n||M.length!==n||M.some(r=>r.length!==n||r.some(v=>!finite(v)))||b.some(v=>!finite(v)))throw Error('Invalid linear system');
-  const t=M.map((r,i)=>[...r,b[i]]);
+ // Solve all cost components with one elimination, retaining a residual check per RHS.
+ function linearMany(M,bs){
+  const n=M.length,k=bs.length;
+  if(!n||!k||M.some(r=>r.length!==n||r.some(v=>!finite(v)))||bs.some(b=>!Array.isArray(b)||b.length!==n||b.some(v=>!finite(v))))throw Error('Invalid linear system');
+  const t=M.map((r,i)=>[...r,...bs.map(b=>b[i])]);
   for(let j=0;j<n;j++){
    let pivot=j;for(let i=j+1;i<n;i++)if(Math.abs(t[i][j])>Math.abs(t[pivot][j]))pivot=i;
-   if(Math.abs(t[pivot][j])<1e-12)throw Error('Singular price system');
+   if(!finite(t[pivot][j])||Math.abs(t[pivot][j])<1e-12)throw Error('Singular price system');
    [t[j],t[pivot]]=[t[pivot],t[j]];
-   const d=t[j][j];for(let k=j;k<=n;k++)t[j][k]/=d;
-   for(let i=0;i<n;i++)if(i!==j){const c=t[i][j];for(let k=j;k<=n;k++)t[i][k]-=c*t[j][k]}
+   const d=t[j][j];for(let z=j;z<n+k;z++)t[j][z]/=d;
+   for(let i=0;i<n;i++)if(i!==j){const q=t[i][j];for(let z=j;z<n+k;z++)t[i][z]-=q*t[j][z]}
   }
-  const x=t.map(r=>r[n]);
-  const error=Math.max(...M.map((r,i)=>Math.abs(sum(r.map((v,j)=>v*x[j]))-b[i])));
-  if(x.some(v=>!finite(v))||error>1e-8*Math.max(1,...b.map(Math.abs)))throw Error('Price equation residual too large');
-  return x;
+  return bs.map((b,j)=>{
+   const x=t.map(r=>r[n+j]),error=Math.max(...M.map((r,i)=>Math.abs(sum(r.map((v,z)=>v*x[z]))-b[i])));
+   if(x.some(v=>!finite(v))||!finite(error)||error>1e-8*Math.max(1,...b.map(Math.abs)))throw Error('Price equation residual too large');
+   return x;
+  });
  }
+ function linear(M,b){return linearMany(M,[b])[0];}
  function matrix(m){
   const n=m.names.length;
   if(!n||m.A.length!==n||m.A.some(r=>r.length!==n||r.some(v=>!finite(v)||v<0))||[m.imported,m.residual,m.demand].some(r=>r.length!==n||r.some(v=>!finite(v))))throw Error('Invalid accounting data');
   const M=m.A.map((_,i)=>m.A.map((r,j)=>(i===j?1:0)-r[i]));
   const base=m.imported.map((v,i)=>v+m.residual[i]);
-  const p0=linear(M,base);
+  const [p0,positive]=linearMany(M,[base,Array(n).fill(1)]);
   if(p0.some(v=>Math.abs(v-1)>1e-7))throw Error('Baseline identity failed');
   // Positive solution for a positive RHS certifies productive nonnegative A.
-  const positive=linear(M,Array(n).fill(1));
   if(positive.some(v=>v<=0))throw Error('Unproductive coefficient matrix');
   return M;
  }
@@ -35,7 +37,7 @@ const PriceModel=(()=>{
   if(!m.compatible||m.imported.some(v=>v<0)||m.residual.some(v=>v< -1e-9))throw Error('Negative accounting component; review baseline before price simulation');
   if(!finite(p.importShock)||p.importShock< -100||p.importShock>300||!Array.isArray(p.residualShock)||p.residualShock.length!==n||p.residualShock.some(v=>!finite(v)||v< -100||v>300))throw Error('Invalid cost shock');
   const directImport=m.imported.map(v=>v*p.importShock/100),directResidual=m.residual.map((v,i)=>v*p.residualShock[i]/100);
-  const fullImport=linear(M,directImport),fullResidual=linear(M,directResidual);
+  const [fullImport,fullResidual]=linearMany(M,[directImport,directResidual]);
   const index=fullImport.map((v,i)=>1+v+fullResidual[i]);
   if(index.some(v=>v< -1e-8||!finite(v)))throw Error('Invalid simulated price');
   const rows=m.names.map((name,i)=>({name,index:index[i]*100,change:(index[i]-1)*100,directImport:100*directImport[i],directResidual:100*directResidual[i],totalImport:100*fullImport[i],totalResidual:100*fullResidual[i],indirect:100*(fullImport[i]+fullResidual[i]-directImport[i]-directResidual[i])}));
@@ -96,7 +98,7 @@ const PriceModel=(()=>{
   const q=p.passThrough.map(v=>v/100),A=m.A.map((_,i)=>m.A.map(r=>q[i]*r[i])),B=A.map((r,i)=>r.map((v,j)=>(i===j?1:0)-v));
   const rawImport=m.imported.map((v,i)=>v*p.importShock[i]/100),rawResidual=m.residual.map((v,i)=>v*p.residualShock[i]/100);
   const direct=rawImport.map((v,i)=>q[i]*(v+rawResidual[i]));
-  const total=linear(B,direct),byImport=linear(B,rawImport.map((v,i)=>v*q[i])),byResidual=linear(B,rawResidual.map((v,i)=>v*q[i]));
+  const [total,byImport,byResidual]=linearMany(B,[direct,rawImport.map((v,i)=>v*q[i]),rawResidual.map((v,i)=>v*q[i])]);
   const mul=(a,x)=>a.map(r=>sum(r.map((v,j)=>v*x[j])));
   const rounds=[direct];for(let i=0;i<5;i++)rounds.push(mul(A,rounds.at(-1)));
   const tail=total.map((v,i)=>v-sum(rounds.map(r=>r[i])));
@@ -106,7 +108,7 @@ const PriceModel=(()=>{
   if(rows.some((r,i)=>!finite(r.change)||r.change< -100-1e-7||Math.abs(r.change-r.importEffect-r.residualEffect)>1e-7*Math.max(1,Math.abs(r.change))))throw Error('Не подтверждён баланс индексов');
   return {rows,basket:100+sum(rows.map(r=>r.contribution)),basketImport:sum(rows.map(r=>r.weight*r.importEffect)),basketResidual:sum(rows.map(r=>r.weight*r.residualEffect)),basketRounds:rounds.map(r=>100*sum(r.map((v,i)=>weights[i]*v))),basketTail:100*sum(tail.map((v,i)=>weights[i]*v))};
  }
- return {linear,matrix,calculate,labor,laborBasket,productionEfficiency,parseHours,transmission};
+ return {linear,linearMany,matrix,calculate,labor,laborBasket,productionEfficiency,parseHours,transmission};
 })();
 if(typeof module!=='undefined')module.exports=PriceModel;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
