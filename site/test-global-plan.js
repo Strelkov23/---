@@ -114,3 +114,13 @@ const otherP={...laborP,spare:0,labor:{...laborP.labor,cap:10000}};assert.equal(
 assert.ok(G.laborEvidence(m,zeroLabor,G.solve(m,zeroLabor),metaLabor).statuses.every(x=>x.state==='fulfilled'));
 assert.throws(()=>G.laborEvidence(m,laborP,lab,{...metaLabor,sha256:'invalid'}));assert.throws(()=>G.laborEvidence(m,p,G.solve(m,p),metaLabor));assert.throws(()=>G.laborEvidence(m,laborP,{...lab,upper:lab.score+100},metaLabor));
 const assistant=require('./global-economic-assistant.js');const preparedLabor=assistant.serverKnowledgePlan('Объясни расчёт по карточкам.',laborPacket.cards,[],false,true);assert.equal(preparedLabor.sources.length,laborPacket.cards.length);
+
+// Productivity and labor limits share the existing checked horizon optimizer.
+assert.equal(G.sensitivityCases(laborP,'laborProductivity',2,'absolute')[2].params.labor.productivity,2);
+assert.throws(()=>G.sensitivityCases(laborP,'laborProductivity',2,'relative'));assert.throws(()=>G.sensitivityCases(p,'laborProductivity',2,'absolute'));
+assert.equal(G.sensitivityCases({...laborP,labor:{...laborP.labor,productivity:-9}},'laborProductivity',2,'absolute')[0].value,-10);
+const laborGrid=G.jointSensitivity(m,laborP,'cumulative','laborCap',10,'laborProductivity',2,'absolute');
+assert.ok(laborGrid.rows.every(x=>!x.error));near(laborGrid.rows[4].score,lab.score);assert.ok(laborGrid.rows[8].score>=laborGrid.rows[4].score-1e-6);assert.ok(laborGrid.rows[0].score<=laborGrid.rows[4].score+1e-6);
+const laborFrontier=G.laborAlternatives(laborGrid);assert.equal(laborFrontier.verified,9);assert.ok(laborFrontier.frontier.length>0&&laborFrontier.frontier.every(x=>x.score>=lab.score-x.tolerance-lab.tolerance));
+const reverseGrid=G.jointSensitivity(m,laborP,'cumulative','laborProductivity',2,'laborCap',10,'absolute');assert.deepEqual(G.laborAlternatives(reverseGrid).frontier.map(x=>[x.cap,x.productivity]),laborFrontier.frontier.map(x=>[x.cap,x.productivity]));
+assert.throws(()=>G.laborAlternatives({...laborGrid,rows:laborGrid.rows.map((x,i)=>i===4?{...x,error:'failed'}:x)}));assert.throws(()=>G.laborAlternatives(joint));
