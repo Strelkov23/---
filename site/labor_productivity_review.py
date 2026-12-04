@@ -40,7 +40,8 @@ def collect(data,stamp,hashes):
         compatible_values={y:r['productivity_usd2015_per_worker'] for y,r in by.items() if positive(r.get('productivity_usd2015_per_worker')) and r.get('productivity_source') and r.get('productivity_source')==last.get('productivity_source') and r.get('title')==last.get('title')}
         growth={y:100*(v/compatible_values[y-1]-1) for y,v in compatible_values.items() if y-1 in compatible_values}
         history=B.compare(growth,3)
-        rows.append(dict(reference_test=history,sector=sector,title=last.get("title",sector),source=last.get("productivity_source"),source_checked=last.get("productivity_checked"),last_year=end if by else None,years=years,productivity=values,annual_changes_pct=changes,median_annual_growth_pct=median,cagr_pct=cagr,min_growth_pct=low,max_growth_pct=high,conditional_employment_change_pct=labor,state=state,model_admission="not_admitted"))
+        calibration=B.calibrate(growth) if state=="reference" else B.calibrate({})
+        rows.append(dict(reference_test=history,window_calibration=calibration,sector=sector,title=last.get("title",sector),source=last.get("productivity_source"),source_checked=last.get("productivity_checked"),last_year=end if by else None,years=years,productivity=values,annual_changes_pct=changes,median_annual_growth_pct=median,cagr_pct=cagr,min_growth_pct=low,max_growth_pct=high,conditional_employment_change_pct=labor,state=state,model_admission="not_admitted"))
     counts=Counter(r["state"] for r in rows)
     return dict(schema=1,built=stamp,note=NOTE,closed_year=closed,hashes=hashes,counts={k:counts[k] for k in STATES},rows=rows)
 def publish(out,stamp):
@@ -67,4 +68,11 @@ def render(d):
         if h:
             values=(r["title"],h["targets"],fmt(h["mae"].get("last")),fmt(h["mae"].get("median")),states[h["state"]])
             parts.append('<tr>'+''.join('<td>'+e(v)+'</td>' for v in values)+'</tr>')
+    parts.append('</tbody></table></div></section><section><h2>Подбор окна оценки производительности</h2><p>Кандидаты: последнее значение, медиана двух, трёх или пяти предыдущих годовых темпов. Окно выбирается по ранним контрольным годам; пять последних контрольных лет не участвуют в выборе. На каждом шаге используются только предшествующие наблюдения. Текущая редакция истории не является архивом публикаций в реальном времени. Кандидат не переносится в структурную модель.</p><div class="table-scroll"><table><thead><tr><th>Сектор</th><th>Метод-кандидат</th><th>Годов подбора / контроля</th><th>Ошибка кандидата, п.п.</th><th>Ошибка последнего значения, п.п.</th><th>Условная оценка следующего темпа, %</th></tr></thead><tbody>')
+    methods={"last":"Последнее значение","median2":"Медиана 2 лет","median3":"Медиана 3 лет","median5":"Медиана 5 лет"}
+    for r in d["rows"]:
+        q=r.get("window_calibration",{})
+        m=q.get("selected")
+        values=(r["title"],methods.get(m,"Недостаточно данных"),str(len(q.get("development",[])))+" / "+str(len(q.get("holdout",[]))),fmt(q.get("holdout_mae",{}).get(m)),fmt(q.get("holdout_mae",{}).get("last")),fmt(q.get("candidate")))
+        parts.append('<tr>'+''.join('<td>'+e(v)+'</td>' for v in values)+'</tr>')
     return ''.join(parts)+'</tbody></table></div></section>'

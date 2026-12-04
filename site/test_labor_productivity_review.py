@@ -16,6 +16,29 @@ class LaborReviewTests(unittest.TestCase):
         self.assertAlmostEqual(r["cagr_pct"],10)
         self.assertAlmostEqual(r["conditional_employment_change_pct"],100*(1/1.1-1))
         self.assertEqual(r["model_admission"],"not_admitted")
+    def test_window_calibration(self):
+        import reference_backtest as B
+        values={y:float((y%5)*2) for y in range(1995,2026)}
+        r=B.calibrate(values)
+        self.assertEqual(r["state"],"review_only")
+        self.assertEqual(len(r["holdout"]),5)
+        self.assertGreaterEqual(len(r["development"]),5)
+        self.assertLess(r["development"][-1]["year"],r["holdout"][0]["year"])
+        self.assertTrue(all(max(x["train_years"])<x["year"] for x in r["development"]+r["holdout"]))
+        self.assertEqual(r["selected"],min(r["development_mae"],key=r["development_mae"].get))
+        changed={**values,**{x["year"]:1000.0 for x in r["holdout"]}}
+        q=B.calibrate(changed)
+        self.assertEqual(q["selected"],r["selected"])
+        self.assertEqual(q["development_mae"],r["development_mae"])
+        self.assertNotEqual(q["holdout_mae"],r["holdout_mae"])
+        self.assertEqual(B.calibrate({y:1 for y in range(2020,2026)})["state"],"insufficient")
+        self.assertEqual(r["candidate_year"],2026)
+        self.assertEqual(r["admission"],"not_admitted")
+        flat=B.calibrate({y:1 for y in range(1995,2026)})
+        self.assertEqual(flat["selected"],"last")
+        self.assertEqual(flat["candidate"],1)
+        with self.assertRaises(ValueError):B.calibrate({2025:float("nan")})
+        self.assertEqual(self.row(fixture())["window_calibration"]["state"],"insufficient")
     def test_gap_and_source(self):
         d=fixture();d["broad"].pop(2)
         self.assertEqual(self.row(d)["state"],"short_history")
