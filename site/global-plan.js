@@ -253,6 +253,41 @@ const GlobalPlan=(()=>{
   const frontier=candidates.filter(x=>!candidates.some(y=>y!==x&&y.cap<=x.cap&&y.productivity<=x.productivity&&y.score>=x.score-y.tolerance-x.tolerance&&(y.cap<x.cap||y.productivity<x.productivity||y.score>x.score+y.tolerance+x.tolerance))).sort((a,b)=>a.cap-b.cap||a.productivity-b.productivity||b.score-a.score);
   return {baseline:center.score,verified:rows.length,distinct:candidates.length,frontier};
  }
+ // A bounded decision screen: change one assumption at a time; do not adopt any plan.
+ function decisionScreen(m,p,objective,steps,progress=()=>{}){
+  if(!p.labor||!steps||!finite(steps.relative)||steps.relative<=0||steps.relative>100||!finite(steps.productivity)||steps.productivity<=0||steps.productivity>30||!finite(steps.spare)||steps.spare<=0||steps.spare>100)throw Error('Задайте трудовые ограничения и допустимые шаги.');
+  const base=solve(m,p,objective),calendar=base.rows.map(r=>r.groups.map(g=>g.investment));
+  const specs=[['laborCap',Math.max(1,p.labor.cap*steps.relative/100),'absolute'],['laborProductivity',steps.productivity,'absolute'],['investment',Math.max(1,p.investment*steps.relative/100),'absolute'],['spare',steps.spare,'absolute']];
+  const cases=[{id:'base',key:null,dir:0,params:p},...specs.flatMap(([key,step,mode])=>sensitivityCases(p,key,step,mode).filter(c=>c.dir!==0).map(c=>({...c,key,id:key+':'+c.dir})))];
+  const rows=[],cache=new Map();
+  for(const c of cases){
+   const q=c.params,assumptions={cap:q.labor.cap,productivity:q.labor.productivity,investment:q.investment,spare:q.spare};
+   const k=JSON.stringify(assumptions);
+   if(!cache.has(k))try{
+    const r=c.id==='base'?base:solve(m,q,objective),a=laborAccounting(m,q,r),g=targetGaps(r),fixed=fixedSchedule(m,q,objective,calendar),tol=r.tolerance+base.tolerance;
+    if(fixed.feasible&&fixed.score>r.score+tol)throw Error('Фиксированный календарь превышает оптимум');
+    if(c.id!=='base'&&((c.dir>0&&r.score<base.score-tol)||(c.dir<0&&r.score>base.score+tol)))throw Error('Нарушена монотонность изменения ограничения');
+    cache.set(k,{state:'verified',score:r.score,upper:r.upper,tolerance:r.tolerance,delta:r.score-base.score,demandGap:g.gap,laborUsed:a.actual,laborGap:a.gap,investmentUsed:sum(r.rows.map(x=>x.investment)),binding:[...new Set(r.rows.flatMap(x=>x.binding))],fixed:fixed.feasible?fixed.score:null,fixedFeasible:fixed.feasible,regret:fixed.feasible?Math.max(0,r.score-fixed.score):null});
+   }catch(e){cache.set(k,{state:'error',error:String(e.message||e)});}
+   rows.push({id:c.id,key:c.key,dir:c.dir,assumptions,clamped:!!c.clamped,changed:c.id==='base'?false:c.changed,...cache.get(k)});progress(rows.length,cases.length);
+  }
+  if(rows[0].state!=='verified')throw Error('Базовый расчёт не подтверждён: '+rows[0].error);
+  return {objective,steps:{...steps},rows,unique:cache.size,base:rows[0]};
+ }
+ function decisionEvidence(report,meta){
+  if(!meta||!['fingerprint','sha256'].every(k=>typeof meta[k]==='string'&&/^[a-f0-9]{64}$/.test(meta[k]))||!Array.isArray(report?.rows)||report.rows.length!==9||report.rows[0].id!=='base')throw Error('Нет проверенного источника или сетки');
+  const valid=x=>x.state==='verified'&&[x.score,x.upper,x.tolerance,x.delta,x.demandGap,x.laborUsed,x.laborGap,x.investmentUsed,...Object.values(x.assumptions)].every(finite)&&x.tolerance>=0&&Math.abs(x.score-x.upper)<=x.tolerance;
+  const base=report.rows[0];if(!valid(base))throw Error('База не подтверждена');
+  const known=report.rows.filter(valid);if(known.some(x=>Math.abs(x.delta-(x.score-base.score))>1e-7*Math.max(1,Math.abs(x.score),Math.abs(base.score))))throw Error('Невязка сравнения');
+  const best=[...known].sort((a,b)=>b.score-a.score||a.id.localeCompare(b.id))[0],cards=[];
+  const limit='Условная технология 2021; не ВВП, не прогноз, не подтверждение ресурсов. Меняется одно допущение; стоимость изменений не оценена. Лучший результат только по выбранной цели в этой сетке, не рекомендация к принятию.';
+  const add=(title,desc)=>{const description=desc+' · SHA-256 баланса: '+meta.sha256;if(description.length>800)throw Error('Карточка превышает лимит');cards.push({id:'knowledge-'+(cards.length+1),title,description,limit,href:'scenario.html#global-decision-screen'});};
+  const line=x=>'Цель '+x.score+' млрд ₽; Δ к базе '+x.delta+' млрд ₽; лимит труда '+x.assumptions.cap+' человеко-лет/период; рост производительности '+x.assumptions.productivity+'%; инвестиционный лимит '+x.assumptions.investment+' млрд ₽/период; резерв мощности '+x.assumptions.spare+'%; разрыв спроса '+x.demandGap+' млрд ₽; труд использован '+x.laborUsed+' человеко-лет; инвестиции использованы '+x.investmentUsed+' млрд ₽.';
+  add('Базовая постановка',line(base));
+  add('Наибольшее значение цели среди проверенных вариантов',line(best));
+  add('Границы сравнения','Подтверждено '+known.length+' из '+report.rows.length+' строк, включая повторения при ограничении диапазона. Критерий: '+(report.objective==='terminal'?'конечный спрос последнего периода':'суммарный дополнительный конечный спрос')+'. Фиксированный календарь лучшего по цели варианта: '+(best.fixedFeasible&&finite(best.fixed)?best.fixed+' млрд ₽':'не подтверждён или недопустим')+'. Совместные изменения и стоимость допущений не проверялись.');
+  return {kind:'global-decision-screen',fingerprint:meta.fingerprint,cards,total:cards.length,eligible:cards.length};
+ }
  function mount(m,meta=null){
   const $=id=>document.getElementById(id),button=$('global-run'),status=$('global-status'),results=$('global-results'),details=$('global-detail'),comparison=$('global-comparison'),chart=$('global-chart'),metrics=$('global-metrics'),select=$('global-period'),download=$('global-csv'),objective=$('global-objective');
   const timeline=$('global-timeline'),investmentHost=$('global-investment-heat'),investmentStatus=$('global-investment-status'),investmentCsv=$('global-investment-csv'),investmentFocus=$('global-investment-focus');
@@ -263,6 +298,33 @@ const GlobalPlan=(()=>{
   const laborPreset=document.createElement('button');laborPreset.type='button';laborPreset.textContent='Сценарии: труд и производительность';laborPreset.disabled=true;jointRun.after(laborPreset);
   laborPreset.onclick=()=>{if(!answer||!params?.labor)return;jointA.value='laborCap';jointB.value='laborProductivity';jointMode.value='absolute';jointStepA.value=String(Math.max(1,Math.round(params.labor.cap*.1)));jointStepB.value='2';clearJoint();jointStatus.textContent='Предложены шаги: 10% базового лимита (не менее 1 человеко-года) и 2 п.п. Проверьте или измените их, затем запустите расчёт.';};
   const targetHost=document.createElement('section');targetHost.id='global-target-gaps';comparison.after(targetHost);const laborHost=document.createElement('section');laborHost.id='global-labor-accounting';targetHost.after(laborHost);
+  const decisionHost=document.createElement('section');decisionHost.id='global-decision-screen';laborHost.after(decisionHost);
+  let decisionWorker=null,decisionSerial=0,decisionReport=null;
+  function resetDecision(){decisionSerial++;if(decisionWorker){decisionWorker.terminate();decisionWorker=null}decisionReport=null;document.dispatchEvent(new CustomEvent('economic-model-invalidate',{detail:{kind:'global-decision-screen'}}));decisionHost.replaceChildren();}
+  function mountDecision(r,p){
+   if(!p.labor)return;
+   const h=document.createElement('h3'),note=document.createElement('p'),controls=document.createElement('div'),state=document.createElement('p'),out=document.createElement('div'),run=document.createElement('button'),exp=document.createElement('button');
+   h.textContent='Подготовка решений: труд, инвестиции и мощности';note.textContent='Базовый план и восемь однофакторных альтернатив. Каждый вариант пересчитывается с той же целью. Не является автоматическим выбором плана.';
+   controls.className='controls';out.className='table-scroll';state.setAttribute('role','status');
+   const field=(label,value,max)=>{const l=document.createElement('label'),e=document.createElement('input');l.textContent=label;e.type='number';e.min='0.1';e.max=String(max);e.step='any';e.value=String(value);l.append(e);controls.append(l);return e;};
+   const relative=field('Шаг лимитов труда и инвестиций, % (минимум 1 единица)',10,100),prod=field('Шаг производительности, п. п.',2,30),spare=field('Шаг резерва мощностей, п. п.',5,100);
+   run.type=exp.type='button';run.textContent='Сравнить девять вариантов';exp.textContent='Скачать сравнение CSV';exp.disabled=true;controls.append(run,exp);
+   decisionHost.append(h,note,controls,state,out);
+   const clearRun=()=>{decisionSerial++;if(decisionWorker){decisionWorker.terminate();decisionWorker=null}decisionReport=null;out.replaceChildren();exp.disabled=true;run.disabled=false;document.dispatchEvent(new CustomEvent('economic-model-invalidate',{detail:{kind:'global-decision-screen'}}));};
+   for(const e of [relative,prod,spare])e.oninput=()=>{clearRun();state.textContent='Шаги изменены; выполните новый расчёт.';};
+   if(meta&&typeof EconomicModelEvidence!=='undefined'){exp.id='global-decision-export';const ai=EconomicModelEvidence.attach(exp,()=>decisionReport?decisionEvidence(decisionReport,meta):null,state);ai.textContent='Подготовить сравнение для ИИ';}
+   const labels={base:'База',laborCap:'Лимит труда',laborProductivity:'Производительность',investment:'Инвестиции',spare:'Резерв мощности'};
+   const render=x=>{
+    decisionReport=x;state.textContent='Подтверждено '+x.rows.filter(a=>a.state==='verified').length+' из '+x.rows.length+' строк. Уникальных сочетаний: '+x.unique+'. Сценарии не приняты автоматически.';
+    const heads=['Вариант','Лимит труда','Рост производительности, %','Лимит инвестиций, млрд ₽','Резерв, %','Цель, млрд ₽','Δ к базе, млрд ₽','Разрыв спроса, млрд ₽','Труд использован, человеко-лет','Инвестиции использованы, млрд ₽','Фиксированный календарь, млрд ₽','Статус'];
+    const values=x.rows.map(a=>[labels[a.key||a.id]+(a.dir<0?' ↓':a.dir>0?' ↑':''),...Object.values(a.assumptions),a.score??null,a.delta??null,a.demandGap??null,a.laborUsed??null,a.investmentUsed??null,a.fixed??null,a.error||(!a.changed&&a.id!=='base'?'Без изменения':a.clamped?'Ограничен диапазоном':'Проверен')]);
+    table(out,heads,values.map(v=>v.map(n=>typeof n==='number'?fmt(n):n??'—')));
+    exp.disabled=false;exp.onclick=()=>csv('global-decision-screen.csv',[['База',2021],['Цель',x.objective],...dynamic.paramRows(p),['Группа','Рост спроса, %','Трудоёмкость'],...m.names.map((n,i)=>[n,p.growth[i],p.labor.intensity[i]]),heads,...values]);
+   };
+   run.onclick=()=>{clearRun();if([relative,prod,spare].some(e=>!e.value||!e.validity.valid)){state.textContent='Проверьте шаги.';return}const token=decisionSerial;run.disabled=true;state.textContent='Расчёт альтернатив…';
+    try{decisionWorker=new Worker('global-plan-worker.js');decisionWorker.onmessage=e=>{if(token!==decisionSerial)return;if(e.data.progress){state.textContent='Рассчитано '+e.data.progress.done+' из '+e.data.progress.total;return}decisionWorker.terminate();decisionWorker=null;run.disabled=false;if(e.data.error){state.textContent=e.data.error;return}render(e.data.result);};decisionWorker.onerror=()=>{if(token!==decisionSerial)return;clearRun();state.textContent='Вычислитель недоступен.';};decisionWorker.postMessage({m,p,objective:r.objective,decision:{relative:relative.valueAsNumber,productivity:prod.valueAsNumber,spare:spare.valueAsNumber}});}catch(e){clearRun();state.textContent='Вычислитель недоступен.';}
+   };
+  }
   function clearJoint(){
    jointSerial++;if(jointWorker){jointWorker.terminate();jointWorker=null}jointGrid.replaceChildren();jointTable.replaceChildren();robustHost.replaceChildren();robustTable.replaceChildren();robustPeriodTable.replaceChildren();robustPeriod.replaceChildren();robustPeriod.disabled=true;robustPeriodCsv.disabled=true;jointCsv.disabled=true;jointRun.disabled=!answer;laborPreset.disabled=!answer||!params?.labor;
    jointStatus.textContent=answer?'Выберите два разных параметра.':'Сначала рассчитайте основной план.';
@@ -338,7 +400,7 @@ const GlobalPlan=(()=>{
   for(const e of [sensKey,sensMode,sensStep])e.onchange=clearSensitivity;
   const fmt=v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumFractionDigits:4}):'—';
   const table=(host,headers,rows)=>{const t=document.createElement('table'),h=t.createTHead().insertRow(),b=t.createTBody();for(const v of headers){const th=document.createElement('th');th.scope='col';th.textContent=v;h.append(th)}for(const row of rows){const tr=b.insertRow();row.forEach(v=>tr.insertCell().textContent=String(v))}host.replaceChildren(t)};
-  function clear(){document.dispatchEvent(new CustomEvent('economic-model-invalidate',{detail:{kind:'global-labor'}}));serial++;if(worker){worker.terminate();worker=null}answer=null;clearSensitivity();clearJoint();for(const e of [results,details,comparison,chart,metrics,timeline,investmentHost,targetHost,laborHost])e.replaceChildren();investmentStatus.textContent='';investmentCsv.disabled=true;investmentFocus.disabled=true;investmentFocus.replaceChildren();select.replaceChildren();select.disabled=true;download.disabled=true;button.disabled=!params;status.textContent=params?'Параметры готовы. Нажмите «Рассчитать оптимум».':'Сначала задайте допустимые параметры многолетней модели.'}
+  function clear(){resetDecision();document.dispatchEvent(new CustomEvent('economic-model-invalidate',{detail:{kind:'global-labor'}}));serial++;if(worker){worker.terminate();worker=null}answer=null;clearSensitivity();clearJoint();for(const e of [results,details,comparison,chart,metrics,timeline,investmentHost,targetHost,laborHost])e.replaceChildren();investmentStatus.textContent='';investmentCsv.disabled=true;investmentFocus.disabled=true;investmentFocus.replaceChildren();select.replaceChildren();select.disabled=true;download.disabled=true;button.disabled=!params;status.textContent=params?'Параметры готовы. Нажмите «Рассчитать оптимум».':'Сначала задайте допустимые параметры многолетней модели.'}
   function setParams(p){params=p?{...p,growth:[...p.growth]}:null;clear()}
   function detail(){if(!answer)return;const r=answer.rows.find(r=>r.year===Number(select.value));if(!r)return;table(details,['Группа продукции','Требуемый прирост','Доступный прирост','Реализуемый прирост','Инвестиции','Мощность следующего периода'],r.groups.map(g=>[g.name,...[g.required,g.available,g.realized,g.investment,g.nextExtra].map(fmt)]))}
   function renderSchedule(){
@@ -400,6 +462,7 @@ const GlobalPlan=(()=>{
     }
     exportBtn.onclick=()=>csv('global-labor-accounting.csv',[['Единица','Дополнительные человеко-лет'],['База',2021],...dynamic.paramRows(p),['Группа','Коэффициент'],...m.names.map((name,i)=>[name,p.labor.intensity[i]]),['Период','Потребность','Использовано','Разрыв','Неисп. лимит','Прямые','Косвенные'],...labor.periods.map(a=>[a.year,a.target,a.actual,a.gap,a.unusedCap,a.direct,a.indirect]),['Период','Группа спроса','Потребность','Использовано','Разрыв','Прямые','Косвенные'],...labor.periods.flatMap(a=>a.demand.map(g=>[a.year,g.name,g.target,g.actual,g.gap,g.direct,g.indirect])),['Период','Производящая группа','Потребность','Использовано','Разрыв'],...labor.periods.flatMap(a=>a.producing.map(g=>[a.year,g.name,g.target,g.actual,g.gap]))]);
    }
+   if(labor)mountDecision(r,p);
    table(comparison,['Стратегия','Значение выбранной цели, млрд ₽','Спрос в последнем периоде, млрд ₽','Инвестиции до последнего выпуска, млрд ₽'],r.variants.map(v=>[v.label,...[v.score,v.terminal,v.investment].map(fmt)]));
    select.replaceChildren(...r.rows.map(x=>new Option('Период '+x.year,String(x.year))));select.value=String(r.rows.at(-1).year);detail();
    investmentFocus.replaceChildren(new Option('Все группы',''),...m.names.map((n,i)=>new Option(n,String(i))));investmentFocus.disabled=false;renderSchedule();renderTimeline(r);
@@ -414,6 +477,6 @@ const GlobalPlan=(()=>{
   });
   objective.addEventListener('change',clear);select.addEventListener('change',detail);investmentFocus.addEventListener('change',renderSchedule);clear();return {setParams};
  }
- return {problem,solve,mount,laborAccounting,laborEvidence,laborAlternatives,targetGaps,investmentSchedule,sensitivityCases,sensitivity,jointCases,jointSensitivity,fixedSchedule,robustness,bottleneck};
+ return {problem,solve,mount,laborAccounting,laborEvidence,laborAlternatives,decisionScreen,decisionEvidence,targetGaps,investmentSchedule,sensitivityCases,sensitivity,jointCases,jointSensitivity,fixedSchedule,robustness,bottleneck};
 })();
 if(typeof module!=='undefined')module.exports=GlobalPlan;
