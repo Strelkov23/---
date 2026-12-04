@@ -80,4 +80,32 @@ class TrialTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Tournament summary"):
             advance(empty(),altered,"2013-01-01T00:00:00+00:00")
         self.assertEqual(len(advance(empty(),valid,"2013-01-01T00:00:00+00:00")["trials"]),1)
+    def test_offline_build_cannot_rewind_trial_archive(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        # Synthetic observations only.
+        rows,d=self.initial()
+        rows.append(row(2014))
+        advance(d,source(rows),rows[-1]["issued"])
+        with TemporaryDirectory() as directory:
+            previous=Path(directory)/"previous";previous.mkdir()
+            out=Path(directory)/"out";out.mkdir()
+            path=previous/FILE
+            def archive():
+                path.write_text(json.dumps(d),encoding="utf-8")
+                (previous/"data-manifest.json").write_text(json.dumps({"files":{FILE:provenance.file_info(path)}}),encoding="utf-8")
+            archive()
+            with self.assertRaisesRegex(ValueError,"time moved backwards"):
+                publish(out,previous,"2013-11-30T23:59:59+00:00",False)
+            self.assertFalse((out/FILE).exists())
+            publish(out,previous,"2014-01-01T00:00:00+00:00",False)
+            saved=read(out/FILE)
+            self.assertEqual(saved["trials"],d["trials"])
+            self.assertEqual(saved["built"],"2014-01-01T00:00:00+00:00")
+            prior=(out/FILE).read_bytes()
+            d["built"]=None
+            archive()
+            with self.assertRaisesRegex(ValueError,"history is newer"):
+                publish(out,previous,"2013-11-30T23:59:59+00:00",False)
+            self.assertEqual((out/FILE).read_bytes(),prior)
 if __name__=="__main__":unittest.main()
