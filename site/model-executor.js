@@ -75,15 +75,21 @@ const ModelExecutor=(()=>{
   compare(expected,saved,"report");
   return {state:differences.length?"mismatch":"reproduced",differences};
  }
- return {definitions,run,verify};
+ // Tabular export for analysis; JSON remains the full replayable protocol.
+ function researchRows(report){
+  if(!report||report.kind!=="executed_model"||report.schema!==1||!Object.hasOwn(definitions,report.model))throw Error("Некорректный протокол");
+  const spec=definitions[report.model];
+  return [["Статус","УСЛОВНЫЙ РАСЧЁТ; не официальная статистика"],["Модель",spec.title],["Ограничения",report.limit],["Отпечаток манифеста",report.fingerprint],["Файл исходных данных",report.source.name],["SHA-256",report.source.sha256],["Первоисточник баланса","https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx"],["Параметр","Значение"],...spec.fields.map(([k,label,type])=>[label,type==="group"?report.parameters[k]+1:report.parameters[k]]),["Итоги","Значение"],...report.summary,report.headers,...report.rows];
+ }
+ return {definitions,run,verify,researchRows};
 })();
 if(typeof module!=="undefined")module.exports=ModelExecutor;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
  const $=id=>document.getElementById(id),status=$("mx-status");if(!status)return;
- const pick=$("mx-model"),fields=$("mx-fields"),run=$("mx-run"),exp=$("mx-export"),out=$("mx-result");
+ const pick=$("mx-model"),fields=$("mx-fields"),run=$("mx-run"),exp=$("mx-export"),csvExp=$("mx-export-csv"),out=$("mx-result");
  const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
  let seq=0,source=null,controls=[],report=null;
- const clear=()=>{seq++;report=null;exp.disabled=true;out.replaceChildren();};
+ const clear=()=>{seq++;report=null;exp.disabled=true;if(csvExp)csvExp.disabled=true;out.replaceChildren();};
  try{
   const manifest=await Provenance.validateManifest(await load("data-manifest.json"));
   pick.replaceChildren(...Object.entries(ModelExecutor.definitions).map(([id,d])=>new Option(d.title,id)));
@@ -111,10 +117,11 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
     const fmt=v=>typeof v==="number"?v.toLocaleString("ru-RU",{maximumSignificantDigits:9}):String(v);
     for(const [k,v] of r.summary)add(out,"p",k+": "+fmt(v));
     const table=add(out,"table",""),h=table.createTHead().insertRow(),b=table.createTBody();for(const k of r.headers){const th=add(h,"th",k);th.scope="col";}for(const row of r.rows){const tr=b.insertRow();row.forEach(v=>tr.insertCell().textContent=fmt(v));}
-    exp.disabled=false;
+    exp.disabled=false;if(csvExp)csvExp.disabled=false;
    }catch(e){status.textContent="Расчёт отклонён: "+e.message;}
   };
   exp.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="executed-economic-model.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
+  if(csvExp)csvExp.onclick=()=>{if(report)csv("executed-model-"+report.model+".csv",ModelExecutor.researchRows(report));};
   const replay=$("mx-replay-file"),replayStatus=$("mx-replay-status");let replaySeq=0;
   if(replay&&replayStatus){
    replay.disabled=false;
