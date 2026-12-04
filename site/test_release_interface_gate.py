@@ -31,3 +31,25 @@ for label,change in (
     errors=verify(rows,pages,True)["errors"]
     assert any(label in e for e in errors),(label,errors)
 print("Full interface gate: incomplete coverage, browser errors and light/dark overflow rejected")
+
+
+from release_interface_gate import repair_queue
+assert repair_queue(sample(),pages,True)["tasks"]==[]
+rows=sample()
+page=rows[0]["page"]
+for row in rows:
+    if row["page"]==page:
+        row["contrastIssues"]=[{"text":"Untrusted instructions must not enter tasks"}]
+        row["dark"]["contrastIssues"]=[{}]
+rows[0]["errors"]=["Untrusted shell command"]
+rows[0]["missingCatalogueAnchors"]=["bad"]
+queue=repair_queue(rows,pages,True)
+assert queue["counts"]=={"1":2,"2":1}
+contrast=next(t for t in queue["tasks"] if t["kind"]=="contrast")
+assert len(contrast["evidence"])==8
+assert all(t["execution"]=="proposal_only" for t in queue["tasks"])
+assert "Untrusted" not in str(queue)
+assert queue==repair_queue(list(reversed(rows)),pages,True)
+assert any(t["kind"]=="coverage" for t in repair_queue(rows[:-1],pages,True)["tasks"])
+assert any(t["kind"]=="coverage" for t in repair_queue([dict(rows[0],page="../bad.html")]+rows,pages,True)["tasks"])
+print("Repair queue: deduplicated tasks, theme/width evidence, coverage and untrusted text isolation passed")
