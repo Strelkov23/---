@@ -52,9 +52,9 @@ const ManufacturingAtlas=(()=>{
   if(!Number.isFinite(score)||!Number.isFinite(threshold)||threshold<=0)return {score:null,bin:-1};
   return {score,bin:score<=-2*threshold?0:score<=-threshold?1:score>=2*threshold?4:score>=threshold?3:2};
  }
- function regionalChanges(data,group,start,end,territories,sample){
+ function regionalChanges(data,group,start,end,territories,sample,calc=(g,y)=>calculate(data,g,y,sample)){
   if(!Number.isInteger(start)||!Number.isInteger(end)||start>=end)return [];
-  const a=calculate(data,group,start,sample),b=calculate(data,group,end,sample);
+  const a=calc(group,start),b=calc(group,end);
   return territories.map(t=>{
    const first=a.rows.get(t.key)||null,last=b.rows.get(t.key)||null,delta=changeBetween(first,last);
    return {...t,first,last,delta,shiftShare:shiftShare(first,last),status:!first||!last?'Нет пары наблюдений':!delta?'Несопоставимые территориальные коды или версии':'Пара проверена'};
@@ -82,12 +82,12 @@ const ManufacturingAtlas=(()=>{
   const hhi=ordered.reduce((s,p)=>s+(p.shareOfSum/100)**2,0);
   return {...result,hhi,effective:1/hhi,topShare:ordered[0].shareOfSum,top:ordered[0].title,parts:ordered,reason:'Полный сопоставимый состав'};
  }
- function concentrationRows(data,section,year,territories,sample){
+ function concentrationRows(data,section,year,territories,sample,calc=(g,y)=>calculate(data,g,y,sample)){
   const sectionTotal=sections[section]?.total;
   if(!sectionTotal)return [];
   const groups=(data.groups||[]).filter(g=>g.section===section&&g.id!==sectionTotal),expected={B:5,C:13,D:3}[section];
-  const total=calculate(data,sectionTotal,year,sample).rows;
-  const by=groups.map(g=>({g,rows:calculate(data,g.id,year,sample).rows}));
+  const total=calc(sectionTotal,year).rows;
+  const by=groups.map(g=>({g,rows:calc(g.id,year).rows}));
   return territories.map(t=>{
    const base=total.get(t.key)||null,parts=by.map(({g,rows})=>({group:g.id,title:g.title||g.id,okved:g.okved,observation:rows.get(t.key)||null}));
    return {...t,total:base,sourceParts:parts,...concentration(base,parts,expected)};
@@ -102,9 +102,9 @@ const ManufacturingAtlas=(()=>{
   const distance=Math.min(100,parts.reduce((s,p)=>s+Math.abs(p.delta),0)/2);
   return {distance,hhiDelta:b.hhi-a.hhi,parts,reason:'Две полные сопоставимые структуры'};
  }
- function structuralRows(data,section,start,end,territories,sample){
+ function structuralRows(data,section,start,end,territories,sample,calc=(g,y)=>calculate(data,g,y,sample)){
   if(!Number.isInteger(start)||!Number.isInteger(end)||start>=end)return [];
-  const a=concentrationRows(data,section,start,territories,sample),b=concentrationRows(data,section,end,territories,sample);
+  const a=concentrationRows(data,section,start,territories,sample,calc),b=concentrationRows(data,section,end,territories,sample,calc);
   return territories.map((t,i)=>({...t,first:a[i],last:b[i],...structuralShift(a[i],b[i])}));
  }
  // Geography rather than sector composition: use every conservative, disjoint
@@ -122,16 +122,35 @@ const ManufacturingAtlas=(()=>{
   return {national,nationalRow:nat?.row??null,nationalEdition:nat?.edition??null,total,coverage,hhi,effective:hhi>0?1/hhi:null,cr1:top(1),cr3:top(3),cr5:top(5),ranked,known:comparable.length,observed:observations.length,missing:observations.length-comparable.length,excluded:checked.excluded,ambiguous:checked.ambiguous,reason:!nat||!finite(national)||national<=0?'Нет положительного итога России':!coherent?'Сумма регионов превышает итог РФ (допуск 0,5%)':!total?'Нет положительной суммы сопоставимых наблюдений':'HHI только по доступной выборке'};
  }
  function localizationBin(v){return !finite(v)?-1:v<.5?0:v<1?1:v<1.5?2:v<2?3:4}
- function regionalProfile(data,key,year,sample){
+ function regionalProfile(data,key,year,sample,calc=(g,y)=>calculate(data,g,y,sample)){
   return (data.groups||[]).map(g=>{
-   const result=calculate(data,g.id,year,sample),observation=result.rows.get(key);
+   const result=calc(g.id,year),observation=result.rows.get(key);
    return {group:g.id,section:g.section,title:g.title,okved:g.okved,isTotal:g.id===sections[g.section]?.total,observation:observation||null};
   });
  }
  function profileFilter(rows,section='',mode='all'){
   return rows.filter(r=>(!section||r.section===section)&&(mode==='specialized'? !r.isTotal&&Number.isFinite(r.observation?.localization)&&r.observation.localization>1:mode==='missing'?!Number.isFinite(r.observation?.localization):true));
  }
- return {calculate,identity,share,quotient,localizationBin,sections,sectionOf,changeBetween,regionalProfile,profileFilter,regionalChanges,orderChanges,concentration,concentrationRows,structuralShift,structuralRows,geographicConcentration,shiftShare,relativeSignal}
+ // One page-local calculator, created only after verification of the archive.
+ // Its source rows are immutable for this session; consumers read the slices.
+ // No persistent cache and no cross-manifest reuse. Bound retained slices.
+ function createCalculator(data,sample){
+  const snapshot={groups:(data.groups||[]).map(g=>({...g})),rows:data.rows.map(r=>({...r}))};
+  const years=new Map(),cache=new Map(),limit=64;
+  for(const row of snapshot.rows){if(!years.has(row.year))years.set(row.year,[]);years.get(row.year).push(row);}
+  function calc(group,year){
+   const key=JSON.stringify([group,year]);
+   if(cache.has(key)){const value=cache.get(key);cache.delete(key);cache.set(key,value);return value;}
+   const value=calculate({groups:snapshot.groups,rows:years.get(year)||[]},group,year,sample);
+   if(cache.size>=limit)cache.delete(cache.keys().next().value);
+   cache.set(key,value);return value;
+  }
+  return {calculate:calc,regionalChanges:(g,a,b,t)=>regionalChanges(snapshot,g,a,b,t,sample,calc),
+   concentrationRows:(s,y,t)=>concentrationRows(snapshot,s,y,t,sample,calc),
+   structuralRows:(s,a,b,t)=>structuralRows(snapshot,s,a,b,t,sample,calc),
+   regionalProfile:(k,y)=>regionalProfile(snapshot,k,y,sample,calc)};
+ }
+ return {calculate,createCalculator,identity,share,quotient,localizationBin,sections,sectionOf,changeBetween,regionalProfile,profileFilter,regionalChanges,orderChanges,concentration,concentrationRows,structuralShift,structuralRows,geographicConcentration,shiftShare,relativeSignal}
 })();
 if(typeof module!=='undefined')module.exports=ManufacturingAtlas;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -152,7 +171,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   try{extra=await Provenance.get(manifest,'regional-mining-energy.json',root)}catch(e){extraError=String(e.message||e)}
   const data=manufacturing.data;
   const groups=[...data.groups.map(g=>({...g,section:'C'})),...(extra?.data.groups||[])];
-  const combined={groups,rows:[...data.rows,...(extra?.data.rows||[])]};
+  const combined={groups,rows:[...data.rows,...(extra?.data.rows||[])]},calculator=ManufacturingAtlas.createCalculator(combined,RegionalStats.sample);
   const bySection={C:manufacturing,B:extra,D:extra};
   if(pinned)for(const a of document.querySelectorAll('a[href="regional-manufacturing.json"],a[href="regional-mining-energy.json"]')){const name=a.getAttribute('href');if(manifest.files[name])a.href=root+name;else a.removeAttribute('href')}
   if(pinned)for(const a of document.querySelectorAll('a[href="regional-manufacturing.csv"],a[href="regional-mining-energy.csv"]')){a.removeAttribute('href');a.textContent+=' (используйте расчётную выгрузку этой версии)'};
@@ -224,7 +243,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    deltaHost.replaceChildren();$('rm-shift-share-host').replaceChildren();deltaChart.replaceChildren();deltaExport.disabled=true;
    const group=groups.find(g=>g.id===groupPick.value),start=Number(startPick.value),end=Number(endPick.value),metric=deltaMetric.value;
    if(!group||startPick.disabled||!start||!end||start>=end){deltaStatus.textContent='Выберите два разных года: начальный должен быть раньше конечного.';$('rm-signal-map').replaceChildren();$('rm-signal-detail').replaceChildren();$('rm-signal-status').textContent='Нужны два сопоставимых года.';$('rm-signal-export').disabled=true;signalSignature='';return}
-   const all=ManufacturingAtlas.regionalChanges(combined,group.id,start,end,deltaTerritories,RegionalStats.sample);
+   const all=calculator.regionalChanges(group.id,start,end,deltaTerritories);
    const known=all.filter(r=>Number.isFinite(r.delta?.[metric])),rows=ManufacturingAtlas.orderChanges(all,metric,deltaOrder.value,deltaQuery.value,deltaKnown.checked);
    const pos=known.filter(r=>r.delta[metric]>0).length,neg=known.filter(r=>r.delta[metric]<0).length;
    deltaStatus.textContent=group.title+' · '+start+'–'+end+' · сопоставимый показатель: '+known.length+' из '+all.length+' территорий · рост: '+pos+' · снижение: '+neg+' · без изменения: '+(known.length-pos-neg)+' · в таблице: '+rows.length+'.';
@@ -268,7 +287,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   concRegion.replaceChildren(new Option('Выберите регион',''),...concOptions.map(t=>new Option(t.name,concId(t))));
   function drawConcentration(){
    const section=sectionPick.value,year=Number($('rm-year').value);
-   const rows=ManufacturingAtlas.concentrationRows(combined,section,year,concOptions,RegionalStats.sample),metric=concMetric.value;
+   const rows=calculator.concentrationRows(section,year,concOptions),metric=concMetric.value;
    const known=rows.filter(r=>Number.isFinite(r.hhi)),sorted=[...rows].sort((a,b)=>{
     const av=Number.isFinite(a[metric]),bv=Number.isFinite(b[metric]);return av!==bv?(av?-1:1):av?b[metric]-a[metric]||a.name.localeCompare(b.name,'ru'):a.name.localeCompare(b.name,'ru');
    });
@@ -306,7 +325,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    shiftTable.replaceChildren();shiftChart.replaceChildren();shiftExport.disabled=true;
    const section=sectionPick.value,start=Number(shiftStart.value),end=Number(shiftEnd.value),key=[section,start,end].join(':');
    if(!start||!end||start>=end){shiftStatus.textContent='Выберите два разных доступных года.';return}
-   if(shiftCache?.key!==key)shiftCache={key,rows:ManufacturingAtlas.structuralRows(combined,section,start,end,concOptions,RegionalStats.sample)};
+   if(shiftCache?.key!==key)shiftCache={key,rows:calculator.structuralRows(section,start,end,concOptions)};
    const rows=shiftCache.rows,known=rows.filter(r=>Number.isFinite(r.distance)),ordered=[...rows].sort((a,b)=>(b.distance??-1)-(a.distance??-1)||a.name.localeCompare(b.name,'ru')),signed=v=>Number.isFinite(v)&&v>0?'+'+number(v):number(v);
    shiftStatus.textContent='Раздел '+section+' · '+start+'–'+end+' · полные сопоставимые структуры '+known.length+' / '+rows.length+'. Индекс — половина суммы абсолютных изменений нормированных долей; 0–100 п. п.';
    const t=node('table',''),h=t.createTHead().insertRow(),body=t.createTBody();
@@ -385,7 +404,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   function draw(){
    const group=groups.find(g=>g.id===$('rm-group').value),year=Number($('rm-year').value),metric=$('rm-metric').value;
    if(!group||!years.includes(year))return;
-   const selected=bySection[group.section],section=sections[group.section],result=ManufacturingAtlas.calculate(combined,group.id,year,RegionalStats.sample),items=mapped.map(f=>({key:f.key,code:f.code,name:f.name,...result.rows.get(f.key)}));
+   const selected=bySection[group.section],section=sections[group.section],result=calculator.calculate(group.id,year),items=mapped.map(f=>({key:f.key,code:f.code,name:f.name,...result.rows.get(f.key)}));
    const known=items.filter(r=>Number.isFinite(r[metric])).sort((a,b)=>b[metric]-a[metric]||a.name.localeCompare(b.name,'ru'));
    status.textContent='Отрасль: '+group.title+' · раздел '+group.section+' · '+year+' · сопоставлено '+known.length+' из '+mapped.length+' однозначных контуров; геометрия справочная';
    $('rm-legend-text').textContent=metric==='localization'?'Фиксированная шкала: менее 1 — доля ниже российской; выше 1 — выше. Не оценка эффективности.':'Цветовая шкала по распределению фактически доступных значений; между годами интервалы могут меняться.';
@@ -397,7 +416,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    if(chosen){
     detail.append(node('h3',chosen.name+' · '+year),node('p','Разные группы показаны отдельно; доли рассчитаны от итога раздела '+group.section+' ('+section.title+'). Итоги не складываются с подразделами.'));
     const table=node('table',''),head=table.createTHead().insertRow();for(const h of ['Группа','Отгрузка, млн руб.','Доля, %','Локализация'])head.append(node('th',h));
-    const body=table.createTBody();for(const g of groups.filter(g=>g.section===group.section)){const r=ManufacturingAtlas.calculate(combined,g.id,year,RegionalStats.sample).rows.get(chosen.key);const tr=body.insertRow();const button=node('button',g.title);button.type='button';button.onclick=()=>{$('rm-group').value=g.id;draw()};tr.insertCell().append(button);for(const v of [r?.value,r?.share,r?.localization])tr.insertCell().textContent=number(v)}
+    const body=table.createTBody();for(const g of groups.filter(g=>g.section===group.section)){const r=calculator.calculate(g.id,year).rows.get(chosen.key);const tr=body.insertRow();const button=node('button',g.title);button.type='button';button.onclick=()=>{$('rm-group').value=g.id;draw()};tr.insertCell().append(button);for(const v of [r?.value,r?.share,r?.localization])tr.insertCell().textContent=number(v)}
     const scroll=node('div','');scroll.className='table-scroll';scroll.append(table);detail.append(scroll,link('Открыть экономическую карту региона',current('economic-map.html',{'geo-region':chosen.code,'geo-year':year,'v-context-year':year,'v-context-region':chosen.code})));
     const sectionYears=years.filter(y=>combined.rows.some(r=>r.year===y&&groups.find(g=>g.id===r.group)?.section===group.section)).sort((a,b)=>a-b);
     if(sectionYears.length>=2){
@@ -405,7 +424,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
      const comparisonRows=[];
      for(const label of ['Группа','Отгрузка '+start+', млн руб.','Отгрузка '+end+', млн руб.','Изменение в текущих ценах, %','Изменение доли, п. п.','Изменение локализации'])h.append(node('th',label));
      for(const g of groups.filter(g=>g.section===group.section)){
-      const a=ManufacturingAtlas.calculate(combined,g.id,start,RegionalStats.sample).rows.get(chosen.key),b=ManufacturingAtlas.calculate(combined,g.id,end,RegionalStats.sample).rows.get(chosen.key),change=ManufacturingAtlas.changeBetween(a,b);
+      const a=calculator.calculate(g.id,start).rows.get(chosen.key),b=calculator.calculate(g.id,end).rows.get(chosen.key),change=ManufacturingAtlas.changeBetween(a,b);
       const tr=body.insertRow();tr.insertCell().textContent=g.title;
       for(const v of [a?.value,b?.value,change?.nominalChange,change?.shareDelta,change?.localizationDelta])tr.insertCell().textContent=number(v);
       comparisonRows.push([chosen.name,chosen.code,g.section,g.id,g.title,g.okved,start,end,a?.region,b?.region,a?.okato,b?.okato,a?.oktmo,b?.oktmo,a?.value,b?.value,a?.total,b?.total,a?.share,b?.share,a?.localization,b?.localization,a?.national,b?.national,a?.nationalTotal,b?.nationalTotal,change?.valueDelta,change?.nominalChange,change?.shareDelta,change?.localizationDelta,a?.edition,b?.edition,a?.sheet,b?.sheet,a?.row,b?.row,a?.totalRow,b?.totalRow,a?.nationalRow,b?.nationalRow,a?.nationalTotalRow,b?.nationalTotalRow,a?.raw_value,b?.raw_value,selected.data.source,selected.data.sha256,selected.sha256,manifest.data_fingerprint]);
@@ -417,7 +436,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
       ['Регион','ISO геометрии','Раздел ОКВЭД2','Группа','Наименование','Классы ОКВЭД2','Начальный год','Конечный год','Территория источника (начало)','Территория источника (конец)','ОКАТО (начало)','ОКАТО (конец)','ОКТМО (начало)','ОКТМО (конец)','Отгрузка начало, млн руб.','Отгрузка конец, млн руб.','Итог раздела начало, млн руб.','Итог раздела конец, млн руб.','Доля начало, %','Доля конец, %','Локализация начало','Локализация конец','Отгрузка РФ начало, млн руб.','Отгрузка РФ конец, млн руб.','Итог раздела РФ начало, млн руб.','Итог раздела РФ конец, млн руб.','Изменение отгрузки, млн руб.','Номинальное изменение, %','Изменение доли, п. п.','Изменение локализации','Издание начало','Издание конец','Файл начало','Файл конец','Строка начало','Строка конец','Строка итога начало','Строка итога конец','Строка РФ начало','Строка РФ конец','Строка итога РФ начало','Строка итога РФ конец','Исходное значение начало','Исходное значение конец','Источник','SHA-256 ZIP','SHA-256 JSON','Отпечаток манифеста'],...comparisonRows]);
      detail.append(download);
     }
-    const profile=ManufacturingAtlas.regionalProfile(combined,chosen.key,year,RegionalStats.sample);
+    const profile=calculator.regionalProfile(chosen.key,year);
     const panel=node('details','');panel.id='rm-all-profile';
     panel.append(node('summary','Полное промышленное досье: добыча, обработка и энергетика'));
     panel.append(node('p','Коэффициенты локализации рассчитаны отдельно внутри каждого раздела B, C или D. Значение выше 1 означает большую долю группы относительно структуры России. Это не оценка эффективности. Итоговые строки не считаются специализированными отраслями.'));
