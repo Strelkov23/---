@@ -38,6 +38,18 @@ class SectorTests(unittest.TestCase):
         self.assertEqual({x["id"] for x in profiles["machinery"]["rows"]},{"electronics"})
         workbook["years"][0]["rows"].append(obs("27","assets",12.1))
         with self.assertRaisesRegex(ValueError,"Неоднозначное"):p.finance_rows("machinery",workbook)
+    def test_baseline_comparison(self):
+        r=p.baseline_pair({"2021":0,"2022":3,"2024":-2,"2025":None,"2026":5,"2025-01":8},2025)
+        self.assertEqual(r,dict(state="paired",base_year=2021,base_value=0,latest_year=2024,latest_value=-2,closed_year=2025))
+        self.assertEqual(p.baseline_pair({"2024":2},2025)["state"],"no_baseline")
+        self.assertEqual(p.baseline_pair({"2021":2,"2025":True,"2024":float("nan")},2025)["state"],"no_later")
+        c,m,i,n=self.inputs()
+        c["NV.AGR.EMPL.KD"]["values"]={"2021":100,"2025":120,"2026":140}
+        profiles={x["id"]:x for x in p.create(c,m,i,n,closed_year=2025)}
+        row=next(x for x in profiles["agriculture"]["rows"] if x["id"]=="NV.AGR.EMPL.KD")
+        self.assertEqual(row["baseline_comparison"]["latest_value"],120)
+        industrial=next(x for x in profiles["manufacturing"]["rows"] if x["id"]=="c")
+        self.assertEqual(industrial["baseline_comparison"]["state"],"no_baseline")
     def test_missing_and_zero(self):
         c,m,i,n=self.inputs()
         c["NV.AGR.EMPL.KD"]["values"]={"2020":10,"2022":0}
