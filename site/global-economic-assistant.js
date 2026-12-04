@@ -1103,10 +1103,11 @@ function chatPerformanceNote(m){
  function serverChatFailureMessage(code){
   return ({daily_limit:"Дневной лимит облачного ИИ исчерпан. Лимит обновляется в 00:00 UTC.",rate_limited:"Слишком частые запросы. Попробуйте через минуту.",busy:"Облачный ИИ ограничил запросы. Причина лимита сервером не уточнена.",model_unavailable:"Облачная модель временно недоступна."})[code]||"Не удалось получить ответ облачного ИИ.";
  }
- async function requestServerChat(endpoint,question,{fetcher=globalThis.fetch,signal,maxTokens=420,knowledge=[],transcript=[],relevant=false,onText,approve,requireKnowledge=false}={}){
+ async function requestServerChat(endpoint,question,{fetcher=globalThis.fetch,signal,maxTokens=420,knowledge=[],transcript=[],relevant=false,onText,approve,requireKnowledge=false,allowedActions=[]}={}){
   const url=serverChatEndpoint(endpoint),q=typeof question==="string"?question.trim():"";
   if(!q||utf8Size(q)>4000||!Number.isInteger(maxTokens)||maxTokens<1||maxTokens>768)throw Error("Invalid question");
   if(signal?.aborted)return {state:"cancelled"};
+  if(!validDecisionActions(allowedActions)||(!requireKnowledge&&allowedActions.length))throw Error("Invalid allowed actions");
   const strict=requireKnowledge===true,plan=serverKnowledgePlan(q,knowledge,strict?[]:transcript,relevant,strict),stream=typeof onText==="function";
    if(requireKnowledge===true&&!plan.sources.length)return {state:"error",code:"no_evidence"};
    const body=JSON.stringify({messages:plan.messages,max_tokens:maxTokens,temperature:0.1,...(stream?{stream:true}:{})});
@@ -1130,8 +1131,14 @@ function chatPerformanceNote(m){
    if(typeof answer!=="string"||!answer.trim())return {state:"error",code:interrupted?"unavailable":"invalid"};
    const truncated=interrupted||answer.trim().length>6000||(strict?finishReason!=="stop":finishReason==="length"),formatMismatch=!chatFormatAudit(q,answer).passed;
    const visible=answer.trim().slice(0,6000),citationAudit=serverKnowledgeAudit(visible,plan.sources);
-   const strictAudit=strict?modelEvidenceAudit(visible,plan.sources):null;
+   const actionLines=[...visible.matchAll(/^Действие:\s*\[action-([a-z]+)\][ \t]*$/gmu)];
+   const actionIds=actionLines.map(m=>m[1]);
+   const validActions=actionIds.length<=3&&new Set(actionIds).size===actionIds.length&&actionIds.every(id=>allowedActions.includes(id));
+   // Only whole, locally authorized action lines are not evidence citations.
+   const evidenceText=validActions&&actionIds.length?visible.replace(/^Действие:\s*\[action-([a-z]+)\][ \t]*$/gmu,""):visible;
+   const strictAudit=strict?modelEvidenceAudit(evidenceText,plan.sources):null;
    if(strictAudit){
+    if(!validActions){strictAudit.passed=false;strictAudit.warnings.push("Недопустимые или повторяющиеся действия.");}
     const unknownUrls=archiveSourceAudit(visible,plan.sources).unknownUrls;
     if(unknownUrls.length){strictAudit.passed=false;strictAudit.warnings.push("В ответе обнаружены ссылки вне переданных карточек.");}
    }
@@ -4450,7 +4457,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",()
    const timer=setTimeout(()=>{expired=true;ac.abort();},95000);
    const failure=message=>{evidenceOutput.replaceChildren();add(evidenceOutput,"p",message);add(evidenceOutput,"p","Материалы сохранены. Можно получить сводку расчёта без облака или повторить анализ позже.");};
    try{
-    const r=await C.requestServerChat(endpoint,prepared.question,{signal:ac.signal,knowledge:prepared.cards,requireKnowledge:true,maxTokens:620,approve:p=>confirm("Передать "+p.sources.length+" из "+prepared.total+" карточек на "+p.endpoint+"? История чата и полный отчёт не передаются. Сервер может хранить запрос.\n"+p.sources.map(x=>x.title).join("\n"))});
+    const r=await C.requestServerChat(endpoint,prepared.question,{signal:ac.signal,knowledge:prepared.cards,requireKnowledge:true,allowedActions:prepared.actions||[],maxTokens:620,approve:p=>confirm("Передать "+p.sources.length+" из "+prepared.total+" карточек на "+p.endpoint+"? История чата и полный отчёт не передаются. Сервер может хранить запрос.\n"+p.sources.map(x=>x.title).join("\n"))});
     if(evidence!==prepared)return;
     evidenceOutput.replaceChildren();
     if(ac.signal.aborted){failure(expired?"Облачный ИИ не ответил вовремя.":"Анализ отменён.");return;}
