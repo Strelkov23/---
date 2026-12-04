@@ -102,6 +102,15 @@ with sync_playwright() as p:
         assert page.locator("#allocation-rows tr").count()==19
         page.locator("#allocation-budget").fill("1000")
         assert "opt-budget=1000" in page.locator("#allocation-deep").get_attribute("href")
+        page.locator("#allocation-sensitivity-pick").locator("xpath=ancestor::details").locator("summary").click()
+        page.locator("#allocation-sensitivity-pick").select_option("0")
+        page.locator("#allocation-sensitivity-step").fill("1")
+        page.locator("#allocation-sensitivity-run").click()
+        assert "Изменение условной цели" in page.locator("#allocation-sensitivity-status").inner_text()
+        assert not page.locator("#allocation-sensitivity-export").is_disabled()
+        page.locator("#allocation-sensitivity-step").fill("2")
+        assert page.locator("#allocation-sensitivity-export").is_disabled()
+
         page.wait_for_function("!document.getElementById('trajectory-run').disabled")
         page.locator("#trajectory-years").fill("2")
         page.locator("#trajectory-run").click()
