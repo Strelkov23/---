@@ -27,6 +27,21 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
    add(list,"li",(r.title||r.id)+" — "+(states[r.state]||r.state)+" · "+(r.next_check||"срок не указан")+(t?" · в очереди с "+t.first_observed.slice(0,10)+" · снимков подряд: "+t.snapshots:""));
   }
   if(!d.backlog.length)add(list,"li","Нет записей в очереди.");
+  if(d.source_tasks?.mode==="recommendations_only"&&Array.isArray(d.source_tasks.rows)){
+   const section=add(host,"section","");
+   add(section,"h3","Приоритетные задачи по источникам");
+   add(section,"p","Приоритет 1: "+d.source_tasks.counts["1"]+" · 2: "+d.source_tasks.counts["2"]+" · 3: "+d.source_tasks.counts["3"]+". Повторные снимки не равны числу неудачных запросов. Задачи не запускают новые загрузки.");
+   const details=add(section,"details","");add(details,"summary","Показать задачи и критерии проверки");
+   const tasks=add(details,"ol","");
+   const schedule={scheduled_later:"Срок ещё не наступил",due_or_elapsed:"Срок наступил или прошёл",unknown:"Срок не установлен"};
+   for(const t of d.source_tasks.rows){
+    const item=add(tasks,"li","");
+    add(item,"strong",t.title+" · приоритет "+t.priority);
+    add(item,"p",states[t.state]+" · "+t.snapshots+" снимков · "+schedule[t.schedule]+". "+t.action+".");
+    add(item,"p","Критерий: "+t.acceptance+".");
+   }
+   if(!d.source_tasks.rows.length)add(tasks,"li","Нет задач по источникам.");
+  }
   const history=$("history");history.replaceChildren();for(const b of d.history.slice(0,14))add(history,"li",b.time+" · "+(b.initial?"первичный снимок":("новые записи: ряды "+b.changes.series.added+", новости "+b.changes.news.added+", статьи "+b.changes.papers.added)));
   $("status").textContent="Память сверена с SHA-256 манифеста. Источники обновляются существующими загрузчиками по расписанию.";
  }catch(e){$("status").textContent="Память недоступна или не прошла проверку целостности."}
