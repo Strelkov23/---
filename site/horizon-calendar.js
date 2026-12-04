@@ -24,7 +24,7 @@ const HorizonCalendar=(()=>{
  function compare(m,p,solve,calculate){
   const variants=envelopes(p),total=sum(p.budgets),rows=[],S=Math.max(0,p.years-p.lag),productive=sum(p.budgets.slice(0,S));
   if(p.totalBudget!==undefined&&(!Number.isFinite(p.totalBudget)||p.totalBudget<0||p.totalBudget>cap*p.years))throw Error('Некорректный общий инвестиционный лимит');
-  const investmentLimit=Math.min(productive,p.totalBudget??productive);
+  const investmentLimit=Math.min(productive,p.totalBudget??productive),lateBudget=sum(p.budgets.slice(S)),excludedByTotalCap=productive-investmentLimit;
   variants.push({id:'optimized',title:'Оптимальное распределение в модели',budgets:Array(S).fill(cap).concat(p.budgets.slice(S)),totalBudget:investmentLimit});
   for(const v of variants){
    if(v.id!=='optimized'&&Math.abs(sum(v.budgets)-total)>1e-8*Math.max(1,total))throw Error('Несопоставимые бюджеты');
@@ -38,11 +38,11 @@ const HorizonCalendar=(()=>{
     }
     const spent=sum(r.rows.map(x=>x.investment));
     if(!Number.isFinite(spent)||spent<0||spent>investmentLimit+1e-6*Math.max(1,investmentLimit))throw Error('Нарушен общий лимит');
-    rows.push({...v,state:'calculated',beta:r.beta,upper:r.upper,gap:r.gap,spent,calendar:r.rows.map(x=>({period:x.period,budget:x.budget,investment:x.investment,commissioned:x.commissioned,target:x.target,actual:x.actual}))});
-   }catch{rows.push({...v,state:'unavailable',beta:null,upper:null,gap:null,spent:null,calendar:[]})}
+    rows.push({...v,state:'calculated',beta:r.beta,upper:r.upper,gap:r.gap,spent,unusedBudget:Math.max(0,investmentLimit-spent),calendar:r.rows.map(x=>({period:x.period,budget:x.budget,investment:x.investment,commissioned:x.commissioned,target:x.target,actual:x.actual}))});
+   }catch{rows.push({...v,state:'unavailable',beta:null,upper:null,gap:null,spent:null,unusedBudget:null,calendar:[]})}
   }
   const baseline=rows[0].beta;
-  return {scope:'conditional_equal_envelope_comparison',total,investmentLimit,eligiblePeriods:S,rows:rows.map(r=>({...r,deltaPP:baseline===null||r.beta===null?null:100*(r.beta-baseline)})),automaticSelection:false};
+  return {scope:'conditional_equal_envelope_comparison',total,productiveBudget:productive,lateBudget,excludedByTotalCap,investmentLimit,eligiblePeriods:S,rows:rows.map(r=>({...r,deltaPP:baseline===null||r.beta===null?null:100*(r.beta-baseline)})),automaticSelection:false};
  }
  return {envelopes,compare};
 })();

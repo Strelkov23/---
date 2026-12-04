@@ -140,3 +140,18 @@ assert.throws(()=>H.calculate(m,{...p,totalBudget:-1},R.solve));
  assert.ok(C.compare(m,inputs,R.solve,H.calculate).rows.every(x=>x.state==='calculated'));
  console.log('Investment calendar integrity: invalid receipts rejected, valid comparisons preserved');
 }
+
+// Synthetic budget accounting: distinguish late limits from unused usable funds.
+{
+ const C=require('./horizon-calendar.js');
+ const inputs={...p,spare:0,floors:[0,0,100],budgets:[20,10,7],depreciation:100,totalBudget:15};
+ const r=C.compare(m,inputs,R.solve,H.calculate);
+ near(r.total,37);near(r.productiveBudget,30);near(r.lateBudget,7);near(r.excludedByTotalCap,15);near(r.investmentLimit,15);
+ near(r.total,r.investmentLimit+r.excludedByTotalCap+r.lateBudget);
+ for(const row of r.rows){assert.equal(row.state,'calculated');near(row.spent+row.unusedBudget,r.investmentLimit);}
+ const zero=C.compare(m,{...inputs,lag:3},R.solve,H.calculate);
+ near(zero.productiveBudget,0);near(zero.lateBudget,37);near(zero.investmentLimit,0);
+ const missing=C.compare(m,inputs,R.solve,()=>{throw Error('test')});
+ assert.ok(missing.rows.every(row=>row.unusedBudget===null));
+ console.log('Investment budget accounting: productive, late, excluded and unused envelopes reconcile');
+}
