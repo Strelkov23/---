@@ -28,9 +28,11 @@ const RegionalStats=(()=>{
   return {n,mean,median,p10,p90,q1,q3,min:a[0],max:a[n-1],sd,cv:nonnegative&&mean>0?100*sd/mean:null,ratio:nonnegative&&p10>0?p90/p10:null,gini};
  }
  function panel(rows,years,balanced){
-  const sets=years.map(y=>sample(rows.filter(r=>r.year===y)));
-  const ids=sets.length?[...sets[0].out.keys()].filter(id=>sets.every(s=>s.out.has(id))):[];
-  return {common:ids.length,years:sets.map((s,i)=>{const entries=[...s.out.entries()].filter(([id])=>!balanced||ids.includes(id));return {year:years[i],entries,excluded:s.excluded,ambiguous:s.ambiguous,stats:stats(entries.map(([,r])=>r.value))}})};
+  const byYear=new Map(years.map(y=>[y,[]]));
+  for(const row of rows)if(byYear.has(row.year))byYear.get(row.year).push(row);
+  const sets=years.map(y=>sample(byYear.get(y)));
+  const ids=new Set(sets.length?[...sets[0].out.keys()].filter(id=>sets.every(s=>s.out.has(id))):[]);
+  return {common:ids.size,years:sets.map((s,i)=>{const entries=[...s.out.entries()].filter(([id])=>!balanced||ids.has(id));return {year:years[i],entries,excluded:s.excluded,ambiguous:s.ambiguous,stats:stats(entries.map(([,r])=>r.value))}})};
  }
  function pearson(pairs){
   if(pairs.length<3)return null;
