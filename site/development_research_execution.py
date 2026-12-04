@@ -546,3 +546,29 @@ def validate(result,queue,manifest):
     if result["counts"]!={k:sum(r["state"]==k for r in result["rows"]) for k in ("evidence_found","not_configured","inputs_unavailable","no_match")}:
         raise ValueError("Invalid execution counts")
     return True
+
+
+def release_preflight(public):
+    """Check all configured research routes on the newly built archive.
+    This is not a scenario receipt and must never be published or adopted.
+    The later browser replay remains mandatory.
+    """
+    import provenance
+    manifest=json.loads((Path(public)/"data-manifest.json").read_text(encoding="utf-8"))
+    if manifest.get("schema")!=provenance.SCHEMA or provenance.fingerprint(manifest["files"])!=manifest["data_fingerprint"]:
+        raise ValueError("Invalid preflight manifest")
+    tasks=sorted(set(CODES)|set(CONTEXT_TASKS)|CORPORATE_TASKS)
+    queue={"fingerprint":manifest["data_fingerprint"],"tasks":[{"id":key} for key in tasks]}
+    report=execute(public,manifest,queue)
+    validate(report,queue,manifest)
+    # Discovery and normalized observations are required build products.
+    if any(not any(s["name"]==name and s["state"]=="verified" for s in report["sources"]) for name in (WDI,OBS)):
+        raise ValueError("Required research archive input unavailable")
+    return {"routes":len(tasks),"counts":report["counts"],"acquisition":report["acquisition"]}
+
+if __name__=="__main__":
+    import argparse
+    parser=argparse.ArgumentParser(description="Research archive release preflight")
+    parser.add_argument("--preflight",type=Path,required=True)
+    args=parser.parse_args()
+    print("Research release preflight:",json.dumps(release_preflight(args.preflight),ensure_ascii=False))
