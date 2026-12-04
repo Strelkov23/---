@@ -5,6 +5,7 @@ import json,re,html
 from datetime import datetime,timedelta
 from urllib.parse import quote,urlencode
 from urllib.error import HTTPError
+from email.utils import parsedate_to_datetime
 import provenance
 from source_transport import download
 from openalex_access import normalize
@@ -21,10 +22,26 @@ TOPICS=(
  ("agriculture","Аграрная экономика",'"agricultural economics" OR "food security" OR "аграрная экономика"'),
  ("forecast","Прогнозирование",'"economic forecasting" OR "macroeconomic forecasting" OR "экономическое прогнозирование"'),
 )
+LEGACY_IDS={r[0] for r in TOPICS}
+TOPICS+=(
+ ("value","Стоимость, цены и затраты",'"labor theory of value" OR "cost accounting" OR "price formation" OR "трудовая стоимость"'),
+ ("optimization","Оптимизация и исследование операций",'"economic optimization" OR "operations research" OR "linear programming"'),
+ ("investment","Инвестиции и основные фонды",'"capital accumulation" OR "fixed capital" OR "investment efficiency"'),
+ ("energy","Энергетическая экономика",'"energy economics" OR "energy efficiency" OR "энергетическая экономика"'),
+ ("trade","Международная торговля",'"international trade" OR "trade policy" OR "внешняя торговля"'),
+ ("public","Государственные финансы",'"public finance" OR "fiscal policy" OR "бюджетная политика"'),
+ ("innovation","Инновации и научная политика",'"innovation economics" OR "research and development" OR "инновационная экономика"'),
+ ("logistics","Логистика и производственные цепочки",'"supply chain" OR "industrial logistics" OR "цепочки поставок"'),
+ ("social","Социальная экономика и неравенство",'"income inequality" OR "social policy" OR "экономическое неравенство"'),
+ ("enterprise","Экономика предприятий",'"firm productivity" OR "enterprise economics" OR "экономика предприятия"'),
+ ("demography","Демография и рынок труда",'"labor market" OR "population economics" OR "рынок труда"'),
+ ("econometrics","Эконометрика и эмпирические методы",'"econometric analysis" OR "causal inference" OR "эконометрический анализ"'),
+)
 TOPIC_IDS={r[0] for r in TOPICS}
 LIMIT=30
-MAX=6000
+MAX=12000
 PAGES=20
+DAILY_REQUESTS=3
 def time(s):
     v=datetime.fromisoformat(s.replace("Z","+00:00"))
     if v.tzinfo is None:raise ValueError("No timezone")
@@ -67,34 +84,57 @@ def parse(raw,topic,page,stamp):
 def blank():
     return dict(schema=1,note=NOTE,built=None,checked=None,next_topic=0,cursors={k:1 for k in TOPIC_IDS},checks={},rows={},dropped=0)
 def validate(d):
-    if d.get("schema")!=1 or d.get("note")!=NOTE or type(d["next_topic"])!=int or not 0<=d["next_topic"]<len(TOPICS) or set(d["cursors"])!=TOPIC_IDS or any(type(p)!=int or not 1<=p<=PAGES for p in d["cursors"].values()) or len(d["rows"])>MAX:raise ValueError("Invalid catalogue")
+    ids=set(d["cursors"])
+    if d.get("schema")!=1 or d.get("note")!=NOTE or ids not in (LEGACY_IDS,TOPIC_IDS) or type(d["next_topic"])!=int or not 0<=d["next_topic"]<len(ids) or any(type(p)!=int or not 1<=p<=PAGES for p in d["cursors"].values()) or len(d["rows"])>MAX:raise ValueError("Invalid catalogue")
     if d["checked"]:time(d["checked"])
-    if not set(d["checks"])<=TOPIC_IDS:raise ValueError("Invalid checks")
+    if d.get("retry_at"):time(d["retry_at"])
+    if not set(d["checks"])<=ids:raise ValueError("Invalid checks")
     for k,r in d["rows"].items():
-        if not re.fullmatch(r"[a-f0-9]{32}",k) or r["url"]!="https://doaj.org/article/"+k or not isinstance(r["title"],str) or not r["title"] or type(r["year"])!=int or not 1900<=r["year"]<=2100 or r["doi"] and normalize(r["doi"])!=r["doi"] or not r["topics"] or not set(r["topics"])<=TOPIC_IDS:raise ValueError("Invalid article")
+        if not re.fullmatch(r"[a-f0-9]{32}",k) or r["url"]!="https://doaj.org/article/"+k or not isinstance(r["title"],str) or not r["title"] or type(r["year"])!=int or not 1900<=r["year"]<=2100 or r["doi"] and normalize(r["doi"])!=r["doi"] or not r["topics"] or not set(r["topics"])<=ids:raise ValueError("Invalid article")
         time(r["updated"]);time(r["seen"])
     return d
+def retry_deadline(stamp,header):
+    # Respect longer provider cooldowns; never retry inside the daily window.
+    now=time(stamp);deadline=now+timedelta(days=1)
+    if header:
+        try:
+            candidate=now+timedelta(seconds=int(header)) if header.strip().isdigit() else parsedate_to_datetime(header)
+            if candidate.tzinfo is not None:deadline=max(deadline,candidate)
+        except (ValueError,TypeError,OverflowError,AttributeError):pass
+    return deadline.isoformat()
+
 def advance(d,stamp,refresh,request=fetch):
     validate(d);time(stamp);d["built"]=stamp
-    if not refresh or d["checked"] and time(stamp)-time(d["checked"])<timedelta(hours=24):return d
-    topic=TOPICS[d["next_topic"]][0];page=d["cursors"][topic];d["checked"]=stamp
-    d["next_topic"]=(d["next_topic"]+1)%len(TOPICS)
-    prev=d["checks"].get(topic,{})
-    try:
-        batch,total,skipped=parse(request(topic,page),topic,page,stamp)
-        for k,r in batch.items():
-            prior=d["rows"].get(k)
-            if prior:
-                merged=sorted(set(prior["topics"]+r["topics"]))
-                if time(prior["updated"])>time(r["updated"]):r=dict(prior)
-                r["topics"]=merged
-            d["rows"][k]=r
-        d["cursors"][topic]=1 if page>=PAGES or page*LIMIT>=total else page+1
-        d["checks"][topic]=dict(status="ok",checked=stamp,success=stamp,page=page,returned=len(batch),skipped=skipped,total_reported=total)
-    except HTTPError as exc:
-        d["checks"][topic]=dict(status="deferred" if exc.code in (401,403,429) else "error",checked=stamp,success=prev.get("success"),page=page)
-    except Exception:
-        d["checks"][topic]=dict(status="error",checked=stamp,success=prev.get("success"),page=page)
+    # Append new topics without resetting historic rows, checks or old cursors.
+    for key in TOPIC_IDS:d["cursors"].setdefault(key,1)
+    if not refresh or d["checked"] and time(stamp)-time(d["checked"])<timedelta(hours=24):return validate(d)
+    if d.get("retry_at") and time(stamp)<time(d["retry_at"]):return validate(d)
+    d.pop("retry_at",None)
+    d["checked"]=stamp
+    for _ in range(DAILY_REQUESTS):
+        topic=TOPICS[d["next_topic"]][0];page=d["cursors"][topic]
+        d["next_topic"]=(d["next_topic"]+1)%len(TOPICS)
+        prev=d["checks"].get(topic,{})
+        try:
+            batch,total,skipped=parse(request(topic,page),topic,page,stamp)
+            for k,r in batch.items():
+                prior=d["rows"].get(k)
+                if prior:
+                    merged=sorted(set(prior["topics"]+r["topics"]))
+                    if time(prior["updated"])>time(r["updated"]):r=dict(prior)
+                    r["topics"]=merged
+                d["rows"][k]=r
+            d["cursors"][topic]=1 if page>=PAGES or page*LIMIT>=total else page+1
+            d["checks"][topic]=dict(status="ok",checked=stamp,success=stamp,page=page,returned=len(batch),skipped=skipped,total_reported=total)
+        except HTTPError as exc:
+            deferred=exc.code in (401,403,429,503)
+            d["checks"][topic]=dict(status="deferred" if deferred else "error",checked=stamp,success=prev.get("success"),page=page)
+            if deferred:
+                d["retry_at"]=retry_deadline(stamp,exc.headers.get("Retry-After") if exc.headers else None)
+                break
+        except Exception:
+            d["checks"][topic]=dict(status="error",checked=stamp,success=prev.get("success"),page=page)
+            break
     order=sorted(d["rows"].items(),key=lambda x:(x[1]["updated"],x[0]),reverse=True)
     d["dropped"]+=max(0,len(order)-MAX);d["rows"]=dict(order[:MAX]);return validate(d)
 def publish(out,previous,stamp,refresh):
@@ -108,7 +148,7 @@ def publish(out,previous,stamp,refresh):
     return d
 def render(d):
     e=lambda v:html.escape(str(v),quote=True)
-    parts=['<section class="mast"><h1>Открытые научные публикации</h1><p>'+e(NOTE)+'</p><p><a href="https://doaj.org/">Directory of Open Access Journals</a> · <a href="papers.html">Основной научный каталог</a> · <a href="'+FILE+'">Метаданные JSON</a></p><p>Записей в дополнительном архиве: '+e(len(d["rows"]))+'</p></section><section><h2>Покрытие тем и история запросов</h2><div class="table-scroll"><table><thead><tr><th>Тема</th><th>Записей</th><th>Последняя проверка</th><th>Последний успех</th><th>Состояние</th></tr></thead><tbody>']
+    parts=['<section class="mast"><h1>Открытые научные публикации</h1><p>'+e(NOTE)+'</p><p><a href="https://doaj.org/">Directory of Open Access Journals</a> · <a href="papers.html">Основной научный каталог</a> · <a href="'+FILE+'">Метаданные JSON</a></p><p>Записей DOAJ в дополнительном архиве: '+e(len(d["rows"]))+' · Уникальных известных DOI: '+e(len({r["doi"] for r in d["rows"].values() if r["doi"]}))+'</p><p>Тем: '+e(len(TOPICS))+' · До '+e(DAILY_REQUESTS)+' страниц по '+e(LIMIT)+' записей за суточный цикл. Это лимит запросов, не гарантированный прирост. Следующая разрешённая попытка после ограничения: '+e(d.get("retry_at") or "по расписанию")+'.</p></section><section><h2>Покрытие тем и история запросов</h2><div class="table-scroll"><table><thead><tr><th>Тема</th><th>Записей</th><th>Последняя проверка</th><th>Последний успех</th><th>Состояние</th></tr></thead><tbody>']
     labels={"ok":"Получено","deferred":"Ограничение доступа","error":"Недоступно","waiting":"Ожидает проверки"}
     for k,title,_ in TOPICS:
         c=d["checks"].get(k,{})

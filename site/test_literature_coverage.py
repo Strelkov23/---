@@ -50,3 +50,55 @@ class Coverage(unittest.TestCase):
             path.write_text("journal,issn,records\nЖ,1234-5678,1\n",encoding="utf-8")
             with self.assertRaises(ValueError):p.verify_csv(path,p.REGISTRY_FIELDS,d["registry_journals"])
         self.assertIn("literature-journals.csv",p.render(d))
+
+    def test_exact_doi_inventory(self):
+        import literature_identity as I
+        main={"articles":[dict(doi="10.1234/abc",title="Economic growth",published="2025-01",journal="J")]}
+        doaj={"rows":{"a":dict(doi="10.1234/ABC",title="Economic Growth",year=2025,journal="J"),"b":dict(doi="https://doi.org/10.1234/abc",title="Other title",year=2024,journal="J"),"c":dict(doi="",title="Economic growth",year=2025,journal="J"),"d":dict(doi="",title="Economic growth",year=2025,journal="J")}}
+        d=I.inventory(main,doaj)
+        self.assertEqual(d["counts"],dict(crossref=1,doaj=4,europepmc=0,known_doi=1,without_doi=2,shared_doi=1,repeated_doi_records=2,metadata_review=1))
+        self.assertEqual(len(d["records"][0]["refs"]),3)
+        self.assertTrue(d["records"][0]["year_variation"])
+        self.assertIn("10.1234/abc",I.render(d))
+        self.assertEqual(I.inventory({"articles":[]},{"rows":{}})["counts"]["known_doi"],0)
+
+    def test_health_economics_acquisition(self):
+        import json
+        from datetime import datetime,timedelta
+        import health_economics as H
+        stamp="2026-12-04T00:00:00+00:00"
+        def payload(source="MED"):
+            return json.dumps(dict(hitCount=100,nextCursorMark="next",resultList={"result":[dict(source=source,id="12345",title="Health economics",pubYear="2025",journalTitle="J",authorString="A",doi="10.1234/TEST",abstract="Not copied")]})).encode()
+        calls=[]
+        def fetch(topic,cursor):calls.append((topic,cursor));return payload()
+        d=H.advance(H.blank(),stamp,False,fetch)
+        self.assertEqual(calls,[])
+        H.advance(d,stamp,True,fetch)
+        H.advance(d,stamp,True,fetch)
+        self.assertEqual(calls,[("health","*")])
+        self.assertEqual(d["rows"]["12345"]["doi"],"10.1234/test")
+        self.assertNotIn("abstract",d["rows"]["12345"])
+        self.assertEqual(d["cursors"]["health"],"next")
+        H.advance(d,(datetime.fromisoformat(stamp)+timedelta(days=1)).isoformat(),True,fetch)
+        self.assertEqual(d["rows"]["12345"]["topics"],["expenditure","health"])
+        with self.assertRaises(ValueError):H.parse(payload("PPR"),"health","*",stamp)
+        self.assertIn("europepmc.org/article/MED/12345",H.render(d))
+
+    def test_three_catalogue_fasp_leads(self):
+        import literature_identity as I
+        import fasp_literature as F
+        main={"articles":[dict(doi="10.1234/abc",title="Input-output model",published="2025",journal="J")]}
+        doaj={"rows":{"a":dict(doi="10.1234/ABC",title="Input-output model",year=2025,journal="J")}}
+        health={"rows":{"123":dict(doi="10.1234/abc",title="Input-output model",year=2025,journal="J"),"124":dict(doi="10.1234/health",title="Health economics",year=2026,journal="J"),"125":dict(doi="",title="Health economics",year=2026,journal="J")}}
+        identity=I.inventory(main,doaj,health)
+        self.assertEqual(identity["counts"]["known_doi"],2)
+        self.assertEqual(identity["counts"]["repeated_doi_records"],2)
+        self.assertEqual(identity["counts"]["without_doi"],1)
+        self.assertEqual(identity["counts"]["europepmc"],3)
+        tasks={r["id"]:r for r in F.collect(identity)["tasks"]}
+        self.assertEqual(tasks["balance"]["matched_doi"],1)
+        self.assertEqual(tasks["health"]["matched_doi"],1)
+        self.assertEqual(tasks["balance"]["candidates"][0]["sources"],["crossref","doaj","europepmc"])
+        self.assertTrue(all(r["model_admission"]=="not_admitted" for r in tasks.values()))
+        self.assertEqual(tasks["prices"]["matched_doi"],0)
+        self.assertIn("10.1234/abc",F.render(F.collect(identity)))
