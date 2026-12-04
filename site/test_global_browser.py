@@ -856,6 +856,26 @@ with sync_playwright() as p:
         assert resource["model"]=="resource" and resource["result"]["direct"]<=10+1e-6
         assert resource["result"]["imports"]<=100+1e-6 and resource["result"]["gap"]<=1e-5
 
+        page.locator("#mx-model").select_option("technology")
+        page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
+        for key,value in {"group":"0","supplier":"0","buyer":"0"}.items():
+            page.locator("#mx-"+key).select_option(value)
+        page.locator("#mx-amount").fill("10")
+        page.locator("#mx-pct").fill("0")
+        page.locator("#mx-run").click()
+        assert "Расчёт выполнен" in page.locator("#mx-status").inner_text()
+        assert page.locator("#mx-result tbody tr").count()==19
+        with page.expect_download() as technology_download:
+            page.locator("#mx-export").click()
+        technology=json.loads(technology_download.value.path().read_text(encoding="utf-8"))
+        assert technology["model"]=="technology"
+        assert abs(technology["result"]["totalImpact"])<1e-7
+        page.locator("#mx-pct").fill("101")
+        assert page.locator("#mx-export").is_disabled()
+        page.locator("#mx-run").click()
+        assert "Расчёт отклонён" in page.locator("#mx-status").inner_text()
+
+
         page.goto("http://localhost:8765/forecast.html",wait_until="load")
         page.wait_for_function("document.querySelector('#fm-status').textContent!=='Загрузка…'",timeout=45000)
         multivariate=json.loads(Path("forecast.json").read_text(encoding="utf-8"))["multivariate"]
