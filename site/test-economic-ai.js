@@ -17,8 +17,8 @@ const assert=require("node:assert/strict");const ai=require("./economic-ai.js");
 
 
 {
- const H=require('./modeling-agent.js'),task={id:'trade',year:2025,state:'prepare_assumptions',models:['capital']},model={id:'capital',state:'needs_assumptions'},route={model:'capital',state:'prepare_assumptions',arithmetic:'reproduced',blockers:[]};
- const coord={schema:1,rows:[{id:task.id,year:task.year,routes:[route]}]};
+ const H=require('./modeling-agent.js'),task={id:'trade',year:2025,diagnostic:'Synthetic diagnostic',question:'Synthetic question',source_codes:['TEST'],state:'prepare_assumptions',models:['capital']},model={id:'capital',title:'Synthetic model',href:'scenario.html',limit:'Conditional experiment',state:'needs_assumptions'},route={model:'capital',title:model.title,href:model.href,limit:model.limit,state:'prepare_assumptions',arithmetic:'reproduced',blockers:[]};
+ const coord={schema:1,rows:[{id:task.id,year:task.year,title:task.diagnostic,question:task.question,source_codes:task.source_codes,routes:[route]}]};
  assert.equal(H.gate(task,model,coord).ready,true);
  assert.equal(H.gate(null,model,null).ready,true);
  assert.equal(H.gate(task,model,null).ready,false);
