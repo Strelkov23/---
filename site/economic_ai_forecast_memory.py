@@ -35,7 +35,7 @@ def validate(d):
         if r["first_actual"] is None:
             if r["first_seen"] is not None:raise ValueError("Missing first fact")
         elif not finite(r["first_actual"]) or not time_ok(r["first_seen"]) or clock(r["first_seen"])<clock(r["issued"]) or before(r["first_seen"],r["target"]):raise ValueError("Invalid first fact")
-        if r["latest_actual"] is not None and not finite(r["latest_actual"]):raise ValueError("Invalid revised fact")
+        if r["latest_actual"] is not None and (r["first_actual"] is None or not finite(r["latest_actual"])):raise ValueError("Invalid revised fact")
     return len(d["rows"])
 def summarize(rows):
     groups=defaultdict(list)
@@ -58,12 +58,13 @@ def summarize(rows):
                           mean_absolute_revision=sum(abs(r["latest_actual"]-r["first_actual"]) for r in paired)/count)
         result.append(dict(code=code,source=source,unit=unit,horizon=h,n=n,mae=mae,naive_mae=naive,better_than_naive=mae<naive,range_hits=sum(r["low"]<=r["first_actual"]<=r["high"] for r in xs),status="small_sample" if n<10 else "diagnostic",revision=revision))
     return result
-def advance(d,current,stamp,record_new=True):
-    validate(d)
+def check_build_time(d,stamp):
     now=clock(stamp)
-    # Reject time reversal before modifying the first-observation ledger.
     if d["built"] is not None and now<clock(d["built"]):raise ValueError("Forecast build time moved backwards")
     if any(clock(r["issued"])>now or r["first_seen"] is not None and clock(r["first_seen"])>now for r in d["rows"]):raise ValueError("Forecast history is newer than build")
+def advance(d,current,stamp,record_new=True):
+    validate(d)
+    check_build_time(d,stamp)
     known={};new=[]
     for s in current["series"]:
         key=(s["code"],s["source"],s["unit"])
@@ -99,9 +100,13 @@ def publish(out,previous,stamp,refresh):
         manifest=read(previous/"data-manifest.json")
         if provenance.file_info(path)!=manifest["files"].get(FILE):raise ValueError("Forecast memory checksum mismatch")
         d=read(path)
+    validate(d)
+    if d["summary"]!=summarize(d["rows"]):raise ValueError("Forecast memory summary does not match archived observations")
     # Offline builds do not create or score historical forecasts as if published.
     if refresh:d=advance(d,read(out/"forecast.json"),stamp)
-    else:d["built"]=stamp
+    else:
+        check_build_time(d,stamp)
+        d["built"]=stamp
     validate(d)
     (out/FILE).write_text(json.dumps(d,ensure_ascii=False,allow_nan=False,separators=(",",":")),encoding="utf-8")
     return d
