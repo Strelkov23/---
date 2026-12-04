@@ -817,6 +817,18 @@ with sync_playwright() as p:
         result=json.loads(executed.value.path().read_text(encoding="utf-8"))
         assert result["kind"]=="executed_model" and result["model"]=="balance"
         assert result["parameters"]["amount"]==10 and len(result["source"]["sha256"])==64
+        page.locator("#model-executor details").locator("summary").click()
+        replay=page.locator("#mx-replay-file")
+        replay.set_input_files({"name":"executed.json","mimeType":"application/json","buffer":json.dumps(result).encode()})
+        page.wait_for_function("document.querySelector('#mx-replay-status').textContent.includes('Результат воспроизведён')",timeout=45000)
+        changed=json.loads(json.dumps(result));changed["summary"][0][1]+=1
+        replay.set_input_files({"name":"changed.json","mimeType":"application/json","buffer":json.dumps(changed).encode()})
+        page.wait_for_function("document.querySelector('#mx-replay-status').textContent.includes('Результат не воспроизведён')",timeout=45000)
+        changed["fingerprint"]="0"*64
+        replay.set_input_files({"name":"other-snapshot.json","mimeType":"application/json","buffer":json.dumps(changed).encode()})
+        page.wait_for_function("document.querySelector('#mx-replay-status').textContent.includes('Редакция данных отличается')",timeout=45000)
+        assert page.locator("#mx-amount").input_value()=="10"
+
         page.locator("#mx-model").select_option("price")
         page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
         assert page.locator("#mx-export").is_disabled()
