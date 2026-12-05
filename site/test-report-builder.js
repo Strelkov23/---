@@ -7,3 +7,15 @@ assert.equal(R.describe(rows,{...p,start:'2021'}).delta,null);
 assert.throws(()=>R.describe(rows,{...p,start:'2020-01',end:'2023-01'}));assert.throws(()=>R.describe(rows,{...p,territory:'X'}));assert.throws(()=>R.describe(rows.map(x=>({...x,kind:'Цель'})),p));
 assert.equal(R.bibliography([{title:'A',url:'https://a.example'},{title:'A2',url:'https://a.example'},{title:'X',url:'javascript:alert(1)'}]).length,1);
 console.log('Report builder: exact endpoints, coverage, missing data, source selection passed');
+
+{
+ const fingerprint='a'.repeat(64),eligible=['wdi:A','wdi:B'];
+ const settings={schema:1,kind:'report_settings',data_fingerprint:fingerprint,title:' Test ',start:'2020',end:'2024',territory:'Россия',ids:['wdi:A','wdi:B'],note:'Interpretation',bibliography:true,confirmed:true,result:{invented:1}};
+ const restored=R.draft(settings,fingerprint,eligible);
+ assert.equal(restored.title,'Test');assert.deepEqual(restored.ids,settings.ids);assert.notEqual(restored.ids,settings.ids);
+ assert.equal(restored.note,'Interpretation');assert.equal(restored.bibliography,true);
+ assert.ok(!('confirmed' in restored)&&!('result' in restored));
+ for(const patch of [{schema:2},{kind:'executed_report'},{data_fingerprint:'b'.repeat(64)},{ids:[]},{ids:['wdi:A','wdi:A']},{ids:['wdi:Z']},{ids:Array(9).fill('wdi:A')},{start:'2025'},{end:'2024-01'},{title:' '},{note:'x'.repeat(20001)},{bibliography:'true'}])assert.throws(()=>R.draft({...settings,...patch},fingerprint,eligible));
+ assert.throws(()=>R.draft(settings,'bad',eligible));
+}
+console.log('Report settings: exact snapshot, validated inputs, no stored confirmation or result');
