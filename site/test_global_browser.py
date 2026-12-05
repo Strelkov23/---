@@ -874,10 +874,24 @@ with sync_playwright() as p:
         spec=json.loads(model_spec.value.path().read_text(encoding="utf-8"))
         assert spec["status"]=="draft_not_executed" and spec["model"]=="balance"
         assert len(spec["source_inputs"])==1 and len(spec["source_inputs"][0]["sha256"])==64
+        assert page.locator("#ma-execute").is_enabled()
+        page.locator("#mx-model").select_option("price")
+        page.wait_for_function("!document.querySelector('#mx-run').disabled")
+        page.locator("#mx-example").click()
+        page.locator("#mx-run").click()
+        assert page.locator("#mx-export").is_enabled()
+        page.locator("#ma-execute").click()
+        page.wait_for_function("document.querySelector('#mx-status').textContent.includes('Выбрана упрощённая модель')")
+        assert page.locator("#mx-model").input_value()=="balance"
+        assert page.locator("#mx-group").input_value()==""
+        assert page.locator("#mx-amount").input_value()==""
+        assert page.locator("#mx-export").is_disabled()
+        assert page.locator("#mx-result tbody tr").count()==0
         page.locator("#ma-task").select_option("trade")
         assert page.locator("#ma-model option").count()==2
         assert page.locator("#ma-export").is_disabled()
         assert page.locator("#ma-assumptions").input_value()==""
+        assert page.locator("#ma-execute").is_disabled()
         page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
         page.locator("#mx-run").click()
         assert "Проверьте поле: Группа" in page.locator("#mx-status").inner_text()
