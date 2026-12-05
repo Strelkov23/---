@@ -941,7 +941,9 @@ with sync_playwright() as p:
         page.locator("#mx-residualShock").fill("10")
         page.locator("#mx-passThrough").fill("100")
         page.locator("#mx-run").click()
-        assert "Индекс корзины: 110" in page.locator("#mx-result").inner_text()
+        price_card=page.locator("#mx-result .mx-summary>div").filter(has=page.get_by_text("Индекс корзины",exact=True))
+        assert price_card.count()==1
+        assert price_card.locator("dd").inner_text()=="110"
         page.locator("#mx-passThrough").fill("101")
         assert page.locator("#mx-export").is_disabled() and page.locator("#mx-export-csv").is_disabled()
         page.locator("#mx-run").click()
