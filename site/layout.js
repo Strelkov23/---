@@ -76,6 +76,19 @@ if(typeof module!=='undefined')module.exports=MapViewport;
  }
  function start(){
   const main=document.querySelector('main');if(!main)return;
+
+  // Preserve direct links to controls inside compact disclosure panels.
+  const reveal=hash=>{
+   if(!hash||hash==='#')return null;
+   let id;try{id=decodeURIComponent(hash.slice(1))}catch{return null}
+   const target=document.getElementById(id);if(!target||!main.contains(target))return null;
+   for(let p=target;p&&p!==main;p=p.parentElement)if(p.matches('details.home-fold'))p.open=true;
+   return target;
+  };
+  main.addEventListener('click',e=>{const a=e.target.closest?.('a[href^="#"]');if(a)reveal(a.hash);},true);
+  const revealLocation=()=>{const target=reveal(location.hash);if(target)requestAnimationFrame(()=>target.scrollIntoView({block:'start'}));};
+  if(main.querySelector('.home-fold')){window.addEventListener('hashchange',revealLocation);revealLocation();}
+
   const tools=main.querySelector('.atlas-tools');
   if(tools){for(const section of main.querySelectorAll(':scope > section:not(.mast)')){if(!section.id)continue;const link=document.createElement('a');link.className='atlas-back';link.href='#atlas-tools';link.textContent='↑ К инструментам страницы';section.append(link)}}
   const index=main.querySelector('#v-section-index');

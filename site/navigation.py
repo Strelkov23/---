@@ -209,7 +209,13 @@ def secondary(page):
     more='<details class="section-more"><summary>Все инструменты раздела ('+str(len(items))+')</summary><div>'+links(rest)+'</div></details>' if rest else ''
     return '<nav class="section-nav" aria-label="Раздел '+escape(label,quote=True)+'"><span>Раздел: '+a(key+".html",label,page==key+".html")+'</span><div>'+links(quick)+'</div>'+more+'</nav>'
 def cards():
-    return '<section class="section-directory" aria-label="Разделы портала"><h2>Выберите направление работы</h2><div class="portal-grid">'+''.join('<article><h3>'+a(g[0]+".html",g[1])+'</h3><p>'+escape(g[2])+'</p><p class="portal-quick">'+ ' · '.join(a(h,t) for h,t,_ in ordered_items(g)[:2])+'</p></article>' for g in GROUPS)+'</div></section>'
+    # The section catalogue is the first decision on the home page.
+    cards=[]
+    for i,g in enumerate(GROUPS,1):
+        key,label,description,_=g
+        quick=ordered_items(g)[:2]
+        cards.append('<article><a class="portal-card-main" href="'+escape(key)+'.html"><span class="portal-card-number">'+f'{i:02d}'+'</span><h3>'+escape(label)+'</h3><span>'+escape(description)+'</span><strong>Открыть раздел →</strong></a><div class="portal-card-links">'+''.join(a(h,t) for h,t,_ in quick)+'</div></article>')
+    return '<section id="home-directory" class="section-directory home-directory" aria-label="Разделы портала"><h2>Разделы сайта</h2><p>Выберите направление. В каждом разделе — полный список инструментов и поиск по ним.</p><div class="portal-grid">'+''.join(cards)+'</div></section>'
 def publish(page):
     for group in GROUPS:
         key,label,desc,_=group
