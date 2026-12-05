@@ -189,14 +189,24 @@ const DataRegistry=(()=>{
   if(!ids.length||ids.length>8||new Set(ids).size!==ids.length||ids.some(id=>!allowed.has(id)))throw Error('Передайте от одного до восьми доступных рядов без повторений');
   return ids;
  }
- function reportHref(ids,fingerprint,snapshot=''){
+ // Comparison handoff is a calendar scope, never an assertion of paired-sample equivalence.
+ function reportComparisonScope(query,ids){
+  const q=new URLSearchParams(query),keys=['compare_from','compare_to'];
+  if(!keys.some(k=>q.has(k)))return null;
+  if(!Array.isArray(ids)||ids.length!==2||ids.some(id=>!/^wdi:[A-Za-z0-9._-]+$/.test(id))||keys.some(k=>q.getAll(k).length!==1))throw Error('Некорректный перенос периода сравнения');
+  const start=q.get(keys[0]),end=q.get(keys[1]);
+  if(!/^\d{4}$/.test(start)||!/^\d{4}$/.test(end)||Number(start)<1991||Number(start)>Number(end)||Number(end)-Number(start)>2400)throw Error('Недопустимый период сравнения');
+  return {start,end,territory:'Россия'};
+ }
+ function reportHref(ids,fingerprint,snapshot='',scope=null){
   if(!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!id||id.length>200))throw Error('Некорректные идентификаторы');
   const q=new URLSearchParams();ids.forEach(id=>q.append('series',id));q.set('fingerprint',fingerprint);
   reportTransfer(q,fingerprint,ids);
   if(snapshot){if(!/^[a-f0-9]{40}$/i.test(snapshot))throw Error('Некорректная архивная редакция');q.set('snapshot',snapshot);}
+  if(scope!==null){q.set('compare_from',scope.start);q.set('compare_to',scope.end);reportComparisonScope(q,ids);}
   return 'report-builder.html?'+q.toString();
  }
- return {normalize,filter,observations,periodCoverage,changeSignal,signalBoard,signalClusters,sectorSignals,signalReport,signalKnowledge,historyEntry,appendHistory,compareHistory,reportEligible,reportTransfer,reportHref};
+ return {normalize,filter,observations,periodCoverage,changeSignal,signalBoard,signalClusters,sectorSignals,signalReport,signalKnowledge,historyEntry,appendHistory,compareHistory,reportEligible,reportTransfer,reportHref,reportComparisonScope};
 })();
 if(typeof module!=='undefined')module.exports=DataRegistry;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
