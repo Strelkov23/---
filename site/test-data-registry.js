@@ -180,3 +180,15 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  assert.equal(R.reportEligible(row),true);
  for(const patch of [{count:0},{group:'forecast'},{frequency:'дневная'},{measurement_kind:'Цель, не фактическое наблюдение'}])assert.equal(R.reportEligible({...row,...patch}),false);
 }
+
+{
+ const hash='a'.repeat(64),ids=['wdi:A','wdi:B'];
+ const href=R.reportHref(ids,hash,'',{start:'2010',end:'2020'}),q=new URL(href,'https://example.test/').search;
+ const accepted=R.reportTransfer(q,hash,ids);
+ assert.deepEqual(R.reportComparisonScope(q,accepted),{start:'2010',end:'2020',territory:'Россия'});
+ assert.equal(R.reportComparisonScope('?series=wdi%3AA', ['wdi:A']),null);
+ for(const s of ['compare_from=2010','compare_from=2010&compare_to=2000','compare_from=1990&compare_to=2020','compare_from=2010-01&compare_to=2020','compare_from=2010&compare_to=2020&compare_to=2021','compare_from=1991&compare_to=9999'])assert.throws(()=>R.reportComparisonScope(s,ids));
+ assert.throws(()=>R.reportComparisonScope(q,['wdi:A','industry:B']));
+ assert.throws(()=>R.reportComparisonScope(q,null));
+ assert.throws(()=>R.reportHref(ids,hash,'',{start:'2020',end:'2010'}));
+}

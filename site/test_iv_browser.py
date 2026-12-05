@@ -334,6 +334,40 @@ with sync_playwright() as p:
         assert "Одинаковая выборка" in page.locator("#geo-diff-dispersion-status").inner_text()
         assert not page.locator("#geo-diff-dispersion-export").is_disabled()
         assert "выбранный показатель" in page.locator("#geo-insight").inner_text()
+        # Compare-to-report scope uses the real published annual archive.
+        page.goto("http://localhost:8765/compare.html?begin=2010&finish=2020&paired=1",wait_until="load")
+        page.wait_for_function("!document.querySelector('#pair-swap').disabled")
+        left=page.locator("#left").input_value()
+        right=page.locator("#right").input_value()
+        assert page.locator("#pair-common").is_checked()
+        assert page.locator("#pair-report-link").is_visible()
+        assert "не только совместные наблюдения" in page.locator("#pair-report-note").inner_text()
+        page.locator("#pair-report-link").click()
+        page.wait_for_function("document.querySelector('#report-status').textContent.includes('Передано два ряда из сравнения')")
+        assert page.locator("#report-start").input_value()=="2010"
+        assert page.locator("#report-end").input_value()=="2020"
+        assert page.locator("#report-territory").input_value()=="Россия"
+        assert page.locator("#report-selection button").count()==2
+        assert not page.locator("#report-confirm").is_checked()
+        assert page.locator("#report-json").is_disabled()
+        page.locator("#report-confirm").check()
+        page.locator("#report-run").click()
+        page.wait_for_function("document.querySelector('#report-status').textContent.includes('Доклад сформирован')")
+        with page.expect_download() as downloaded:
+            page.locator("#report-json").click()
+        report=json.loads(downloaded.value.path().read_text(encoding="utf-8"))
+        assert [x["passport"]["id"] for x in report["series"]]==["wdi:"+left,"wdi:"+right]
+        assert all(x["summary"]["expected"]==11 for x in report["series"])
+        assert report["start"]=="2010" and report["end"]=="2020"
+        page.goto("http://localhost:8765/compare.html?begin=2010&finish=2020",wait_until="load")
+        page.wait_for_function("!document.querySelector('#pair-swap').disabled")
+        page.locator("#right").select_option(page.locator("#left").input_value())
+        assert page.locator("#pair-report-link").is_hidden()
+        page.locator("#right").select_option(right)
+        page.locator("#begin").fill("2020")
+        page.locator("#finish").fill("2010")
+        assert page.locator("#pair-report-link").is_hidden()
+        assert page.locator("body").evaluate("e=>e.scrollWidth<=innerWidth+2")
         assert not errors,errors
         page.close()
     # Guard the two selectors that blocked production's 320/390px audit.

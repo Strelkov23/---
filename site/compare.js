@@ -31,6 +31,8 @@ function trend(series, years) {
 document.addEventListener('DOMContentLoaded',async()=>{
   const fields=['left','right','begin','finish'];
   const commonOnly=el('pair-common'),swap=el('pair-swap'),reset=el('pair-reset'),exportButton=el('pair-csv');
+  const reportLink=el('pair-report-link'),reportNote=el('pair-report-note');
+  const clearReportLink=()=>{reportLink.hidden=true;reportLink.removeAttribute('href');reportNote.hidden=true;};
   try {
     await ensureVersion();
     const manifest=await Provenance.validateManifest(await load('data-manifest.json'));
@@ -49,7 +51,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
     commonOnly.checked=params.get('paired')==='1';
     el('pair-provenance').textContent='Исходный файл compare.json · целостность проверена SHA-256 · отпечаток манифеста: '+manifest.data_fingerprint;
     function draw(){
-      exportButton.disabled=true;exportButton.onclick=null;
+      exportButton.disabled=true;exportButton.onclick=null;clearReportLink();
       el('pair-summary').replaceChildren();el('pair-table').replaceChildren();el('pair-coverage').replaceChildren();el('pair-method-warning').textContent='';
       save(fields);
       const url=new URL(location.href);if(commonOnly.checked)url.searchParams.set('paired','1');else url.searchParams.delete('paired');history.replaceState(null,'',url);
@@ -74,12 +76,16 @@ document.addEventListener('DOMContentLoaded',async()=>{
         const box=node('article',''),a=node('a','График и источник'),code=el(fields[i]).value;
         a.href='indicator-'+code+'.html';box.append(node('h2',s.title),node('p',s.unit));
         if(common.length>=2){const delta=s.values[common.at(-1)]-s.values[common[0]];box.append(node('p','Изменение за общий период: '+fmt(delta)+' '+(s.unit.startsWith('%')?'п. п.':s.unit)));}
-        const method=node('a','Паспорт методики и ограничения');method.href='data-registry.html?id='+encodeURIComponent('wdi:'+code);
+        const method=node('a','Паспорт методики и ограничения');method.href='data-registry.html?id='+encodeURIComponent('wdi:'+code)+(pinned?'&snapshot='+pinned:'');
         box.append(trend(s,shown),a,node('p',''),method);
         if(shown.some(y=>valid(s,y)))chartTools(box,s.title,s.unit,shown,[{name:s.title,code,values:shown.map(y=>valid(s,y)?s.values[y]:null)}]);
         el('pair-summary').append(box);
       }
       exportButton.disabled=!shown.length;
+      if(el('left').value!==el('right').value&&leftYears.length&&rightYears.length&&finish-begin<=2400){
+        reportLink.href=DataRegistry.reportHref(['wdi:'+el('left').value,'wdi:'+el('right').value],manifest.data_fingerprint,pinned,{start:String(begin),end:String(finish)});
+        reportLink.hidden=false;reportNote.hidden=false;
+      }
       const urls=fields.slice(0,2).map(id=>'https://data.worldbank.org/indicator/'+el(id).value+'?locations=RU');
       const policy=commonOnly.checked?'Только общие наблюдения':'Все годы, пропуски не заполнены';
       exportButton.onclick=()=>csv('comparison.csv',[[...headers,'Источник 1','Источник 2','Начало периода','Конец периода','Выборка','Отпечаток манифеста','Файл данных','SHA-256'],...rows.map(r=>[...r,...urls,begin,finish,policy,manifest.data_fingerprint,'compare.json',verified.sha256])],manifest.data_fingerprint);
