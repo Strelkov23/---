@@ -86,3 +86,23 @@ console.log('Research worklist: separate states, verified source contracts, safe
  assert.deepEqual(Q.readFilters(params),filters);
  assert.equal(params.get('snapshot'),'abc');assert.ok(!params.has('queue-state'));
 }
+
+{
+ const verified=[{kind:'agents',rows:Q.collect('agents',agent),sha256:'a'.repeat(64)},{kind:'cloud',rows:[],sha256:'b'.repeat(64)}];
+ const coverage=Q.coverage(verified);
+ assert.equal(coverage.length,5);
+ assert.equal(coverage.find(e=>e.kind==='cloud').count,0);
+ assert.equal(coverage.find(e=>e.kind==='models').count,null);
+ const ev=Q.exportEvidence(rows[0],coverage);
+ assert.deepEqual(ev.slice(0,5),['economic-ai-agents.json','a'.repeat(64),'partial',2,5]);
+ assert.match(ev[5],/agent-coordination.json/);
+ assert.throws(()=>Q.exportEvidence(rows[1],coverage));
+ assert.throws(()=>Q.coverage([verified[0],verified[0]]));
+ assert.throws(()=>Q.coverage([{...verified[0],sha256:'bad'}]));
+ assert.throws(()=>Q.coverage([{...verified[0],rows:[rows[1]]}]));
+ const full=Q.coverage(Object.keys(Q.sources).map(kind=>({kind,rows:[],sha256:'c'.repeat(64)})));
+ assert.equal(Q.exportEvidence(rows[0],full)[2],'complete');
+ assert.equal(Q.exportEvidence(rows[0],full)[5],'');
+ for(const id of ['arq-coverage','arq-source-status'])assert.equal(html.split('id="'+id+'"').length,2,id);
+ console.log('Verified empty queues differ from unavailable reports; CSV preserves per-source evidence and partial coverage');
+}

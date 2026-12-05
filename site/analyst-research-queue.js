@@ -102,7 +102,24 @@ const AnalystResearchQueue=(()=>{
    else params.set(name,value);
   }
  }
- return {sources,kinds,labels,collect,filter,verifyInputs,priorities,overview,pageRows,readFilters,writeFilters};
+ function coverage(accepted){
+  const checked=new Map();
+  for(const entry of accepted){
+   if(!entry||!Object.hasOwn(sources,entry.kind)||checked.has(entry.kind)||!Array.isArray(entry.rows)||entry.rows.some(r=>r?.kind!==entry.kind)||!(/^[a-f0-9]{64}$/.test(entry.sha256||'')))throw Error('Некорректный охват очередей');
+   checked.set(entry.kind,entry);
+  }
+  return Object.keys(sources).map(kind=>{
+   const e=checked.get(kind);
+   return {kind,file:sources[kind],state:e?'verified':'unavailable',count:e?e.rows.length:null,sha256:e?e.sha256:null};
+  });
+ }
+ function exportEvidence(row,coverageRows){
+  const entry=coverageRows.find(e=>e.kind===row.kind&&e.state==='verified');
+  if(!entry)throw Error('Нет проверенного источника задачи');
+  const missing=coverageRows.filter(e=>e.state!=='verified').map(e=>e.file);
+  return [entry.file,entry.sha256,missing.length?'partial':'complete',coverageRows.length-missing.length,coverageRows.length,missing.join(', ')];
+ }
+ return {sources,kinds,labels,collect,filter,verifyInputs,priorities,overview,pageRows,readFilters,writeFilters,coverage,exportEvidence};
 })();
 if(typeof module!=='undefined')module.exports=AnalystResearchQueue;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{
@@ -111,10 +128,10 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
  if(!host||!status||!kind||!state||!query||!count||!reload||!summary||!reset||!pager||!prev||!next||!pageLabel)return;
  const Q=AnalystResearchQueue;
  for(const [key,label] of Object.entries(Q.labels))state.append(new Option(label,key));
- const exp=$('arq-export');
+ const exp=$('arq-export'),sourceStatus=$('arq-source-status'),coveragePanel=$('arq-coverage');
  const initial=Q.readFilters(new URLSearchParams(location.search));
  kind.value=initial.kind;state.value=initial.state;query.value=initial.query;
- let rows=[],seq=0,priority=initial.priority,page=1,available=false,fingerprint='';
+ let rows=[],seq=0,priority=initial.priority,page=1,available=false,fingerprint='',coverageRows=Q.coverage([]);
  const sourceUrl=r=>{
   const url=new URL(r.href,location.href);
   if(typeof pinned!=='undefined'&&pinned)url.searchParams.set('snapshot',pinned);
@@ -130,13 +147,14 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
   page=p.page;const shown=p.rows;
   exp.disabled=!available||!found.length;
   exp.onclick=()=>csv('research-queue.csv',[
-   ['Контур','Код задачи','Приоритет','Задача','Состояние','Следующее действие','Инструмент','Манифест'],
-   ...found.map(r=>[Q.kinds[r.kind],r.id,r.priority,r.title,Q.labels[r.state],r.detail,sourceUrl(r),fingerprint])
+   ['Контур','Код задачи','Приоритет','Задача','Состояние','Следующее действие','Инструмент','Манифест','Исходный отчёт','SHA-256 отчёта','Охват','Проверено очередей','Всего очередей','Недоступные отчёты'],
+   ...found.map(r=>[Q.kinds[r.kind],r.id,r.priority,r.title,Q.labels[r.state],r.detail,sourceUrl(r),fingerprint,...Q.exportEvidence(r,coverageRows)])
   ],fingerprint);
-  count.textContent='Найдено '+found.length+' из '+rows.length+' записей в доступных очередях.';
+  const unavailable=coverageRows.find(e=>e.kind===kind.value&&e.state==='unavailable');
+  count.textContent=!available?'Нет проверенных очередей.':unavailable?'Выбранная очередь недоступна; число задач неизвестно.':'Найдено '+found.length+' из '+rows.length+' записей в доступных очередях.';
   pager.hidden=p.pages<=1;prev.disabled=page<=1;next.disabled=page>=p.pages;pageLabel.textContent='Страница '+page+' из '+p.pages;
   host.replaceChildren();
-  if(!shown.length){const p=document.createElement('p');p.textContent='Нет задач по выбранным условиям.';host.append(p);return;}
+  if(!shown.length){const p=document.createElement('p');p.textContent=!available?'Нет доступных проверенных отчётов.':unavailable?'Нет проверенного отчёта для выбранного контура.':'Нет задач по выбранным условиям в проверенных отчётах.';host.append(p);return;}
   const t=document.createElement('table'),h=t.createTHead().insertRow(),b=t.createTBody();
   for(const title of ['Приоритет','Контур / задача','Состояние','Следующее действие']){const th=document.createElement('th');th.scope='col';th.textContent=title;h.append(th);}
   for(const r of shown){
@@ -149,17 +167,20 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
   host.append(t);
  };
  const read=async()=>{
-  const token=++seq;reload.disabled=true;exp.disabled=true;available=false;summary.querySelectorAll('button').forEach(b=>b.disabled=true);reset.disabled=true;pager.hidden=true;[kind,state,query].forEach(e=>e.disabled=true);status.textContent='Проверяем опубликованные очереди…';host.replaceChildren();count.textContent='';
+  const token=++seq;reload.disabled=true;exp.disabled=true;available=false;summary.querySelectorAll('button').forEach(b=>b.disabled=true);reset.disabled=true;pager.hidden=true;[kind,state,query].forEach(e=>e.disabled=true);status.textContent='Проверяем опубликованные очереди…';host.replaceChildren();count.textContent='';sourceStatus?.replaceChildren();
   const accepted=[],missing=[];let receivedFingerprint='';
   try{
    const manifest=await Provenance.validateManifest(await load('data-manifest.json'));receivedFingerprint=manifest.data_fingerprint;
    await Promise.all(Object.entries(Q.sources).map(async([k,name])=>{
-    try{const d=(await Provenance.get(manifest,name,root)).data;Q.verifyInputs(k,d,manifest);accepted.push({kind:k,rows:Q.collect(k,d)});}
+    try{const entry=await Provenance.get(manifest,name,root),d=entry.data;Q.verifyInputs(k,d,manifest);if(!/^[a-f0-9]{64}$/.test(entry.sha256||''))throw Error('Нет контрольной суммы');accepted.push({kind:k,rows:Q.collect(k,d),sha256:entry.sha256});}
     catch{missing.push(k);}
    }));
   }catch{missing.push(...Object.keys(Q.sources));}
   if(token!==seq)return;
   fingerprint=receivedFingerprint;
+  coverageRows=Q.coverage(accepted);
+  if(sourceStatus){sourceStatus.replaceChildren();for(const e of coverageRows){const li=document.createElement('li');li.textContent=Q.kinds[e.kind]+': '+(e.state==='verified'?'проверено, задач '+e.count:'отчёт недоступен, число задач неизвестно')+' · '+e.file;sourceStatus.append(li)}}
+  if(coveragePanel&&missing.length)coveragePanel.open=true;
   rows=accepted.flatMap(x=>x.rows);available=!!accepted.length;page=1;
   status.textContent='Проверено '+accepted.length+' из '+Object.keys(Q.sources).length+' очередей'+(fingerprint?' · Срез '+fingerprint.slice(0,12):'')+'. '+(missing.length?'Недоступно: '+missing.map(k=>Q.kinds[k]).sort().join(', ')+'. ':'')+'Записи — задачи и результаты повторной сверки статистики; причинные гипотезы не подтверждены.';
   [kind,state,query].forEach(e=>e.disabled=!accepted.length);reload.disabled=false;draw();
