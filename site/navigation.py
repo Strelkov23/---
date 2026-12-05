@@ -1,5 +1,6 @@
 """One authoritative navigation catalogue; legacy pages remain independently addressable."""
 from html import escape
+from pathlib import Path
 
 GROUPS=(
  ("monitoring","Мониторинг","Новости, официальные решения и законодательство",(
@@ -162,7 +163,7 @@ GROUPS=(
 )
 # Curated starting points; every existing catalogue destination remains accessible.
 QUICK={
- "monitoring":("index.html#archive","week.html","news-map.html"),
+ "monitoring":("news-map.html","week.html","index.html#archive"),
  "data-centre":("data-registry.html","economic-map.html","historical.html"),
  "sectors":("company-atlas.html","sector-passports.html","atlas.html"),
  "analysis-centre":("analyst-cockpit.html","diagnostics.html","scenario.html"),
@@ -186,15 +187,15 @@ def current_group(page):
     return next((g for g in GROUPS if any(href==page for href,_,_ in g[3])),None)
 def primary(page):
     group=current_group(page)
-    direct=(("index.html","Главная"),("economic-map.html","Карта России"),
+    direct=(("index.html","Главная"),("monitoring.html","Мониторинг"),("economic-map.html","Карта России"),
             ("analyst-cockpit.html","Кабинет аналитика"),("economic-search.html","Поисковик"),
             ("planning-centre.html","ФАСП"))
     direct_paths={h for h,_ in direct}
-    entries=[(g[0]+".html",g[1],g==group and page not in direct_paths) for g in GROUPS]
+    entries=[(g[0]+".html",g[1],g==group and page not in direct_paths) for g in GROUPS if g[0]+".html" not in direct_paths]
     entries.append(("search.html","Поиск",page=="search.html"))
     # Native disclosure works without JavaScript; keep the active group immediately visible.
     active=next((entry for entry in entries if entry[2]),None)
-    links=''.join(a(h,label,page==h) for h,label in direct)
+    links=''.join(a(h,label,page==h or (h=="monitoring.html" and group==GROUPS[0] and page not in direct_paths)) for h,label in direct)
     if active:links+=a(*active)
     remaining=[entry for entry in entries if entry!=active]
     return links+'<details class="public-nav-more"><summary>Все разделы</summary><div>'+''.join(a(*entry) for entry in remaining)+'</div></details>'
@@ -221,6 +222,14 @@ def publish(page):
         key,label,desc,_=group
         items=ordered_items(group)
         body='<section class="mast"><p class="kicker">Экономический обзор · раздел</p><h1>'+escape(label)+'</h1><p>'+escape(desc)+'</p></section><section class="hub-filter"><label for="hub-query">Найти инструмент в разделе</label><input id="hub-query" type="search" placeholder="Название, показатель или задача" autocomplete="off"><p id="hub-status" role="status">Инструментов: '+str(len(items))+'</p></section><section class="portal-grid hub-grid" id="hub-tools">'+''.join('<article data-task-terms="'+escape(" ".join(TASK_QUERIES.get(href,())),quote=True)+'">'+('<p class="kicker">Быстрый старт</p>' if i<3 else '')+'<h2>'+a(href,title)+'</h2><p>'+escape(note)+'</p></article>' for i,(href,title,note) in enumerate(items))+'</section>'
+        if key=="monitoring":
+            # Share the exact verified map controls and scripts with its standalone route.
+            template=Path(__file__).with_name("news-map.html").read_text(encoding="utf-8")
+            _,separator,map_body=template.partition("</section>")
+            if not separator or 'id="news-geo-map"' not in map_body:raise ValueError("Missing monitoring map template")
+            mast,separator,tools=body.partition("</section>")
+            if not separator:raise ValueError("Missing monitoring heading")
+            body=mast+separator+'<section><h2>Оперативный обзор</h2><p>Карта ниже показывает региональные упоминания, а не подтверждённые места событий. <a href="week.html">Обзор за неделю</a> · <a href="index.html#archive">Все новости, в том числе без геопривязки</a> · <a href="freshness.html">Состояние источников</a> · <a href="news-map.html">Карта на отдельной странице</a>.</p></section>'+map_body+'<h2>Инструменты мониторинга</h2>'+tools
         page(key+".html",body)
 
 # V.4: curated questions and synonyms on existing catalogue destinations.
@@ -384,13 +393,157 @@ def task_guide(page):
     content=''.join('<div><dt>'+escape(title)+'</dt><dd>'+escape(value)+'</dd></div>' for title,value in items)
     return '<aside class="page-guide v-task-guide" aria-label="Как работать с инструментом"><details open><summary>Как работать с инструментом</summary><dl>'+content+'</dl><p>'+a(href,label)+'</p></details></aside>'
 
+CALC_GUIDES={
+  "horizon-feasibility.html": [
+    "feasibility",
+    "horizon-feasibility-method",
+    "Доля исполнения β — общий масштаб обязательной траектории; лаг и капиталоёмкость задают ввод мощности.",
+    "Условно: цель 100, доступная мощность 80 при отсутствии иных ограничений — максимум 80% цели. Если капиталоёмкость 3, инвестиции 300 дают 100 единиц дополнительной мощности после лага, до выбытия."
+  ],
+  "plan-feasibility.html": [
+    "resource-limit",
+    "plan-feasibility-method",
+    "Обязательный минимум сравнивается с лимитами; альтернативный масштаб не отменяет нарушение исходных целей.",
+    "Условно: потребность 100 и лимит 80 дают дефицит 20; при одном ограничении общий масштаб 80%."
+  ],
+  "scenario.html": [
+    "dual-gap",
+    "global-plan-method",
+    "Оптимум относится к выбранной целевой функции и ограничениям, а не к благосостоянию всей экономики.",
+    "Условно: найденная цель 80 и двойственная граница 80,000001 означают малый численный разрыв, но не подтверждают реальные ресурсы."
+  ],
+  "budget-diagnostics.html": [
+    "budget-gap",
+    "budget-diagnostics-method",
+    "Итоговое отклонение равно изменению назначений плюс кассовый разрыв.",
+    "Условно: закон 100, роспись 120, факт 90. +20 − 30 = −10."
+  ],
+  "report-builder.html": [
+    "coverage",
+    "report-coverage-method",
+    "Полнота = имеющиеся наблюдения / ожидаемые календарные периоды × 100.",
+    "Условно: три наблюдения за четыре года дают 75%; пропущенный год не заменяется нулём."
+  ],
+  "diagnostics.html": [
+    "mad",
+    "diagnostic-signals-method",
+    "Сигнал сравнивает текущее изменение с исторической медианой и разбросом MAD.",
+    "Условно: разности 1, 3, 5 имеют медиану 3 и MAD 2. Сигнал не доказывает кризис."
+  ],
+  "finance.html": [
+    "profit-ratio",
+    "finance-method",
+    "Ориентиры ФНС различают рентабельность товаров по затратам и рентабельность активов.",
+    "Условно: результат продаж 20 при затратах 100 даёт 20%, а не чистую маржу."
+  ],
+  "banks.html": [
+    "bank-ratio",
+    "bank-balance-ratios-method",
+    "Сравнивайте числитель и знаменатель из одной формы на одну дату.",
+    "Условно: собственные средства 10, активы 100 — доля 10%, не норматив достаточности капитала."
+  ]
+}
+CALC_GUIDES.update({
+  "plan-register.html": [
+    "plan-gap",
+    "plan-register-method",
+    "Отклонение = факт − цель; относительное отклонение делится на модуль ненулевой цели. Направление цели учитывается отдельно. Пропущенный факт не равен нулю.",
+    "Цель 120, факт 114: −6 единиц, или −5%."
+  ],
+  "public-plan-fact.html": [
+    "budget-execution",
+    "public-plan-fact-method",
+    "Кассовое исполнение = 100 × факт / выбранное ненулевое назначение. Нужно указывать редакцию назначения; процент не измеряет результативность расходов.",
+    "Назначение 120 млрд руб., расход 90 млрд руб. — исполнение 75%."
+  ],
+  "deviation-monitor.html": [
+    "adverse-gap",
+    "deviation-monitor-method",
+    "Для нижней цели это max(0, цель − факт), для верхней — max(0, факт − цель), для точной — модуль разницы. Порог сигнала задаётся в модели, а не является официальным нормативом.",
+    "Если нужно не меньше 100, факт 90 означает неблагоприятное отклонение 10; факт 110 — 0."
+  ],
+  "plan-comparison.html": [
+    "target-comparison",
+    "plan-comparison-method",
+    "Две цели одного ряда и направления сравниваются с одним опубликованным фактом. Цели не являются двумя наблюдаемыми результатами политики.",
+    "Нижние цели А = 100 и Б = 120, факт = 110: А достигнута, Б не достигнута на 10."
+  ],
+  "plan-diagnostics.html": [
+    "diagnostic-gap",
+    "plan-diagnostics-method",
+    "Отклонение от заданной цели и необычность изменения относительно истории оцениваются отдельно. Два показателя не складываются; сигнал не устанавливает причину отклонения.",
+    "Цель 100, факт 90: отклонение −10. Для исторической аномалии нужны предыдущие изменения, одной пары недостаточно."
+  ],
+  "plan-report.html": [
+    "replay",
+    "plan-report-method",
+    "Повторный расчёт по сохранённым входам сравнивается с сохранённым результатом. Совпадение не доказывает подлинность редактируемого файла или правильность всех предпосылок.",
+    "Если результат исходного и повторного расчётов равен 90 при одних параметрах, это совпадение вычислений."
+  ],
+  "forecast.html": [
+    "mae",
+    "forecast-method",
+    "MAE — среднее абсолютных разностей прогноза и факта, в единицах ряда. Ошибка оценивается на известных контрольных периодах; прошлое качество не гарантирует будущую точность.",
+    "Ошибки −2, +4 и 0 дают MAE = (2 + 4 + 0) / 3 = 2."
+  ],
+  "territorial-plan.html": [
+    "territorial-cap",
+    "territorial-plan-method",
+    "Лимит региона = базовая отгрузка × заданный процент прироста / 100. Достижимый общий объём ограничен суммой лимитов. Это условная номинальная отгрузка, не физическая производственная мощность.",
+    "Лимиты 20 и 30 млн руб. при цели 60 позволяют распределить не более 50 млн руб.; дефицит 10."
+  ],
+  "cost-decomposition.html": [
+    "shapley",
+    "cost-decomposition-method",
+    "Вклад фактора — среднее его предельного эффекта по всем порядкам включения факторов. Пример двух факторов объясняет принцип; модель использует пять. Это условный индекс затрат, не инфляция.",
+    "Индекс 100 без факторов, 110 только с А, 120 только с Б, 135 с обоими. Вклад А = (10 + 15)/2 = 12,5, Б = (20 + 25)/2 = 22,5; сумма 35."
+  ],
+  "prices.html": [
+    "indirect-cost",
+    "price-model-method",
+    "Косвенный эффект — полный расчётный эффект минус прямой; распространение проходит через фиксированную матрицу поставок. Это условная модель денежных затрат, не прогноз рыночных цен и не ИПЦ.",
+    "Полный эффект +6 индексных пунктов, прямой +2: косвенный +4."
+  ],
+  "technology.html": [
+    "technology-saving",
+    "technology-method",
+    "Новый прямой коэффициент равен исходному коэффициенту, умноженному на (1 − доля экономии). Экономия задана пользователем; модель не подтверждает возможность внедрения и его цену.",
+    "Коэффициент 0,4 и экономия 10% дают 0,4 × 0,9 = 0,36."
+  ],
+  "balance-audit.html": [
+    "balance-residual",
+    "balance-audit-method",
+    "Сверка сравнивает вычисленные и сохранённые значения одной базы, используя заданный технический допуск. Арифметическая сверка не подтверждает достоверность первичной статистики.",
+    "Выпуск 100 млн руб., сумма промежуточного и конечного использования 97 млн руб.: разница 3 млн руб. превышает технический допуск 1 млн руб."
+  ],
+  "regional-manufacturing.html": [
+    "shift-share",
+    "regional-shift-share-method",
+    "Общий компонент = базовая региональная отгрузка × темп раздела РФ; отраслевой — базовая отгрузка × разность темпов группы и раздела; региональный остаток — оставшееся изменение. Номинальная отгрузка не является реальным выпуском; остаток не объясняет причины роста.",
+    "База 100, темп раздела РФ 10%, группы РФ 20%, региональный факт 130: компоненты 10 + 10 + 10 = 30."
+  ],
+  "project-coverage.html": [
+    "declared-investment",
+    "project-numeric-method",
+    "Сумма заявленных параметров вычисляется внутри одного источника и редакции по выбранным записям. Это не фактические капиталовложения; дублирующиеся проекты могут сохраняться.",
+    "Два проекта с суммами 20 и 30, третий без суммы: известная сумма 50, охват 2 из 3."
+  ]
+})
+
+def calculation_guide(page):
+    row=CALC_GUIDES.get(page)
+    if not row:return ""
+    term,method,meaning,example=row
+    return '<aside class="page-guide" aria-label="Объяснение расчёта"><details><summary>Что означает расчёт? Пример</summary><p>'+escape(meaning)+'</p><p><strong>Условный пример, не статистика:</strong> '+escape(example)+'</p><p>'+a("glossary.html#"+term,"Термин в словаре")+' · '+a("methodology.html#"+method,"Формула и ограничения")+'</p></details></aside>'
+
 def guide(page):
     task=task_guide(page)
-    if task:return task
+    explanation=calculation_guide(page)
+    if task:return task+explanation
     row=GUIDES.get(page)
-    if not row:return ""
+    if not row:return explanation
     message,term,method=row
-    return '<aside class="page-guide" aria-label="Подсказка"><strong>Как пользоваться</strong><p>'+escape(message)+'</p><p>'+a("glossary.html#"+term,"Объяснение термина")+' · '+a("methodology.html#"+method,"Методика расчёта")+'</p></aside>'
+    return '<aside class="page-guide" aria-label="Подсказка"><strong>Как пользоваться</strong><p>'+escape(message)+'</p><p>'+a("glossary.html#"+term,"Объяснение термина")+' · '+a("methodology.html#"+method,"Методика расчёта")+'</p></aside>'+explanation
 
 # Task-first navigation for long atlas pages. Each destination is a real
 # section anchor; the underlying tools, data and methods remain unchanged.

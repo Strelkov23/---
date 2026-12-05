@@ -8,6 +8,14 @@ const IndexBuilder=(()=>{
   mean:{label:'Скользящее среднее',formula:'Σ x(t−k) / N, k=0…N−1',note:'Равные веса, окно заканчивается текущим периодом. Все N последовательных наблюдений обязательны.'},
   level:{label:'Исходный уровень',formula:'x(t)',note:'Без преобразования.'}
  };
+ const examples={
+  delta:'120 − 100 = 20 единиц (для процентных величин — 20 п.п.).',
+  growth:'100 × (120 / 100 − 1) = 20%.',
+  yoy:'Январь текущего года 130, январь прошлого года 100: 100 × (130 / 100 − 1) = 30%.',
+  base:'База 80, текущий уровень 120: 100 × 120 / 80 = 150.',
+  mean:'Три последовательных периода: (80 + 100 + 120) / 3 = 100.',
+  level:'Исходное значение 120 → результат 120 без преобразования.'
+ };
  function timeKey(p){
   const s=String(p);
   if(/^\d{4}$/.test(s))return {frequency:'annual',key:Number(s)};
@@ -74,7 +82,21 @@ const IndexBuilder=(()=>{
   }
   return {frequency,rows,method:p.method,formula:method.formula,note:method.note};
  }
- return {methods,timeKey,prepare,compute};
+ function explainRow(observations,p,result){
+  const row=result.rows.find(x=>Number.isFinite(x.value));
+  if(!row)return null;
+  let inputs=[row.input],expression=String(row.input);
+  if(p.method==='mean'){
+   const t=timeKey(row.period),index=prepare(observations,p.territory).index;
+   inputs=Array.from({length:Number(p.window)},(_,i)=>index.get(t.key-i));
+   if(inputs.some(v=>!Number.isFinite(v)))throw Error('Неполное окно примера');
+   expression='('+inputs.join(' + ')+') / '+inputs.length;
+  }else if(p.method==='delta')expression=row.input+' − ('+row.reference+')';
+  else if(['growth','yoy'].includes(p.method))expression='100 × ('+row.input+' / '+row.reference+' − 1)';
+  else if(p.method==='base')expression='100 × '+row.input+' / '+row.reference;
+  return {period:row.period,expression,value:row.value};
+ }
+ return {methods,examples,timeKey,prepare,compute,explainRow};
 })();
 if(typeof module!=='undefined')module.exports=IndexBuilder;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -82,7 +104,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  const fmt=v=>Number.isFinite(v)?v.toLocaleString('ru',{maximumSignificantDigits:9}):'—';
  const path=r=>['capital','capacity'].includes(r.group)?'capital-data.json':r.file;
  let selection=null,token=0;
- const clear=()=>{$('builder-table').replaceChildren();$('builder-chart').replaceChildren();$('builder-download').disabled=true;$('builder-json').disabled=true;$('builder-status').textContent='Параметры изменены. Выполните расчёт.'};
+ const clear=()=>{$('builder-table').replaceChildren();$('builder-chart').replaceChildren();$('builder-worked-example').textContent='';$('builder-download').disabled=true;$('builder-json').disabled=true;$('builder-status').textContent='Параметры изменены. Выполните расчёт.'};
  const table=(host,headers,rows)=>{const t=document.createElement('table'),h=t.createTHead().insertRow(),b=t.createTBody();for(const v of headers){const th=document.createElement('th');th.scope='col';th.textContent=v;h.append(th)}for(const r of rows){const tr=b.insertRow();r.forEach(v=>tr.insertCell().textContent=String(v))}host.replaceChildren(t)};
  function downloadJSON(data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='indicator-calculation.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)}
  try{
@@ -98,7 +120,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    $('builder-count').textContent='Доступно рядов: '+matches.length+' из '+eligible.length;select.disabled=!matches.length;
    return matches;
   }
-  function setMethod(){const m=IndexBuilder.methods[method.value];$('builder-formula').textContent=m.formula+' — '+m.note;$('builder-base').disabled=method.value!=='base';$('builder-window').disabled=method.value!=='mean'}
+  function setMethod(){const m=IndexBuilder.methods[method.value];$('builder-formula').textContent=m.formula+' — '+m.note;$('builder-example').textContent='Условный пример (не статистика): '+IndexBuilder.examples[method.value];$('builder-base').disabled=method.value!=='base';$('builder-window').disabled=method.value!=='mean'}
   function territories(){
    const list=[...new Set(selection.rows.map(r=>r.territory))].sort((a,b)=>a.localeCompare(b,'ru'));
    $('builder-territory').replaceChildren(...list.map(t=>new Option(t,t)));$('builder-territory').disabled=false;setPeriods();
@@ -134,6 +156,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
     const unit=['growth','yoy'].includes(p.method)?'% прироста':p.method==='base'?'индекс (база = 100)':p.method==='delta'&&r.unit.startsWith('%')?'п.п. (разность процентных значений)':r.unit;
     const good=result.rows.filter(x=>x.value!==null).length;
     $('builder-status').textContent='Рассчитано '+good+' из '+result.rows.length+' календарных периодов · '+unit+'. Пропуски сохранены.';
+    const worked=IndexBuilder.explainRow(selection.rows,p,result);$('builder-worked-example').textContent=worked?'Пример на выбранных данных, '+worked.period+': '+worked.expression+' = '+fmt(worked.value)+' '+unit+' (результат округлён только для показа).':'Нет рассчитанного значения для примера; проверьте статусы строк.';
     table($('builder-table'),['Период','Исходное значение ('+r.unit+')','Значение сравнения','Результат ('+unit+')','Статус'],result.rows.map(x=>[x.period,fmt(x.input),fmt(x.reference),fmt(x.value),x.status]));
     const chart=$('builder-chart'),series=[{name:IndexBuilder.methods[p.method].label,code:r.code+'_'+p.method,values:result.rows.map(x=>x.value)}],years=result.rows.map(x=>x.period);
     const values=series[0].values.filter(Number.isFinite);
