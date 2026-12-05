@@ -96,9 +96,19 @@ def verify_module_navigation(page):
     count=cards.count()
     if not count:
         raise RuntimeError("Data centre has no catalogue cards")
+    # Exercise the actual compact entry first, then the explicit full catalogue.
+    quick=page.locator("#hub-quick")
+    all_tools=page.locator("#hub-all")
+    quick.wait_for(state="visible",timeout=5000)
+    quick.click()
+    if page.locator('#hub-tools article:visible').count()!=min(3,count):
+        raise RuntimeError("Compact catalogue should show three starting tools")
+    all_tools.click()
     page.wait_for_function(
         "(n) => Array.from(document.querySelectorAll('#hub-tools article'))"
-        ".filter(e => e.getClientRects().length > 0).length === n",arg=count)
+        ".filter(e => e.getClientRects().length > 0).length === n",arg=count,timeout=5000)
+    if not page.evaluate("document.documentElement.scrollWidth <= innerWidth+2"):
+        raise RuntimeError("Expanded catalogue overflows viewport")
     query.fill("zz_no_such_economic_tool_378_zz")
     page.wait_for_function(
         "() => Array.from(document.querySelectorAll('#hub-tools article'))"

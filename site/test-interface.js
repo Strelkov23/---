@@ -24,3 +24,11 @@ assert.equal(new Set(['simple','analytical','professional'].map(I.description)).
 assert.deepEqual(I.filterTools([{text:'Сценарии',terms:'как проверить выполнимость плана'},{text:'Банки',terms:'кредит'}],'выполнимость плана'),[true,false]);
 assert.deepEqual(I.filterTools([{text:'Сценарии',terms:'проверка ресурсов'},'Статистика'],'сценарии ресур'),[true,false]);
 console.log('Task-oriented section search preserves existing title matching');
+
+const catalogue=["Новости","Регионы","ВВП",{text:"Предприятия",terms:"финансовая диагностика регионов"},"Банки"];
+assert.deepEqual(I.hubVisibility(catalogue,"",false),[true,true,true,false,false]);
+assert.deepEqual(I.hubVisibility(catalogue,"",true),[true,true,true,true,true]);
+assert.deepEqual(I.hubVisibility(catalogue,"финансовая диагностика",false),[false,false,false,true,false]);
+assert.deepEqual(I.hubVisibility(catalogue,"none",true),[false,false,false,false,false]);
+assert.deepEqual(I.hubVisibility(catalogue,"   ",false),[true,true,true,false,false]);
+console.log("Compact section catalogue preserves full search coverage");
