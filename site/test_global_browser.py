@@ -1915,6 +1915,14 @@ with sync_playwright() as p:
         assert page.locator("#report-preview .report-series tbody tr").count()==5
         assert page.locator("#report-coverage tbody tr").count()==1
         assert page.locator("#report-preview svg").count()==1
+        assert "Происхождение / тип значения" in page.locator("#report-preview .report-series").inner_text()
+        with page.expect_download() as observations_csv:
+            page.locator("#report-csv").click()
+        with open(observations_csv.value.path(),encoding="utf-8-sig",newline="") as f:
+            report_observations=list(csv.DictReader(f,delimiter=";"))
+        assert len(report_observations)==5
+        assert all("Источник наблюдения" in row and "Тип значения" in row for row in report_observations)
+        assert all(not row["Источник наблюдения"] for row in report_observations if row["Состояние наблюдения"]=="Нет наблюдения")
         with page.expect_download() as d:
             page.locator("#report-json").click()
         report=json.loads(d.value.path().read_text())

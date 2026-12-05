@@ -19,3 +19,21 @@ console.log('Report builder: exact endpoints, coverage, missing data, source sel
  assert.throws(()=>R.draft(settings,'bad',eligible));
 }
 console.log('Report settings: exact snapshot, validated inputs, no stored confirmation or result');
+
+{
+ const observations=rows.map((r,i)=>({...r,source:'https://example.org/'+i,seen:'2026-12-01',note:'Документ '+i}));
+ const summary=R.describe(observations,p);
+ assert.equal(summary.rows[0].source,'https://example.org/0');
+ assert.equal(summary.rows[1].source,null);assert.equal(summary.rows[1].seen,null);assert.equal(summary.rows[1].note,null);
+ assert.equal(summary.rows[2].source,'https://example.org/1');assert.equal(summary.rows[2].note,'Документ 1');
+ assert.equal(summary.rows[3].value,0);
+ const report={data_fingerprint:'a'.repeat(64),series:[{passport:{id:'x',title:'Тест',unit:'%',source:'https://example.org/catalogue',source_class_label:'Официальный поставщик',value_class_label:'Оценка поставщика'},territory:'Россия',sha256:'b'.repeat(64),summary}]};
+ const exported=R.exportRows(report),col=n=>exported[0].indexOf(n);
+ assert.equal(exported[1][col('Источник наблюдения')],'https://example.org/0');
+ assert.equal(exported[2][col('Источник наблюдения')],null);
+ assert.equal(exported[2][col('Состояние наблюдения')],'Нет наблюдения');
+ assert.equal(exported[4][col('Значение')],0);
+ assert.equal(exported[1][col('Тип значения')],'Оценка поставщика');
+ assert.ok(exported.every(r=>r.length===exported[0].length));
+ console.log('Report evidence preserves period-specific sources, missing values and provider estimates');
+}
