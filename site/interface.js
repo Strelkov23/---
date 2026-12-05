@@ -8,9 +8,11 @@ const InterfaceMode=(()=>{
  function description(mode){return descriptions[normalize(mode)]}
  function matches(text,category,q,c){const norm=x=>String(x??'').toLowerCase().replaceAll('ё','е').trim();return (!c||category===c)&&norm(q).split(/\s+/).filter(Boolean).every(w=>norm(text).includes(w))}
  function filterTools(items,q){return items.map(item=>matches(typeof item==='string'?item:[item?.text,item?.terms].join(' '),'',q,''))}
+ // Search always covers the entire catalogue, regardless of the initial compact view.
+ function hubVisibility(items,q,expanded){const matches=filterTools(items,q);return matches.map((ok,i)=>ok&&(expanded||String(q??'').trim()!==''||i<3))}
  function theme(value){return ['light','dark','system'].includes(value)?value:'light'}
  function effectiveTheme(value,systemDark){const m=theme(value);return m==='system'?(systemDark?'dark':'light'):m}
- return {normalize,preference,disclosure,description,matches,filterTools,theme,effectiveTheme}
+ return {normalize,preference,disclosure,description,matches,filterTools,hubVisibility,theme,effectiveTheme}
 })();
 if(typeof module!=='undefined')module.exports=InterfaceMode;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{
@@ -60,8 +62,27 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
  const hub=document.getElementById('hub-query');
  if(hub){
   const cards=[...document.querySelectorAll('#hub-tools article')],status=document.getElementById('hub-status');
-  const update=()=>{const visible=InterfaceMode.filterTools(cards.map(c=>({text:c.textContent,terms:c.dataset.taskTerms||''})),hub.value);cards.forEach((c,i)=>c.hidden=!visible[i]);status.textContent='Найдено инструментов: '+visible.filter(Boolean).length+' из '+cards.length};
-  hub.oninput=update;update();
+  const items=cards.map(c=>({text:c.textContent,terms:c.dataset.taskTerms||''}));
+  let expanded=document.documentElement.dataset.view!=='simple';
+  const actions=document.createElement('div');actions.className='actions';actions.setAttribute('role','group');actions.setAttribute('aria-label','Показ инструментов раздела');
+  const button=(id,label)=>{const b=document.createElement('button');b.type='button';b.id=id;b.textContent=label;actions.append(b);return b};
+  const quick=button('hub-quick','Быстрый старт'),all=button('hub-all','Все инструменты ('+cards.length+')'),clear=button('hub-clear','Очистить поиск');
+  status.before(actions);
+  const update=()=>{
+   const searching=hub.value.trim()!=='';
+   const visible=InterfaceMode.hubVisibility(items,hub.value,expanded);
+   cards.forEach((c,i)=>c.hidden=!visible[i]);
+   const count=visible.filter(Boolean).length;
+   quick.setAttribute('aria-pressed',String(!expanded&&!searching));all.setAttribute('aria-pressed',String(expanded||searching));
+   clear.disabled=!searching;
+   status.textContent=searching?(count?'Найдено инструментов: '+count+' из '+cards.length:'Ничего не найдено. Попробуйте другое название или задачу.'):(expanded?'Все инструменты: '+count:'Быстрый старт: '+count+' из '+cards.length+' · полный каталог доступен по кнопке выше.');
+  };
+  quick.onclick=()=>{hub.value='';expanded=false;update()};
+  all.onclick=()=>{hub.value='';expanded=true;update()};
+  clear.onclick=()=>{hub.value='';update();hub.focus()};
+  hub.oninput=()=>{if(hub.value.trim())expanded=true;update()};
+  document.addEventListener('economic:view-change',e=>{expanded=e.detail.mode!=='simple';update()});
+  update();
  }
  const form=document.getElementById('glossary-form');if(!form)return;
  const q=document.getElementById('glossary-query'),c=document.getElementById('glossary-category'),status=document.getElementById('glossary-status'),rows=[...document.querySelectorAll('#glossary-list article')];
