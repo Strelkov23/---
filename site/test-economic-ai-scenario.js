@@ -1303,3 +1303,19 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  assert.throws(()=>E.parameterRows("balance",{group:0,amount:Infinity},names));
  assert.throws(()=>E.parameterRows("unknown",{},names));
 }
+
+ // A revision is a location hint; same-snapshot verification still uses the hashes and arithmetic.
+ {
+  const E=require("./model-executor.js"),revision="c".repeat(40),hash="a".repeat(64),fingerprint="b".repeat(64);
+  const m={names:["Synthetic A","Synthetic B"],output:[100000,100000],demand:[100000,100000],flows:[[0,0],[0,0]]};
+  const r=E.run("capacity",m,{group:0,amount:20,spare:10,budget:100});
+  const manifest={data_fingerprint:fingerprint,files:{"sectors.json":{sha256:hash}}},entry={data:m,sha256:hash};
+  const old={schema:1,kind:"executed_model",fingerprint,source:{name:"sectors.json",sha256:hash},...r},saved={...old,archive_revision:revision};
+  assert.equal(E.archiveHref(revision),"planning-centre.html?snapshot="+revision+"#pc-execute");
+  assert.equal(E.archiveHref("https://example.test/"),null);
+  assert.equal(E.verify(old,manifest,entry).state,"reproduced");
+  assert.equal(E.verify(saved,manifest,entry).state,"reproduced");
+  assert.equal(E.verify({...saved,fingerprint:"d".repeat(64)},manifest,entry).state,"snapshot_mismatch");
+  assert.throws(()=>E.verify({...saved,archive_revision:"invalid"},manifest,entry));
+  assert.ok(E.researchRows(saved).some(row=>row[0].startsWith("Архивная редакция")&&row[1]===revision));
+ }
