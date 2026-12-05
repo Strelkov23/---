@@ -35,15 +35,21 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
  if(nav&&navToggle){
   const narrow=window.matchMedia('(max-width: 600px)');
   let open=false;
+  const catalogue=nav.querySelector('.public-nav-more');
   function drawNav(){
    navToggle.hidden=!narrow.matches;
    nav.hidden=narrow.matches&&!open;
    navToggle.setAttribute('aria-expanded',String(narrow.matches&&open));
-   navToggle.textContent=open?'Свернуть разделы':'Разделы сайта';
+   navToggle.textContent=open?'Свернуть разделы':'Все разделы сайта';
   }
-  navToggle.addEventListener('click',()=>{open=!open;drawNav()});
-  nav.addEventListener('keydown',e=>{if(e.key==='Escape'&&narrow.matches&&open){open=false;drawNav();navToggle.focus()}});
-  narrow.addEventListener?.('change',()=>{if(narrow.matches&&nav.contains(document.activeElement))navToggle.focus();open=false;drawNav()});
+  navToggle.addEventListener('click',()=>{
+   open=!open;
+   // On a phone the first menu tap reveals all section destinations.
+   if(narrow.matches&&catalogue)catalogue.open=open;
+   drawNav()
+  });
+  nav.addEventListener('keydown',e=>{if(e.key==='Escape'&&narrow.matches&&open){open=false;if(catalogue)catalogue.open=false;drawNav();navToggle.focus()}});
+  narrow.addEventListener?.('change',()=>{if(narrow.matches&&nav.contains(document.activeElement))navToggle.focus();open=false;if(catalogue)catalogue.open=false;drawNav()});
   drawNav();
  }
  const examples=document.getElementById('gea-quick-start'),question=document.getElementById('gea-question');
