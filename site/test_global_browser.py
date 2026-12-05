@@ -1590,7 +1590,13 @@ with sync_playwright() as p:
         page.goto("http://localhost:8765/scenario.html",wait_until="load")
         assert page.locator("#view-mode").input_value()=="professional"
         assert page.locator(".section-more").evaluate("(e)=>e.open")
-        assert page.locator(".page-guide a[href='methodology.html#global-plan-method']").count()==1
+        assert page.locator(".page-guide[aria-label='Подсказка'] a[href='methodology.html#global-plan-method']").count()==1
+        calculation_guide=page.locator(".page-guide[aria-label='Объяснение расчёта']")
+        assert calculation_guide.count()==1
+        calculation_guide.locator("summary").click()
+        assert calculation_guide.locator("a[href='methodology.html#global-plan-method']").is_visible()
+        assert "Условный пример" in calculation_guide.inner_text()
+        calculation_guide.locator("summary").click()
         page.locator("#view-mode").select_option("analytical")
         assert page.locator("html").get_attribute("data-view")=="analytical"
         assert not page.locator(".section-more").evaluate("(e)=>e.open")
