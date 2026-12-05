@@ -8,3 +8,10 @@ r=C.compare(a,b,new Map());assert.equal(r.summary.meanA,null);assert.equal(r.sum
 const c=R.create(s,{...p,baseYear:2023,endYear:2025,endValue:5},{...meta,id:'c'});r=C.compare(a,c,groups);assert.equal(r.rows.length,1);assert.equal(r.sameBase,false);assert.equal(r.summary.known,0);
 assert.throws(()=>C.compare(a,a,groups));assert.throws(()=>C.compare(a,{...b,direction:'lower'},groups));
 console.log('Plan comparison: common period, same facts, adverse gaps, stricter goals and missing facts OK');
+const original=C.compare(a,b,groups), known=C.selectRows(original.rows,'known'), missing=C.selectRows(original.rows,'missing');
+assert.equal(known.length,2);assert.equal(missing.length,1);assert.equal(C.selectRows(original.rows,'missed').length,2);assert.equal(C.selectRows(original.rows,'different').length,1);assert.equal(C.selectRows(original.rows,'all').length,3);assert.equal(original.rows.length,3);
+assert.equal(C.selectRows(C.compare(a,b,new Map()).rows,'missed').length,0);
+assert.equal(C.selectRows(C.compare(a,b,new Map()).rows,'different').length,0);
+assert.throws(()=>C.selectRows(original.rows,'invalid'));
+const swapped=C.compare(b,a,groups);assert.deepEqual(swapped.rows.map(x=>x.delta),original.rows.map(x=>-x.delta));assert.equal(swapped.summary.metA,original.summary.metB);assert.equal(swapped.summary.metB,original.summary.metA);
+console.log('Coverage filters, missing observations, and swapped comparisons OK');

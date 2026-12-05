@@ -341,6 +341,36 @@ with sync_playwright() as p:
         assert page.locator("#pc-chart svg").count()==1
         assert page.locator("#pc-chart .chart-context-coverage li").count()==3
         assert page.locator("#pc-chart svg path[stroke-dasharray='9 5']").count()==1
+        original_a=page.locator("#pc-a").input_value()
+        original_b=page.locator("#pc-b").input_value()
+        page.locator("#pc-swap").click()
+        assert page.locator("#pc-a").input_value()==original_b
+        assert page.locator("#pc-b").input_value()==original_a
+        page.locator("#pc-swap").click()
+        assert page.locator("#pc-a").input_value()==original_a
+        assert page.locator("#pc-b").input_value()==original_b
+        full_summary=page.locator("#pc-summary").inner_text()
+        known_count=page.locator("#pc-results tbody tr").evaluate_all("(rows)=>rows.filter(r=>r.cells[4].textContent!=='—').length")
+        page.locator("#pc-filter").select_option("known")
+        assert page.locator("#pc-results tbody tr").count()==known_count
+        assert page.locator("#pc-summary").inner_text()==full_summary
+        page.locator("#pc-filter").select_option("missing")
+        assert page.locator("#pc-results tbody tr").count()==2-known_count
+        assert page.locator("#pc-export").is_enabled()
+        if 2-known_count:
+            with page.expect_download() as filtered_comparison:
+                page.locator("#pc-export-filtered").click()
+            with open(filtered_comparison.value.path(),encoding="utf-8-sig",newline="") as f:
+                filtered_rows=list(csv.reader(f,delimiter=";"))
+            assert len(filtered_rows)==3-known_count
+            scope_col=filtered_rows[0].index("Отбор строк")
+            fact_col=filtered_rows[0].index("Факт")
+            assert all(row[scope_col]=="missing" and row[fact_col]=="" for row in filtered_rows[1:])
+        else:
+            assert page.locator("#pc-export-filtered").is_disabled()
+        page.locator("#pc-reset").click()
+        assert page.locator("#pc-results tbody tr").count()==2
+        assert page.locator("#pc-filter").input_value()=="all"
         with page.expect_download() as chart_svg:
             page.locator("#pc-chart button",has_text="Скачать SVG").click()
         assert "План А" in chart_svg.value.path().read_text(encoding="utf-8")
