@@ -34,6 +34,22 @@ def main():
                 assert page.locator("#gea-results").inner_text().find("Найдено:")>=0
                 page.locator("#gea-close").click()
                 assert not page.locator("#gea-panel").is_visible()
+            page.goto("http://localhost:8765/analysis-centre.html?view=simple",wait_until="load")
+            assert page.locator("#hub-tools article:visible").count()==3
+            assert page.locator("#hub-quick").get_attribute("aria-pressed")=="true"
+            page.locator("#hub-all").click()
+            assert page.locator("#hub-tools article:visible").count()>20
+            page.locator("#hub-quick").click()
+            assert page.locator("#hub-tools article:visible").count()==3
+            page.locator("#hub-query").fill("финансовая диагностика регионов")
+            assert page.locator("#hub-tools article:visible").count()==1
+            assert page.locator("#hub-tools article:visible a").get_attribute("href")=="historical.html#enterprise-diagnostics"
+            page.locator("#hub-query").fill("no_such_tool")
+            assert page.locator("#hub-tools article:visible").count()==0
+            assert "Ничего не найдено" in page.locator("#hub-status").inner_text()
+            page.locator("#hub-clear").click()
+            assert page.locator("#hub-tools article:visible").count()>20
+            assert page.locator("body").evaluate("e=>e.scrollWidth<=innerWidth+2")
             page.goto("http://localhost:8765/index.html",wait_until="domcontentloaded")
             page.locator("#gea-toggle").click()
             page.locator("#gea-question").fill("сравнить предприятия: 123")
