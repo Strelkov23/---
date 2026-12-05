@@ -215,7 +215,7 @@ def cards():
         key,label,description,_=g
         quick=ordered_items(g)[:2]
         cards.append('<article><a class="portal-card-main" href="'+escape(key)+'.html"><span class="portal-card-number">'+f'{i:02d}'+'</span><h3>'+escape(label)+'</h3><span>'+escape(description)+'</span><strong>Открыть раздел →</strong></a><div class="portal-card-links">'+''.join(a(h,t) for h,t,_ in quick)+'</div></article>')
-    return '<section id="home-directory" class="section-directory home-directory" aria-label="Разделы портала"><h2>Разделы сайта</h2><p>Выберите направление. В каждом разделе — полный список инструментов и поиск по ним.</p><div class="portal-grid">'+''.join(cards)+'</div></section>'
+    return '<section id="home-directory" class="section-directory home-directory" aria-label="Разделы портала"><h2>Разделы сайта</h2><p>Выберите направление работы. В каждом разделе — полный список инструментов и поиск по ним.</p><div class="portal-grid">'+''.join(cards)+'</div></section>'
 def publish(page):
     for group in GROUPS:
         key,label,desc,_=group
