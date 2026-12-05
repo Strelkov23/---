@@ -1035,3 +1035,10 @@ html[data-theme=dark]{
 #pair-summary figure svg{width:100%;height:auto}
 #pair-summary article{min-width:0;overflow-wrap:anywhere}
 @media(max-width:600px){#compare-form{grid-template-columns:minmax(0,1fr)}.pair-coverage{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Interactive source-review status cards use the existing public theme. */
+#fresh-provenance{overflow-wrap:anywhere;font-size:.84rem;color:var(--pub-muted)}
+#fresh-summary button.metric{font:inherit;text-align:left;cursor:pointer;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;background:var(--pub-surface);color:var(--pub-text);border:1px solid var(--pub-border)}
+#fresh-summary button.metric[aria-pressed=true],#fresh-attention[aria-pressed=true]{outline:2px solid var(--pub-link);outline-offset:-2px}
+#fresh-summary button.metric:focus-visible,#fresh-attention:focus-visible,#fresh-reset:focus-visible{outline:2px solid var(--pub-focus);outline-offset:2px}
+#fresh-shown{color:var(--pub-muted)}
