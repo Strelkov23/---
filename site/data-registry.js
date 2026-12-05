@@ -6,6 +6,10 @@ const DataRegistry=(()=>{
   const words=normalize(p.q).split(/\s+/).filter(Boolean);
   return rows.filter(r=>(!p.group||r.group===p.group)&&(!p.mode||r.mode===p.mode)&&(!p.origin||(p.origin==='official'?r.official_reference===true:r.source_class===p.origin||r.value_class===p.origin))&&(!p.methodLevel||r.method_level===p.methodLevel)&&(!p.exactId||r.id===p.exactId)&&(!p.availability||(p.availability==='present'?r.count>0:r.count===0))&&(!p.onlySelected||selected.has(r.id))&&words.every(w=>text(r).includes(w)));
  }
+ // Visible provenance does not imply statistical authenticity or comparability.
+ function cardProvenance(r){
+  return [r.source_class_label||'Источник не классифицирован',r.value_class_label||'Тип значения не установлен'];
+ }
  function observations(r,d){
   const row=(period,value,source,territory=r.territory,seen=null,note='',low=null,high=null)=>({id:r.id,title:r.title,source_class:r.source_class,source_class_label:r.source_class_label,value_class:r.value_class,value_class_label:r.value_class_label,official_reference:r.official_reference,source_policy_version:r.source_policy_version,kind:r.group==='forecast'?'Расчётная экстраполяция':r.measurement_kind==='Цель, не фактическое наблюдение'?'Цель':'Наблюдение',method_version:r.method_version,method_level:r.method_level,measurement_kind:r.measurement_kind,method_formula:r.method_formula,method_caution:r.method_caution,method_url:r.method_url,method_anchor:r.method_anchor,provider_metadata_seen:r.provider_metadata_seen,provider_definition:r.provider_definition,provider_organization:r.provider_organization,period:String(period),territory,unit:r.unit,value,low,high,source:source||r.source,seen,note});
   let result;
@@ -206,7 +210,7 @@ const DataRegistry=(()=>{
   if(scope!==null){q.set('compare_from',scope.start);q.set('compare_to',scope.end);reportComparisonScope(q,ids);}
   return 'report-builder.html?'+q.toString();
  }
- return {normalize,filter,observations,periodCoverage,changeSignal,signalBoard,signalClusters,sectorSignals,signalReport,signalKnowledge,historyEntry,appendHistory,compareHistory,reportEligible,reportTransfer,reportHref,reportComparisonScope};
+ return {normalize,filter,cardProvenance,observations,periodCoverage,changeSignal,signalBoard,signalClusters,sectorSignals,signalReport,signalKnowledge,historyEntry,appendHistory,compareHistory,reportEligible,reportTransfer,reportHref,reportComparisonScope};
 })();
 if(typeof module!=='undefined')module.exports=DataRegistry;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -241,8 +245,12 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    list.replaceChildren();
    for(const r of filtered.slice(index*size,(index+1)*size)){
     const article=document.createElement('article'),title=document.createElement('h3');title.textContent=r.title;article.append(title);
-    article.append(line('Набор',labels[r.group]||r.group),line('Код',r.code),line('Единицы и частота',r.unit+' · '+r.frequency),line('Охват',r.territory+' · '+r.count+' записей · '+fmt(r.first)+' — '+fmt(r.last)),line('Режим',modes[r.mode]),line('Последнее успешное получение / проверка источника',r.success),line('Последняя попытка',r.checked),line('Статус',r.status));
-    if(r.note)article.append(line('Описание',r.note));
+    const [sourceClass,valueClass]=DataRegistry.cardProvenance(r);
+    const provenance=line('Происхождение / тип данных',sourceClass+' · '+valueClass);provenance.className='registry-card-provenance';
+    article.append(provenance,line('Набор / код',(labels[r.group]||r.group)+' · '+r.code),line('Единицы и частота',r.unit+' · '+r.frequency),line('Охват',r.territory+' · '+r.count+' записей · '+fmt(r.first)+' — '+fmt(r.last)));
+    const sourceDetails=document.createElement('details'),sourceSummary=document.createElement('summary');sourceDetails.dataset.registryPanel='source';sourceSummary.textContent='Источник, обновление и описание';sourceDetails.append(sourceSummary,line('Источник',r.source),line('Режим',modes[r.mode]),line('Последнее успешное получение / проверка источника',r.success),line('Последняя попытка',r.checked),line('Статус',r.status));
+    if(r.note)sourceDetails.append(line('Описание',r.note));
+    article.append(sourceDetails);
     if(r.territory==="Россия"&&["годовая","месячная"].includes(r.frequency)&&r.mode!=="derived"&&r.group!=="forecast"&&r.measurement_kind!=="Цель, не фактическое наблюдение"){
      const coverage=document.createElement("details"),summary=document.createElement("summary"),result=document.createElement("div");
      summary.textContent="Полнота временного ряда";coverage.dataset.registryPanel="coverage";result.setAttribute("aria-live","polite");coverage.append(summary,result);article.append(coverage);

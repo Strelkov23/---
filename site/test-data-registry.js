@@ -192,3 +192,8 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  assert.throws(()=>R.reportComparisonScope(q,null));
  assert.throws(()=>R.reportHref(ids,hash,'',{start:'2020',end:'2010'}));
 }
+
+assert.deepEqual(R.cardProvenance({source_class_label:'Российский официальный источник',value_class_label:'Цель'}),['Российский официальный источник','Цель']);
+assert.deepEqual(R.cardProvenance({}),['Источник не классифицирован','Тип значения не установлен']);
+assert.deepEqual(R.cardProvenance({source_class_label:'Независимый агрегатор',value_class_label:'Условный расчёт',official_reference:true}),['Независимый агрегатор','Условный расчёт']);
+console.log('Compact registry cards preserve explicit source and value classification');
