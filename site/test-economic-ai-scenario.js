@@ -1330,3 +1330,24 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
   assert.equal(H.executorHandoff({...spec,model:"price",source_inputs:[{name:"price-data.json",sha256:hash}]},manifest).model,"price");
   for(const patch of [{model:"feasibility"},{model:"labor"},{model:"forecast"},{model:"price"},{fingerprint:"c".repeat(64)},{source_inputs:[]},{source_inputs:[...spec.source_inputs,...spec.source_inputs]},{status:"executed"},{source_inputs:[{name:"sectors.json",sha256:"c".repeat(64)}]}])assert.equal(H.executorHandoff({...spec,...patch},manifest),null);
  }
+
+ // Synthetic verified scenario comparison; no observations are invented for the site.
+ {
+  const E=require("./model-executor.js"),fingerprint="a".repeat(64),hash="b".repeat(64);
+  const m={names:["Synthetic A","Synthetic B"],output:[100000,100000],demand:[100000,100000],flows:[[0,0],[0,0]]};
+  const manifest={data_fingerprint:fingerprint,files:{"sectors.json":{sha256:hash}}},entry={data:m,sha256:hash};
+  const report=p=>({schema:1,kind:"executed_model",fingerprint,source:{name:"sectors.json",sha256:hash},...E.run("balance",m,p)});
+  const a=report({group:0,amount:10}),b=report({group:0,amount:20}),c=E.compareExperiments(a,b,manifest,entry);
+  assert.deepEqual(c.parameters[1],["Изменение спроса, млрд ₽",10,20]);
+  assert.deepEqual(c.summary[0],["Изменение спроса, млрд ₽",10,20,10]);
+  assert.equal(E.compareExperiments(b,a,manifest,entry).summary[0][3],-10);
+  assert.ok(E.compareExperiments(a,a,manifest,entry).summary.every(row=>row[3]===0));
+  const tampered=JSON.parse(JSON.stringify(b));tampered.summary[0][1]+=100;
+  assert.throws(()=>E.compareExperiments(a,tampered,manifest,entry));
+  assert.throws(()=>E.compareExperiments(a,{...b,fingerprint:"c".repeat(64)},manifest,entry));
+  assert.throws(()=>E.compareExperiments(a,{...b,model:"capacity"},manifest,entry));
+  assert.ok(E.comparisonRows(c).some(row=>row[0]==="SHA-256"&&row[1]===hash));
+  // A tiny tolerated saved-value difference is not used in the comparison.
+  const rounding=JSON.parse(JSON.stringify(b));rounding.summary[0][1]+=1e-10;
+  assert.deepEqual(E.compareExperiments(a,rounding,manifest,entry),c);
+ }

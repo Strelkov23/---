@@ -114,7 +114,27 @@ const ModelExecutor=(()=>{
    if(!Number.isFinite(v))throw Error("Некорректное число");return [label,v];
   });
  }
- return {definitions,run,verify,researchRows,exampleParameters,parameterRows,archiveHref};
+ // Compare only two reproduced scenarios of the same model on the same bytes.
+ // Use freshly computed outputs, not the uploaded values (even within replay tolerance).
+ function compareExperiments(a,b,manifest,entry){
+  if(!a||!b||a.model!==b.model||!Object.hasOwn(definitions,a.model))throw Error("Выберите два протокола одной модели");
+  for(const [label,saved] of [["А",a],["Б",b]]){
+   const check=verify(saved,manifest,entry);
+   if(check.state!=="reproduced")throw Error("Сценарий "+label+": "+(check.state==="snapshot_mismatch"?"редакция данных отличается":"результат не воспроизведён"));
+  }
+  const first=run(a.model,entry.data,a.parameters),second=run(b.model,entry.data,b.parameters);
+  const pa=parameterRows(a.model,a.parameters,entry.data.names),pb=parameterRows(b.model,b.parameters,entry.data.names);
+  const left=new Map(first.summary),right=new Map(second.summary);
+  const summary=[...new Set([...left.keys(),...right.keys()])].map(label=>{
+   const x=left.get(label)??null,y=right.get(label)??null,diff=Number.isFinite(x)&&Number.isFinite(y)?y-x:null;
+   return [label,x,y,Number.isFinite(diff)?diff:null];
+  });
+  return {model:a.model,fingerprint:manifest.data_fingerprint,source:{name:definitions[a.model].file,sha256:entry.sha256},limit:definitions[a.model].limit,parameters:pa.map(([label,value],i)=>[label,value,pb[i][1]]),summary};
+ }
+ function comparisonRows(c){
+  return [["Статус","УСЛОВНЫЕ СЦЕНАРИИ; не официальная статистика"],["Модель",definitions[c.model].title],["Ограничения",c.limit],["Отпечаток манифеста",c.fingerprint],["Файл исходных данных",c.source.name],["SHA-256",c.source.sha256],["Первоисточник баланса","https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx"],["Параметр","А","Б"],...c.parameters,["Результат","А","Б","Разность Б − А (в единице строки)"],...c.summary];
+ }
+ return {definitions,run,verify,researchRows,exampleParameters,parameterRows,archiveHref,compareExperiments,comparisonRows};
 })();
 if(typeof module!=="undefined")module.exports=ModelExecutor;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
@@ -232,6 +252,42 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
    status.textContent="Выбрана упрощённая модель из проверенной постановки. Задайте все условные параметры самостоятельно. "+ModelExecutor.definitions[d.model].limit;
    $("pc-execute")?.scrollIntoView({block:"start"});controls[0]?.[2].focus({preventScroll:true});
   });
+  const files=[$("mx-compare-a"),$("mx-compare-b")],compareRun=$("mx-compare-run"),compareCsv=$("mx-compare-csv"),compareStatus=$("mx-compare-status"),compareOut=$("mx-compare-result");
+  if(files.every(Boolean)&&compareRun&&compareCsv&&compareStatus&&compareOut){
+   let compareSeq=0,comparison=null;
+   const invalidate=()=>{compareSeq++;comparison=null;compareOut.replaceChildren();compareCsv.disabled=true;compareRun.disabled=!files.every(f=>f.files?.length===1);compareStatus.textContent="Выберите оба протокола и запустите проверку."};
+   for(const f of files){f.disabled=false;f.onchange=invalidate;}
+   invalidate();
+   compareRun.onclick=async()=>{
+    invalidate();const token=compareSeq,selected=files.map(f=>f.files?.[0]);compareRun.disabled=true;
+    compareStatus.textContent="Проверка двух протоколов…";
+    try{
+     if(selected.some(f=>!f||f.size>2*1024*1024))throw Error("Выберите два файла не более 2 МБ каждый");
+     const [a,b]=await Promise.all(selected.map(async f=>JSON.parse(await f.text())));
+     if(token!==compareSeq)return;
+     if(!a||!b||a.model!==b.model||!Object.hasOwn(ModelExecutor.definitions,a.model))throw Error("Выберите два протокола одной модели");
+     const entry=await Provenance.get(manifest,ModelExecutor.definitions[a.model].file,root);
+     if(token!==compareSeq)return;
+     comparison=ModelExecutor.compareExperiments(a,b,manifest,entry);
+     add(compareOut,"h3",ModelExecutor.definitions[comparison.model].title);
+     add(compareOut,"p","Условные сценарии, не официальная статистика. "+comparison.limit);
+     add(compareOut,"p","Отпечаток: "+comparison.fingerprint+" · SHA-256: "+comparison.source.sha256);
+     const makeTable=(title,headers,rows)=>{
+      add(compareOut,"h4",title);
+      const scroll=add(compareOut,"div","");scroll.className="table-scroll";scroll.tabIndex=0;scroll.setAttribute("role","region");scroll.setAttribute("aria-label",title);
+      const table=add(scroll,"table",""),head=table.createTHead().insertRow(),body=table.createTBody();
+      for(const h of headers){const th=add(head,"th",h);th.scope="col";}
+      for(const row of rows){const tr=body.insertRow();for(const v of row)tr.insertCell().textContent=v===null?"—":typeof v==="number"?v.toLocaleString("ru-RU",{maximumSignificantDigits:9}):String(v);}
+     };
+     makeTable("Условия сценариев",["Параметр","А","Б"],comparison.parameters);
+     makeTable("Сопоставление итогов",["Показатель","А","Б","Б − А"],comparison.summary);
+     compareStatus.textContent="Оба сценария воспроизведены. Сравнение готово.";
+     compareCsv.disabled=false;
+    }catch(e){if(token===compareSeq){comparison=null;compareOut.replaceChildren();compareStatus.textContent="Сравнение отклонено: "+e.message;}}
+    finally{if(token===compareSeq)compareRun.disabled=!files.every(f=>f.files?.length===1);}
+   };
+   compareCsv.onclick=()=>{if(comparison)csv("verified-scenario-comparison.csv",ModelExecutor.comparisonRows(comparison));};
+  }
   pick.onchange=select;await select();
  }catch(e){status.textContent="Расчётный модуль недоступен: "+e.message;}
 });
