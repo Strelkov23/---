@@ -1597,8 +1597,16 @@ with sync_playwright() as p:
         assert page.locator("#site-search-results section").count()==4
         assert "недоступных наборов" not in page.locator("#site-search-status").inner_text()
         page.locator("#site-search-scope").select_option("tools")
-        page.wait_for_function("document.querySelectorAll('#site-search-results section').length===1")
+        page.wait_for_function("document.querySelector('#site-search-status').textContent.startsWith('Найдено записей:') && document.querySelectorAll('#site-search-results section').length===1")
         assert page.locator("#site-search-results article a").count()>0
+        assert page.locator("#site-search-results section[data-search-group=tools]").get_attribute("aria-busy")=="false"
+        more=page.locator("#site-search-results section button")
+        if more.count() and more.is_visible():
+            first_result=page.locator("#site-search-results article").first.element_handle()
+            initial_count=page.locator("#site-search-results article").count()
+            more.click()
+            assert page.locator("#site-search-results article").count()>initial_count
+            assert first_result.evaluate("(el)=>el.isConnected")
         # Real search index, not just synthetic unit fixtures: six representative tasks.
         from urllib.parse import urlparse
         tasks=[["Как изменилось производство?","industrial.html"],["Как сравнить регионы?","economic-map.html#geo-dashboard"],["Найти предприятие по ИНН","company-atlas.html"],["Как проверить данные Росстата?","iv-comparison.html"],["Что будет если увеличить выпуск?","iv-lab.html"],["Найти научную статью","papers.html"]]
