@@ -1055,3 +1055,5 @@ html[data-theme=dark]{
 
 /* Field-level explanations inherit the active theme and never obscure controls. */
 .parameter-hint{display:block;font-size:.82rem;font-weight:400;line-height:1.4;color:inherit;white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%;margin-top:.2rem}
+
+.chart-readable-values{margin-top:.65rem;min-width:0;max-width:100%;overflow-wrap:anywhere}.chart-readable-values>summary{cursor:pointer;font-weight:650;padding:.45rem 0}.chart-readable-values .table-scroll{margin-top:.5rem}.chart-readable-values table{width:100%;min-width:360px}.chart-readable-values :is(th,td){white-space:normal;overflow-wrap:anywhere}.chart-readable-values .actions{flex-wrap:wrap;gap:.45rem}.chart-readable-values button{max-width:100%}
