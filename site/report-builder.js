@@ -32,7 +32,20 @@ const ReportBuilder=(()=>{
    if(out.length===50)break;
   }return out;
  }
- return {describe,bibliography};
+ // Portable input-only specification. No saved result or confirmation is trusted.
+ function draft(value,fingerprint,eligible){
+  if(!value||value.schema!==1||value.kind!=='report_settings'||!Array.isArray(value.ids)||!Array.isArray(eligible))throw Error('Неподдерживаемый файл настроек');
+  const hash=v=>typeof v==='string'&&/^[a-f0-9]{64}$/.test(v);
+  if(!hash(fingerprint)||!hash(value.data_fingerprint)||value.data_fingerprint!==fingerprint)throw Error('Редакция данных отличается. Для восстановления используйте исходный архивный снимок.');
+  const str=(v,max,required=false)=>typeof v==='string'&&v.length<=max&&(!required||Boolean(v.trim()));
+  if(!str(value.title,250,true)||!str(value.territory,500,true)||!str(value.note,20000)||!str(value.start,7,true)||!str(value.end,7,true)||typeof value.bibliography!=='boolean')throw Error('Некорректные поля настроек');
+  const start=B.timeKey(value.start),end=B.timeKey(value.end);
+  if(!start||!end||start.frequency!==end.frequency||start.key>end.key||end.key-start.key>2400)throw Error('Недопустимый календарный интервал');
+  const allowed=new Set(eligible);
+  if(!value.ids.length||value.ids.length>8||new Set(value.ids).size!==value.ids.length||value.ids.some(id=>typeof id!=='string'||!allowed.has(id)))throw Error('Выберите от одного до восьми доступных рядов без повторений');
+  return {schema:1,kind:'report_settings',data_fingerprint:fingerprint,title:value.title.trim(),start:value.start,end:value.end,territory:value.territory.trim(),ids:[...value.ids],note:value.note,bibliography:value.bibliography};
+ }
+ return {describe,bibliography,draft};
 })();
 if(typeof module!=='undefined')module.exports=ReportBuilder;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -82,6 +95,31 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   $('report-query').addEventListener('input',search);$('report-add').onclick=()=>{if(byId.has(select.value)&&selected.size<8){selected.add(select.value);show();clear()}};
   $('report-saved').onclick=()=>{const saved=getLocal('economic-registry-selection-v1');if(Array.isArray(saved))for(const id of saved)if(byId.has(id)&&selected.size<8)selected.add(id);show();clear();$('report-status').textContent='Выбрано '+selected.size+' из максимум 8. Неподдерживаемые ряды пропущены.'};
   for(const id of ['report-title','report-start','report-end','report-territory','report-note','report-bibliography','report-confirm'])$(id).addEventListener('input',clear);
+  const draftFile=$('report-draft-file'),draftSave=$('report-draft-save'),draftStatus=$('report-draft-status');
+  const eligibleIds=[...byId.keys()];
+  const readDraft=()=>ReportBuilder.draft({schema:1,kind:'report_settings',data_fingerprint:manifest.data_fingerprint,title:$('report-title').value,start:$('report-start').value.trim(),end:$('report-end').value.trim(),territory:$('report-territory').value,note:$('report-note').value,ids:[...selected],bibliography:$('report-bibliography').checked},manifest.data_fingerprint,eligibleIds);
+  if(draftFile&&draftSave&&draftStatus){
+   draftFile.disabled=false;draftSave.disabled=false;
+   draftSave.onclick=()=>{try{download('economic-report-settings.json',JSON.stringify(readDraft(),null,2),'application/json');draftStatus.textContent='Файл содержит настройки, не готовый доклад.';}catch(err){draftStatus.textContent='Настройки не сохранены: '+err.message;}};
+   let restoreSeq=0;
+   draftFile.onchange=async()=>{
+    const seq=++restoreSeq,file=draftFile.files?.[0],before=token;
+    draftStatus.textContent='';if(!file)return;
+    try{
+     if(file.size>256*1024)throw Error('Файл больше 256 КБ');
+     const spec=ReportBuilder.draft(JSON.parse(await file.text()),manifest.data_fingerprint,eligibleIds);
+     if(seq!==restoreSeq)return;
+     if(before!==token)throw Error('Настройки формы изменились во время чтения файла; повторите восстановление');
+     for(const [id,key] of [['report-title','title'],['report-start','start'],['report-end','end'],['report-territory','territory'],['report-note','note']])$(id).value=spec[key];
+     selected=new Set(spec.ids);
+     $('report-bibliography').checked=spec.bibliography;
+     $('report-confirm').checked=false;
+     show();clear();
+     draftStatus.textContent='Настройки восстановлены. Проверьте сопоставимость и подтвердите новый расчёт.';
+    }catch(err){if(seq===restoreSeq)draftStatus.textContent='Настройки не восстановлены: '+err.message;}
+    finally{if(seq===restoreSeq)draftFile.value='';}
+   };
+  }
   $('report-form').addEventListener('submit',async e=>{
    e.preventDefault();clear();const run=token;
    try{
