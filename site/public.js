@@ -55,18 +55,38 @@ async function archive(){
  const ids=['q','publisher','sector','start','end','mode','geo','kind'];restore(ids); if(params.get('publisher')==='Правительство РФ')el('publisher').value='Правительство России';
  for(const [v,label] of [[fmt(rows.length),'материалов в архиве'],[fmt(new Set(rows.map(r=>r.source)).size),'источников в архиве'],[rows.map(r=>r.published?.slice(0,10)).filter(Boolean).sort().at(-1) || '—','последняя дата публикации']]){
  const box=node('div','');box.className='metric';box.append(node('b',v),node('span',label));el('overview').append(box)}
- let limit=20,matches=[];
+ // Normalize the searchable strings and categorical fields once per archive load.
+ const indexed=rows.map(row=>{
+  const literal=[row.title,row.source,row.topics].join(' ').toLowerCase();
+  return {row,date:(row.published||'').slice(0,10),kind:sourceKind(row),source:row.source,topics:(row.topics||'').split(' · '),ru:russianContext({...row,url:row.url||'',title:row.title||''}),literal,normalized:literal.replaceAll('ё','е')};
+ });
+ const extra=el('archive-extra'),active=el('archive-active'),shown=el('archive-shown'),empty=el('archive-empty'),filterCount=el('archive-filter-count');
+ const advancedIds=ids.filter(id=>id!=='q');
+ if(extra&&advancedIds.some(id=>el(id).value))extra.open=true;
+ let limit=20,matches=[],rendered=0;
+ function render(){
+  const target=Math.min(matches.length,limit),fragment=document.createDocumentFragment();
+  for(let i=rendered;i<target;i++){const r=matches[i],card=node('article',''),h=node('h3',''),a=node('a',r.title);if(/^https?:\/\//i.test(r.url||'')){a.href=r.url;a.target='_blank';a.rel='noopener noreferrer'}h.append(a);card.append(node('small',[r.published?.slice(0,10),r.source,r.topics].filter(Boolean).join(' · ')),h);fragment.append(card)}
+  el('list').append(fragment);rendered=target;
+  const more=el('more');more.hidden=matches.length<=limit;more.textContent='Ещё материалы ('+fmt(Math.min(40,matches.length-target))+')';
+  if(shown)shown.textContent='Показано '+fmt(target)+' из '+fmt(matches.length);
+ }
  function draw(){
- const words=el('q').value.toLowerCase().trim().split(/\s+/),start=el('start').value,end=el('end').value;
- const query=words.map(w=>el('mode').value==='literal'?w:stem(w.replaceAll('ё','е')));
- matches=rows.filter(r=>{const date=(r.published||'').slice(0,10);return (!el('kind').value||sourceKind(r)===el('kind').value)&&(!start||date>=start)&&(!end||date&&date<=end)&&(!el('publisher').value||r.source===el('publisher').value)&&(!el('sector').value||(r.topics||'').split(' · ').includes(el('sector').value))&&(!el('geo').value||russianContext(r)===(el('geo').value==='ru'))&&query.every(w=>[r.title,r.source,r.topics].join(' ').toLowerCase().replaceAll('ё',el('mode').value==='literal'?'ё':'е').includes(w))});
- el('count').textContent=start&&end&&start>end?'Начальная дата позже конечной':('Найдено материалов: '+fmt(matches.length));el('list').replaceChildren();
- for(const r of matches.slice(0,limit)){const card=node('article',''),h=node('h3',''),a=node('a',r.title);if(/^https?:\/\//i.test(r.url||'')){a.href=r.url;a.target='_blank';a.rel='noopener noreferrer'}h.append(a);card.append(node('small',[r.published?.slice(0,10),r.source,r.topics].filter(Boolean).join(' · ')),h);el('list').append(card)}
- el('more').hidden=matches.length<=limit;el('newscsv').disabled=!matches.length;
- const url=new URL(location.href);for(const id of ids){if(el(id).value)url.searchParams.set(id,el(id).value);else url.searchParams.delete(id)}history.replaceState(null,'',url)
+  const v=Object.fromEntries(ids.map(id=>[id,el(id).value])),start=v.start,end=v.end,invalid=Boolean(start&&end&&start>end);
+  const query=v.q.toLowerCase().trim().split(/\s+/).filter(Boolean).map(w=>v.mode==='literal'?w:stem(w.replaceAll('ё','е')));
+  matches=invalid?[]:indexed.filter(r=>(!v.kind||r.kind===v.kind)&&(!start||r.date>=start)&&(!end||r.date&&r.date<=end)&&(!v.publisher||r.source===v.publisher)&&(!v.sector||r.topics.includes(v.sector))&&(!v.geo||r.ru===(v.geo==='ru'))&&query.every(w=>(v.mode==='literal'?r.literal:r.normalized).includes(w))).map(r=>r.row);
+  el('count').textContent=invalid?'Начальная дата позже конечной':('Найдено материалов: '+fmt(matches.length));
+  el('list').replaceChildren();rendered=0;limit=20;
+  const used=advancedIds.filter(id=>v[id]);
+  if(filterCount)filterCount.textContent=used.length?' · выбрано '+used.length:'';
+  if(active){const labels=used.map(id=>{const e=el(id),label=e.closest('label')?.firstChild?.textContent?.trim()||id;return label+': '+(e.selectedOptions?.[0]?.textContent||e.value)});if(v.q.trim())labels.unshift('Запрос: '+v.q.trim());active.textContent=labels.length?'Условия: '+labels.join(' · '):'Все материалы архива';}
+  if(empty)empty.hidden=invalid||matches.length!==0;
+  el('newscsv').disabled=!matches.length;
+  render();
+  const url=new URL(location.href);for(const id of ids){if(v[id])url.searchParams.set(id,v[id]);else url.searchParams.delete(id)}history.replaceState(null,'',url)
  }
  el('newscsv').onclick=()=>csv('economic-archive.csv',[['Дата','Заголовок','Источник','Темы','Ссылка','Первое наблюдение UTC'],...matches.map(r=>[r.published,r.title,r.source,r.topics,r.url,r.seen])]);
- el('filters').oninput=()=>{limit=20;draw()};el('filters').onreset=()=>setTimeout(()=>{limit=20;draw()},0);el('filters').onsubmit=e=>e.preventDefault();el('more').onclick=()=>{limit+=40;draw()};draw()
+ el('filters').oninput=draw;el('filters').onreset=()=>setTimeout(()=>{if(extra)extra.open=false;draw()},0);el('filters').onsubmit=e=>{e.preventDefault();draw()};el('more').onclick=()=>{limit+=40;render()};draw()
 }
 function lineChart(years,values){
  const ns='http://www.w3.org/2000/svg', host=document.createElementNS(ns,'svg');

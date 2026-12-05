@@ -1,6 +1,6 @@
 import csv
 """Exercise real IV controls against the offline archive."""
-import os,json
+import os,json,io
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 readiness=[]
@@ -24,6 +24,48 @@ with sync_playwright() as p:
         assert not page.locator("#home-indicators").evaluate("e=>e.open")
         assert "Архивная версия не определена" in page.locator("#health").locator("..").inner_text()
         page.unroute("**/version.txt")
+        assert not page.locator("#archive-extra").evaluate("e=>e.open")
+        assert "Запрос: инвестиции" in page.locator("#archive-active").inner_text()
+        archive_rows=json.loads(Path("archive.json").read_text(encoding="utf-8"))
+        page.locator("#q").fill("")
+        page.wait_for_function("document.querySelector('#archive-active').textContent==='Все материалы архива'")
+        assert page.locator("#list article").count()==min(20,len(archive_rows))
+        if len(archive_rows)>20:
+            page.locator("#list article").first.evaluate("e=>e.dataset.regressionKeep='yes'")
+            page.locator("#more").click()
+            assert page.locator("#list article").count()==min(60,len(archive_rows))
+            assert page.locator("#list article").first.get_attribute("data-regression-keep")=="yes"
+        page.locator("#archive-extra>summary").click()
+        publisher=next((r["source"] for r in archive_rows if r.get("source")),None)
+        if publisher:
+            page.locator("#publisher").select_option(publisher)
+            expected=[r for r in archive_rows if r.get("source")==publisher]
+            assert page.locator("#list article h3").all_text_contents()==[r["title"] for r in expected[:20]]
+            assert publisher in page.locator("#archive-active").inner_text()
+            assert "выбрано 1" in page.locator("#archive-filter-count").inner_text()
+            assert page.locator("#newscsv").is_enabled()
+            with page.expect_download() as archive_download:
+                page.locator("#newscsv").click()
+            exported=list(csv.reader(io.StringIO(archive_download.value.path().read_text(encoding="utf-8-sig")),delimiter=";"))
+            assert len(exported)==len(expected)+1
+            assert all(row[2]==publisher for row in exported[1:])
+            page.reload(wait_until="load")
+            page.wait_for_function("document.querySelector('#count').textContent.startsWith('Найдено материалов:')")
+            assert page.locator("#archive-extra").evaluate("e=>e.open")
+            assert page.locator("#publisher").input_value()==publisher
+        page.locator("#start").fill("2025-01-02")
+        page.locator("#end").fill("2025-01-01")
+        assert "Начальная дата позже конечной" in page.locator("#count").inner_text()
+        assert page.locator("#newscsv").is_disabled()
+        assert page.locator("#list article").count()==0
+        page.locator("#filters button[type=reset]").click()
+        page.wait_for_function("document.querySelector('#archive-active').textContent==='Все материалы архива'")
+        assert not page.locator("#archive-extra").evaluate("e=>e.open")
+        page.locator("#q").fill("zz_no_such_archive_material_287_zz")
+        assert page.locator("#archive-empty").is_visible()
+        assert page.locator("#newscsv").is_disabled()
+        assert page.locator("#list article").count()==0
+        assert page.locator("body").evaluate("e=>e.scrollWidth<=innerWidth+2")
         page.goto("about:blank")
         page.goto("http://localhost:8765/index.html?q=инвестиции#pulse-title",wait_until="load")
         assert page.locator("#home-indicators").evaluate("e=>e.open")
