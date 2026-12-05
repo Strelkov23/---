@@ -1019,3 +1019,19 @@ html[data-theme=dark]{
 #archive-empty[hidden]{display:none}
 #archive #list article{overflow-wrap:anywhere}
 #archive #more{min-height:44px;max-width:100%}
+
+/* Paired research coverage, independently scaled charts, and compact controls. */
+#compare-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem}
+#compare-form label{display:grid;gap:.3rem;min-width:0}
+#compare-form :is(select,input:not([type=checkbox])){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+#compare-form .pair-common-label{display:flex;align-items:center;gap:.5rem;grid-column:1/-1}
+#compare-form .actions{grid-column:1/-1;margin:0}
+#pair-provenance{font-size:.84rem;overflow-wrap:anywhere;color:var(--pub-muted)}
+.pair-coverage{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem}
+.pair-coverage>div{background:var(--pub-surface);border:1px solid var(--pub-border);border-radius:8px;color:var(--pub-text);min-width:0;padding:.85rem}
+.pair-coverage dt{font-size:.86rem;overflow-wrap:anywhere}
+.pair-coverage dd{font-weight:700;font-size:1.55rem;font-variant-numeric:tabular-nums;margin:.3rem 0 0}
+#pair-summary figure{margin:.75rem 0;min-width:0}
+#pair-summary figure svg{width:100%;height:auto}
+#pair-summary article{min-width:0;overflow-wrap:anywhere}
+@media(max-width:600px){#compare-form{grid-template-columns:minmax(0,1fr)}.pair-coverage{grid-template-columns:repeat(2,minmax(0,1fr))}}
