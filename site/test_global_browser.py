@@ -867,7 +867,22 @@ with sync_playwright() as p:
         assert page.locator("#ma-assumptions").input_value()==""
         page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
         page.locator("#mx-run").click()
-        assert "Явно задайте" in page.locator("#mx-status").inner_text()
+        assert "Проверьте поле: Группа" in page.locator("#mx-status").inner_text()
+        assert page.locator("#mx-group").evaluate("e=>document.activeElement===e")
+        page.locator("#mx-example").click()
+        assert "условный учебный пример" in page.locator("#mx-status").inner_text()
+        assert page.locator("#mx-group").input_value()=="0"
+        assert page.locator("#mx-amount").input_value()=="10"
+        assert page.locator("#mx-export").is_disabled()
+        assert page.locator("#mx-result tbody tr").count()==0
+        page.locator("#mx-run").click()
+        assert "Расчёт выполнен" in page.locator("#mx-status").inner_text()
+        assert page.locator("#mx-export-csv").is_enabled()
+        page.locator("#mx-reset").click()
+        assert page.locator("#mx-group").input_value()==""
+        assert page.locator("#mx-amount").input_value()==""
+        assert page.locator("#mx-export").is_disabled() and page.locator("#mx-export-csv").is_disabled()
+        assert page.locator("#mx-result tbody tr").count()==0
         assert page.locator("#mx-export").is_disabled()
         page.locator("#mx-group").select_option("0")
         page.locator("#mx-amount").fill("10")
