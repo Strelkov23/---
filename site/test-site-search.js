@@ -14,3 +14,15 @@ assert.equal(S.findTools(tools,'несуществующий вопрос').leng
 assert.equal(S.findTools(tools,'').length,0);
 assert.equal(S.find(tools,'как сравнить регионы').length,0);
 assert.equal(S.questionScore({questions:'invalid'},'invalid'),-1);
+
+(async()=>{
+ const pending={},seen=[];let active=true;
+ const job=S.progressive(['tools','news','papers'],k=>new Promise((resolve,reject)=>pending[k]={resolve,reject}),()=>active,(k,r)=>seen.push([k,r]));
+ pending.tools.resolve(['tool']);await Promise.resolve();await Promise.resolve();
+ assert.deepEqual(seen,[['tools',{ok:true,rows:['tool']}]]);
+ pending.news.reject(Error('offline'));await Promise.resolve();await Promise.resolve();
+ assert.deepEqual(seen[1],['news',{ok:false,rows:[]}]);
+ active=false;pending.papers.resolve(['stale']);await job;
+ assert.equal(seen.length,2);
+ console.log('Progressive search: fast results, isolated failures and stale-query protection OK');
+})().catch(error=>{console.error(error);process.exitCode=1});

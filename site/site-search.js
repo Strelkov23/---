@@ -22,7 +22,16 @@ const SiteSearch=(()=>{
  }
  function findTools(rows,q){return rows.map(r=>({r,score:Math.max(rank(r,questionNorm(q)),questionScore(r,q))})).filter(x=>x.score>=0).sort((a,b)=>b.score-a.score||String(a.r.title).localeCompare(String(b.r.title),'ru')).map(x=>x.r)}
  function href(base,key,value){return base+'?'+encodeURIComponent(key)+'='+encodeURIComponent(value)}
- return {norm,words,rank,find,findTools,questionScore,href}
+ // Deliver each independent dataset as soon as it settles. A superseded
+ // query cannot publish any more results, even if its requests finish later.
+ async function progressive(keys,load,current,deliver){
+  await Promise.all(keys.map(async key=>{
+   let result;
+   try{result={ok:true,rows:await load(key)}}catch{result={ok:false,rows:[]}}
+   if(current())deliver(key,result);
+  }));
+ }
+ return {norm,words,rank,find,findTools,questionScore,href,progressive}
 })();
 if(typeof module!=='undefined')module.exports=SiteSearch;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{
@@ -43,17 +52,30 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
   const u=new URL(location.href);u.searchParams.set('q',query);u.searchParams.set('site-search-scope',scope.value);history.replaceState(null,'',u);
   if(!query){status.textContent='Введите запрос или выберите пример вопроса.';return}
   status.textContent='Поиск в выбранных разделах…';
-  const results=await Promise.allSettled(keys.map(async key=>({key,rows:(key==='tools'?SiteSearch.findTools:SiteSearch.find)(await get(key),query)})));if(id!==sequence)return;
-  let total=0,failed=0;
-  results.forEach((result,i)=>{
-   const key=keys[i],section=node('section','');section.append(node('h2',groups[key][0]));
-   if(result.status==='rejected'){failed++;section.append(node('p','Набор недоступен для этой версии. Повторите запрос.'));host.append(section);return}
-   const rows=result.value.rows;total+=rows.length;section.append(node('p','Найдено: '+rows.length));if(!rows.length){section.append(node('p',key==='tools'?'Нет подходящих инструментов. Попробуйте более короткий запрос или один из примеров.':'Нет совпадений в этом наборе за доступные периоды.'));host.append(section);return}let limit=10;
+  let total=0,failed=0,finished=0;
+  // Reserve stable section positions; a slow dataset must not delay the
+  // navigation catalogue or reorder already visible results.
+  const sections=new Map(keys.map(key=>{
+   const section=node('section',''),body=node('div','');
+   section.dataset.searchGroup=key;section.setAttribute('aria-busy','true');
+   section.append(node('h2',groups[key][0]),body);
+   body.append(node('p','Проверка и загрузка набора…'));host.append(section);
+   return [key,{section,body}];
+  }));
+  function updateStatus(){
+   status.textContent=finished===keys.length
+    ?'Найдено записей: '+total+(failed?' · недоступных наборов: '+failed:'')+'. Записи в разных разделах могут пересекаться.'
+    :'Готово разделов: '+finished+' из '+keys.length+' · найдено записей: '+total+(failed?' · недоступных наборов: '+failed:'')+'. Остальные разделы загружаются.';
+  }
+  await SiteSearch.progressive(keys,async key=>(key==='tools'?SiteSearch.findTools:SiteSearch.find)(await get(key),query),()=>id===sequence,(key,result)=>{
+   const {section,body}=sections.get(key);section.setAttribute('aria-busy','false');body.replaceChildren();finished++;
+   if(!result.ok){failed++;body.append(node('p','Набор недоступен для этой версии. Повторите запрос.'));updateStatus();return}
+   const rows=result.rows;total+=rows.length;body.append(node('p','Найдено: '+rows.length));updateStatus();
+   if(!rows.length){body.append(node('p',key==='tools'?'Нет подходящих инструментов. Попробуйте более короткий запрос или один из примеров.':'Нет совпадений в этом наборе за доступные периоды.'));return}let shown=0;
    const items=node('div',''),more=node('button','Показать ещё');more.type='button';
-   function draw(){items.replaceChildren();for(const r of rows.slice(0,limit)){const article=node('article',''),h=node('h3',''),link=url(r);if(link){const a=node('a',r.title||'Без названия');a.href=link;if(r.external){a.target='_blank';a.rel='noopener noreferrer'}h.append(a)}else h.textContent=r.title||'Без названия';article.append(h,node('p',r.description||''));if(key==='tools'&&SiteSearch.questionScore(r,query)>=100){const match=node('small','Маршрут соответствует вопросу');match.className='v-search-match';article.append(match)}items.append(article)}more.hidden=rows.length<=limit}
-   more.onclick=()=>{limit+=20;draw()};section.append(items,more);draw();host.append(section)
+   function draw(amount){const start=shown;shown=Math.min(rows.length,shown+amount);for(const r of rows.slice(start,shown)){const article=node('article',''),h=node('h3',''),link=url(r);if(link){const a=node('a',r.title||'Без названия');a.href=link;if(r.external){a.target='_blank';a.rel='noopener noreferrer'}h.append(a)}else h.textContent=r.title||'Без названия';article.append(h,node('p',r.description||''));if(key==='tools'&&SiteSearch.questionScore(r,query)>=100){const match=node('small','Маршрут соответствует вопросу');match.className='v-search-match';article.append(match)}items.append(article)}more.hidden=rows.length<=shown;more.textContent='Показать ещё ('+(rows.length-shown)+')';if(start>0){const target=items.children[start]?.querySelector('a')||items.children[start];if(target){if(target.tagName!=='A')target.tabIndex=-1;target.focus({preventScroll:true})}}}
+   more.onclick=()=>draw(20);body.append(items,more);draw(10);
   });
-  status.textContent='Найдено записей: '+total+(failed?' · недоступных наборов: '+failed:'')+'. Записи в разных разделах могут пересекаться.'
  }
  q.value=new URLSearchParams(location.search).get('q')||'';restore(['site-search-scope']);form.onsubmit=e=>{e.preventDefault();search()};scope.onchange=search;if(q.value)search()
 });
