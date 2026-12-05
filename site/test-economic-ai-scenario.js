@@ -1355,7 +1355,7 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  // Detail rows are aligned by exact group/period and never fill missing observations.
  {
   const E=require("./model-executor.js"),fingerprint="a".repeat(64),hash="b".repeat(64);
-  const m={names:["Synthetic A","Synthetic B"],output:[100000,100000],demand:[100000,100000],flows:[[0,0],[0,0]]};
+  const m={names:["Synthetic A","Synthetic B"],output:[100000,100000],demand:[100000,100000],flows:[[0,0],[0,0]],effects:[[100000,0],[0,100000]]};
   const manifest={data_fingerprint:fingerprint,files:{"sectors.json":{sha256:hash}}},entry={data:m,sha256:hash};
   const report=(model,p)=>({schema:1,kind:"executed_model",fingerprint,source:{name:"sectors.json",sha256:hash},...E.run(model,m,p)});
   const a=report("balance",{group:0,amount:10}),b=report("balance",{group:1,amount:20}),c=E.compareExperiments(a,b,manifest,entry);
