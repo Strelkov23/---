@@ -17,6 +17,9 @@ with sync_playwright() as p:
         errors=[]
         page.on("pageerror",lambda e:errors.append(str(e)))
         page.goto("http://localhost:8765/index.html")
+        assert page.locator("#home-directory .portal-card-main:visible").count()==6
+        assert page.locator(".home-fold[open]").count()==0
+        page.locator("#home-tools>summary").click()
         assert page.locator("#v-entry-grid a").count()==6
         assert page.locator("#start-here").evaluate("e=>Boolean(e.compareDocumentPosition(document.querySelector('#iv-workspaces')) & Node.DOCUMENT_POSITION_FOLLOWING)")
         expected={"overview":"#pulse-title","regions":"economic-map.html#regional-map","production":"sectors.html","evidence":"iv-comparison.html","planning":"iv-lab.html","research":"research-centre.html"}
@@ -24,6 +27,7 @@ with sync_playwright() as p:
             link=page.locator("#v-entry-grid a[data-task='"+key+"']")
             assert link.is_visible() and link.get_attribute("href")==href,(width,key)
         assert page.locator("#start-here form").get_attribute("action")=="search.html"
+        page.locator("#home-workspaces>summary").click()
         page.wait_for_function("!document.getElementById('iv-workspace-tools').hidden")
         assert page.locator("#iv-workspace-grid article:visible").count()==5
         page.locator("#iv-workspace-query").fill("воспроизводимость")
@@ -32,12 +36,14 @@ with sync_playwright() as p:
         page.locator("[data-pin='science']").click()
         assert page.locator("#iv-workspace-grid article").first.get_attribute("data-workspace")=="science"
         page.reload()
+        page.locator("#home-workspaces>summary").click()
         page.wait_for_function("document.querySelector('#iv-workspace-grid article').dataset.workspace==='science'")
         page.locator("#iv-workspace-reset").click()
         assert page.locator("#iv-workspace-grid article").first.get_attribute("data-workspace")=="overview"
         assert page.locator("body").evaluate("e=>e.scrollWidth<=innerWidth+2"),width
         page.wait_for_function("document.querySelectorAll('#pulse-cards article').length===5")
         sample(page,width,"index.html","five annual observation cards rendered")
+        page.locator("#home-indicators>summary").click()
         slider=page.locator("#pulse-year")
         maximum=int(slider.get_attribute("max"))
         minimum=int(slider.get_attribute("min"))
@@ -57,6 +63,7 @@ with sync_playwright() as p:
         assert page.locator("#pulse-cards button").first.evaluate("e=>document.activeElement===e")
         assert page.locator("#pulse-cards button").first.get_attribute("aria-pressed")=="true"
         page.wait_for_function("document.querySelectorAll('#iv-evidence-cards article').length===3")
+        page.locator("#home-evidence>summary").click()
         page.locator("#iv-evidence-month").fill("2024-05")
         page.locator("#iv-evidence-exact").check()
         assert "Точно за выбранный месяц:" in page.locator("#iv-evidence-status").inner_text()
@@ -284,6 +291,8 @@ with sync_playwright() as p:
         ):
             page.goto("http://localhost:8765/"+route,wait_until="load")
             page.wait_for_function(ready)
+            if route=="index.html":
+                page.locator("#home-indicators>summary").click()
             field=page.locator(control)
             assert field.is_visible() and field.is_enabled(),(route,width)
             longest=field.evaluate("e=>Array.from(e.options).reduce((a,b)=>a.text.length>=b.text.length?a:b).value")
