@@ -2400,6 +2400,34 @@ with sync_playwright() as p:
         with page.expect_download() as fresh:
             page.locator("#fresh-export").click()
         assert fresh.value.suggested_filename=="source-freshness.csv"
+        ledger=json.loads(Path("freshness.json").read_text(encoding="utf-8"))
+        fresh_manifest=json.loads(Path("data-manifest.json").read_text(encoding="utf-8"))
+        fresh_csv=fresh.value.path().read_text(encoding="utf-8-sig")
+        assert fresh_manifest["data_fingerprint"] in fresh_csv
+        assert fresh_manifest["files"]["freshness.json"]["sha256"] in fresh_csv
+        scoped=[r for r in ledger["rows"] if r["group"]=="Всемирный банк"]
+        for key in ("ok","cached","partial","overdue","waiting","unavailable","archive"):
+            assert int(page.locator(f'#fresh-summary [data-fresh-state="{key}"] b').inner_text())==sum(r["state"]==key for r in scoped)
+        page.locator("#fresh-attention").click()
+        assert page.locator("#fresh-state").input_value()=="attention"
+        attention_rows=[r for r in scoped if r["state"] not in ("ok","archive")]
+        assert page.locator("#fresh-table tbody tr").count()==min(30,len(attention_rows))
+        page.reload(wait_until="load")
+        page.wait_for_function("document.querySelector('#fresh-status').textContent.startsWith('Срез контроля:')")
+        assert page.locator("#fresh-state").input_value()=="attention"
+        page.locator("#fresh-reset").click()
+        assert page.locator("#fresh-state").input_value()=="" and page.locator("#fresh-group").input_value()==""
+        if len(ledger["rows"])>30:
+            page.locator("#fresh-table tbody tr").first.evaluate("e=>e.dataset.regressionKeep='yes'")
+            page.locator("#fresh-more").click()
+            assert page.locator("#fresh-table tbody tr").count()==min(60,len(ledger["rows"]))
+            assert page.locator("#fresh-table tbody tr").first.get_attribute("data-regression-keep")=="yes"
+        page.locator("#fresh-summary [data-fresh-state=archive]").click()
+        assert page.locator("#fresh-state").input_value()=="archive"
+        page.locator("#fresh-query").fill("zz_no_such_source_998_zz")
+        assert page.locator("#fresh-table tbody tr").count()==0
+        assert page.locator("#fresh-export").is_disabled()
+        assert page.locator("body").evaluate("e=>e.scrollWidth<=innerWidth+2")
         page.goto("http://localhost:8765/food-balance.html",wait_until="load")
         page.wait_for_function("!document.querySelector('#fbs-run').disabled")
         assert not errors,errors
