@@ -16,7 +16,20 @@ with sync_playwright() as p:
         page=browser.new_page(viewport={"width":width,"height":900})
         errors=[]
         page.on("pageerror",lambda e:errors.append(str(e)))
+        page.route("**/version.txt",lambda route:route.fulfill(status=404,body="No published revision"))
+        page.goto("http://localhost:8765/index.html?q=инвестиции",wait_until="load")
+        assert page.locator("#home-archive").evaluate("e=>e.open")
+        assert page.locator("#q").is_visible()
+        page.wait_for_function("document.querySelector('#q').value==='инвестиции' && document.querySelector('#count').textContent.includes('Найдено материалов:')")
+        assert not page.locator("#home-indicators").evaluate("e=>e.open")
+        assert "Архивная версия не определена" in page.locator("#health").locator("..").inner_text()
+        page.unroute("**/version.txt")
+        page.goto("about:blank")
+        page.goto("http://localhost:8765/index.html?q=инвестиции#pulse-title",wait_until="load")
+        assert page.locator("#home-indicators").evaluate("e=>e.open")
+        assert not page.locator("#home-archive").evaluate("e=>e.open")
         page.goto("http://localhost:8765/index.html")
+        assert "Выберите направление работы" in page.locator("#home-directory").inner_text()
         assert page.locator("#home-directory .portal-card-main:visible").count()==6
         assert page.locator(".home-fold[open]").count()==0
         page.locator("#home-tools>summary").click()
