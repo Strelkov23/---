@@ -1293,3 +1293,13 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  }
  assert.throws(()=>E.exampleParameters("unknown"));
 }
+
+// Replay previews identify groups using the verified dataset, not guessed labels.
+{
+ const E=require("./model-executor.js"),names=["Synthetic A","Synthetic B"];
+ assert.deepEqual(E.parameterRows("balance",{group:1,amount:10},names),[["Группа","Synthetic B (№ 2)"],["Изменение спроса, млрд ₽",10]]);
+ assert.ok(E.parameterRows("capital",E.exampleParameters("capital"),names).some(r=>r[1]==="Суммарный выпуск"));
+ assert.throws(()=>E.parameterRows("balance",{group:2,amount:10},names));
+ assert.throws(()=>E.parameterRows("balance",{group:0,amount:Infinity},names));
+ assert.throws(()=>E.parameterRows("unknown",{},names));
+}
