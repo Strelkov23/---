@@ -1351,3 +1351,27 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
   const rounding=JSON.parse(JSON.stringify(b));rounding.summary[0][1]+=1e-10;
   assert.deepEqual(E.compareExperiments(a,rounding,manifest,entry),c);
  }
+
+ // Detail rows are aligned by exact group/period and never fill missing observations.
+ {
+  const E=require("./model-executor.js"),fingerprint="a".repeat(64),hash="b".repeat(64);
+  const m={names:["Synthetic A","Synthetic B"],output:[100000,100000],demand:[100000,100000],flows:[[0,0],[0,0]]};
+  const manifest={data_fingerprint:fingerprint,files:{"sectors.json":{sha256:hash}}},entry={data:m,sha256:hash};
+  const report=(model,p)=>({schema:1,kind:"executed_model",fingerprint,source:{name:"sectors.json",sha256:hash},...E.run(model,m,p)});
+  const a=report("balance",{group:0,amount:10}),b=report("balance",{group:1,amount:20}),c=E.compareExperiments(a,b,manifest,entry);
+  assert.equal(c.detailKey,"Группа");assert.equal(c.details.length,4);
+  assert.deepEqual(c.details[0],["Synthetic A","Изменение спроса, млрд ₽",10,0,-10]);
+  assert.deepEqual(c.details[2],["Synthetic B","Изменение спроса, млрд ₽",0,20,20]);
+  assert.ok(E.comparisonRows(c).some(row=>JSON.stringify(row)===JSON.stringify(c.details[0])));
+  const p={years:2,budget:10,ratio:3,depreciation:5,growth:3,objective:"cumulative"};
+  const first=report("capital",p),second=report("capital",{...p,objective:"terminal"});
+  const criteria=E.compareExperiments(first,second,manifest,entry);
+  assert.ok(criteria.note.includes("Разные критерии"));
+  assert.ok(criteria.summary.slice(0,3).every(row=>row[3]===null));
+  assert.ok(Number.isFinite(criteria.summary[3][3]));
+  const extended=report("capital",{...p,years:3}),horizon=E.compareExperiments(first,extended,manifest,entry);
+  assert.ok(horizon.note.includes("Разные горизонты"));
+  assert.ok(horizon.summary.every(row=>row[3]===null));
+  assert.equal(horizon.details.length,9);
+  assert.ok(horizon.details.filter(row=>row[0]===3).every(row=>row[2]===null&&row[4]===null));
+ }
