@@ -13,7 +13,16 @@ const ModelHandoff=(()=>{
   const ready=task.state==="prepare_assumptions"&&Array.isArray(task.models)&&task.models.includes(model.id)&&route.title===model.title&&route.href===model.href&&route.limit===model.limit&&route.state==="prepare_assumptions"&&route.arithmetic==="reproduced"&&Array.isArray(route.blockers)&&route.blockers.length===0;
   return {ready,route,reason:ready?"Маршрут и арифметика подтверждены; задайте допущения.":"Сначала проверьте диагностику, входы или арифметику."};
  }
- return {gate};
+ // A reduced model is available only if its exact input is in the checked
+ // research specification. It does not inherit the full model's constraints.
+ const reduced={balance:{id:"balance",file:"sectors.json"},capital:{id:"capital",file:"sectors.json"},substitution:{id:"substitution",file:"price-data.json"},price:{id:"price",file:"price-data.json"}};
+ function executorHandoff(spec,manifest){
+  if(!spec||spec.schema!==1||spec.kind!=="model_research_specification"||spec.status!=="draft_not_executed"||!Object.hasOwn(reduced,spec.model)||!manifest||!/^[a-f0-9]{64}$/.test(manifest.data_fingerprint||"")||spec.fingerprint!==manifest.data_fingerprint||!Array.isArray(spec.source_inputs))return null;
+  const route=reduced[spec.model],hash=manifest.files?.[route.file]?.sha256;
+  if(!/^[a-f0-9]{64}$/.test(hash||"")||spec.source_inputs.filter(f=>f?.name===route.file).length!==1||!spec.source_inputs.some(f=>f?.name===route.file&&f.sha256===hash))return null;
+  return {model:route.id,fingerprint:spec.fingerprint,source:{name:route.file,sha256:hash}};
+ }
+ return {gate,executorHandoff};
 })();
 if(typeof module!=="undefined")module.exports=ModelHandoff;
 /* Read-only preparation of a model research specification. */
@@ -21,8 +30,9 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
  const $=id=>document.getElementById(id),host=$("ma-status");if(!host)return;
  const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
  const task=$("ma-task"),model=$("ma-model"),notes=$("ma-assumptions"),prepare=$("ma-prepare"),exp=$("ma-export"),link=$("ma-open");
+ const execute=$("ma-execute");
  let seq=0,report=null;
- const reset=()=>{seq++;report=null;exp.disabled=true;prepare.disabled=true;link.hidden=true;$("ma-preview").replaceChildren();};
+ const reset=()=>{seq++;report=null;exp.disabled=true;prepare.disabled=true;if(execute)execute.disabled=true;link.hidden=true;if(execute)execute.disabled=true;$("ma-preview").replaceChildren();};
  try{
   const manifest=await Provenance.validateManifest(await load("data-manifest.json")),entry=await Provenance.get(manifest,"economic-ai-planning.json",root),d=entry.data.model_passports;
   if(!d||d.schema!==1||!Array.isArray(d.models)||!Array.isArray(d.tasks))throw Error("Нет паспортов моделей");
@@ -71,9 +81,14 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
     if(id!==seq)return;
     report={schema:1,kind:"model_research_specification",fingerprint:manifest.data_fingerprint,planning_sha256:entry.sha256,coordination_sha256:t?coordHash:null,verified_route:gate.route??null,built:d.built,task:t,model:m.id,href:m.href,purpose:m.purpose,source_inputs:sources,required_assumptions:m.assumptions,user_assumptions:assumptions,checks:m.checks,limit:m.limit,status:"draft_not_executed"};
     host.textContent="Постановка задачи готова. Входные файлы сверены; пользовательские допущения ещё требуют проверки в самой модели.";
-    exp.disabled=false;
+    exp.disabled=false;if(execute)execute.disabled=!ModelHandoff.executorHandoff(report,manifest);
    }catch(e){if(id===seq)host.textContent="Не удалось подтвердить входы: "+e.message;}
    finally{if(id===seq)prepare.disabled=false;}
+  };
+  if(execute)execute.onclick=()=>{
+   const handoff=ModelHandoff.executorHandoff(report,manifest);if(!handoff)return;
+   const event=new CustomEvent("fasp-executor-handoff",{detail:handoff,cancelable:true});
+   if(document.dispatchEvent(event))host.textContent="Расчётный центр не принял переход. Выберите модель вручную.";
   };
   exp.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="model-research-specification.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
   const query=new URLSearchParams(location.search),requested=query.get("task"),requestedModel=query.get("model");

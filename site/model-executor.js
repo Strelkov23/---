@@ -222,6 +222,16 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
     apply.disabled=false;controls[0]?.[2].focus();
    };
   }
+  document.addEventListener("fasp-executor-handoff",async event=>{
+   const d=event.detail;
+   if(!d||!Object.hasOwn(ModelExecutor.definitions,d.model)||d.fingerprint!==manifest.data_fingerprint||d.source?.name!==ModelExecutor.definitions[d.model].file||d.source.sha256!==manifest.files[d.source.name]?.sha256)return;
+   event.preventDefault();
+   pick.value=d.model;const pending=select(),selectionSeq=seq;
+   const ready=await pending;
+   if(!ready||selectionSeq!==seq||pick.value!==d.model||source?.sha256!==d.source.sha256)return;
+   status.textContent="Выбрана упрощённая модель из проверенной постановки. Задайте все условные параметры самостоятельно. "+ModelExecutor.definitions[d.model].limit;
+   $("pc-execute")?.scrollIntoView({block:"start"});controls[0]?.[2].focus({preventScroll:true});
+  });
   pick.onchange=select;await select();
  }catch(e){status.textContent="Расчётный модуль недоступен: "+e.message;}
 });
