@@ -99,7 +99,17 @@ const ModelExecutor=(()=>{
   const spec=definitions[report.model];
   return [["Статус","УСЛОВНЫЙ РАСЧЁТ; не официальная статистика"],["Модель",spec.title],["Ограничения",report.limit],["Отпечаток манифеста",report.fingerprint],["Файл исходных данных",report.source.name],["SHA-256",report.source.sha256],["Первоисточник баланса","https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx"],["Параметр","Значение"],...spec.fields.map(([k,label,type])=>[label,type==="group"?report.parameters[k]+1:report.parameters[k]]),["Итоги","Значение"],...report.summary,report.headers,...report.rows];
  }
- return {definitions,run,verify,researchRows,exampleParameters};
+ // Human-readable parameters from a verified experiment, with group identity from its checked dataset.
+ function parameterRows(id,p,names){
+  if(!Object.hasOwn(definitions,id)||!p||!Array.isArray(names))throw Error("Некорректные параметры");
+  return definitions[id].fields.map(([key,label,type])=>{
+   const v=p[key];
+   if(type==="group"){if(!Number.isInteger(v)||v<0||v>=names.length)throw Error("Неизвестная группа");return [label,names[v]+" (№ "+(v+1)+")"];}
+   if(type==="objective"){if(!["cumulative","terminal"].includes(v))throw Error("Неизвестный критерий");return [label,v==="cumulative"?"Суммарный выпуск":"Конечный выпуск"];}
+   if(!Number.isFinite(v))throw Error("Некорректное число");return [label,v];
+  });
+ }
+ return {definitions,run,verify,researchRows,exampleParameters,parameterRows};
 })();
 if(typeof module!=="undefined")module.exports=ModelExecutor;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
@@ -115,7 +125,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
   const select=async()=>{
    clear();const token=seq,id=pick.value,d=ModelExecutor.definitions[id];source=null;run.disabled=true;if(example)example.disabled=true;if(reset)reset.disabled=true;fields.replaceChildren();status.textContent="Проверка исходных данных…";
    try{
-    const verified=await Provenance.get(manifest,d.file,root);if(token!==seq)return;
+    const verified=await Provenance.get(manifest,d.file,root);if(token!==seq)return false;
     source=verified;controls=d.fields.map(([k,label,type,lo,hi])=>{
      const l=add(fields,"label",label+" "),e=add(l,type==="number"?"input":"select","");e.id="mx-"+k;
      if(type==="number"){e.type="number";e.min=lo;e.max=hi;e.step=k==="years"?"1":"any";e.required=true;e.placeholder="от "+lo+" до "+hi;}
@@ -123,8 +133,8 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
      else e.replaceChildren(new Option("Выберите критерий",""),new Option("Суммарный выпуск","cumulative"),new Option("Конечный выпуск","terminal"));
      e.oninput=()=>{clear();status.textContent="Параметры изменены. "+d.limit;};e.onchange=e.oninput;return [k,type,e];
     });
-    status.textContent=d.limit;run.disabled=false;if(example)example.disabled=false;if(reset)reset.disabled=false;
-   }catch(e){if(token===seq)status.textContent="Данные недоступны: "+e.message;}
+    status.textContent=d.limit;run.disabled=false;if(example)example.disabled=false;if(reset)reset.disabled=false;return true;
+   }catch(e){if(token===seq)status.textContent="Данные недоступны: "+e.message;return false;}
   };
   if(example)example.onclick=()=>{if(!source)return;clear();const p=ModelExecutor.exampleParameters(pick.value);for(const [k,t,e] of controls)e.value=String(p[k]);status.textContent="Заполнен условный учебный пример. Проверьте параметры и нажмите «Рассчитать». "+ModelExecutor.definitions[pick.value].limit;};
   if(reset)reset.onclick=()=>{if(!source)return;clear();for(const [k,t,e] of controls)e.value="";status.textContent="Параметры очищены. "+ModelExecutor.definitions[pick.value].limit;controls[0]?.[2].focus();};
@@ -153,12 +163,14 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
   };
   exp.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="executed-economic-model.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
   if(csvExp)csvExp.onclick=()=>{if(report)csv("executed-model-"+report.model+".csv",ModelExecutor.researchRows(report));};
-  const replay=$("mx-replay-file"),replayStatus=$("mx-replay-status");let replaySeq=0;
+  const replay=$("mx-replay-file"),replayStatus=$("mx-replay-status"),preview=$("mx-replay-preview"),apply=$("mx-replay-apply");
+  let replaySeq=0,replayVerified=null;
+  const clearReplay=()=>{replayVerified=null;if(apply)apply.disabled=true;if(preview){preview.hidden=true;preview.replaceChildren();}};
   if(replay&&replayStatus){
    replay.disabled=false;
    replay.onchange=async()=>{
     const token=++replaySeq,file=replay.files?.[0];
-    replayStatus.textContent="";if(!file)return;
+    clearReplay();replayStatus.textContent="";if(!file)return;
     replayStatus.textContent="Проверка протокола и повторный расчёт…";
     try{
      if(file.size>2*1024*1024)throw Error("Файл больше 2 МБ");
@@ -168,7 +180,35 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
      if(token!==replaySeq)return;
      const r=ModelExecutor.verify(saved,manifest,entry);
      replayStatus.textContent=r.state==="reproduced"?"Результат воспроизведён на той же версии данных. Это повторение алгоритма, не независимая научная валидация.":r.state==="snapshot_mismatch"?"Редакция данных отличается. Откройте исходный архивный снимок; расчёт не подтверждён.":"Результат не воспроизведён. Расхождения: "+r.differences.join("; ");
-    }catch(e){if(token===replaySeq)replayStatus.textContent="Протокол отклонён: "+e.message;}
+     if(r.state==="reproduced"){
+      const rows=ModelExecutor.parameterRows(saved.model,saved.parameters,entry.data.names);
+      if(preview){
+       add(preview,"h3","Проверенный эксперимент: "+ModelExecutor.definitions[saved.model].title);
+       add(preview,"p","Условные параметры, не официальная статистика.");
+       const dl=add(preview,"dl","");dl.className="mx-summary";
+       for(const [label,value] of rows){const item=add(dl,"div","");add(item,"dt",label);add(item,"dd",String(value));}
+       preview.hidden=false;
+      }
+      replayVerified={model:saved.model,parameters:{...saved.parameters},sha256:entry.sha256};
+      if(apply)apply.disabled=false;
+     }
+    }catch(e){if(token===replaySeq){clearReplay();replayStatus.textContent="Протокол отклонён: "+e.message;}}
+   };
+   if(apply)apply.onclick=async()=>{
+    if(!replayVerified)return;
+    const token=replaySeq,saved=replayVerified;apply.disabled=true;
+    pick.value=saved.model;
+    const pending=select(),selectionSeq=seq;
+    const ready=await pending;
+    if(token!==replaySeq||replayVerified!==saved)return;
+    if(!ready||selectionSeq!==seq||pick.value!==saved.model||source?.sha256!==saved.sha256){
+     replayStatus.textContent="Перенос отменён: выбор модели изменился или данные недоступны.";
+     apply.disabled=false;return;
+    }
+    for(const [key,type,field] of controls)field.value=String(saved.parameters[key]);
+    status.textContent="Проверенные условные параметры перенесены. Для нового расчёта нажмите «Рассчитать». "+ModelExecutor.definitions[saved.model].limit;
+    replayStatus.textContent="Параметры перенесены. Прежний результат очищен; новый расчёт не запускался.";
+    apply.disabled=false;controls[0]?.[2].focus();
    };
   }
   pick.onchange=select;await select();
