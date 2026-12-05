@@ -423,6 +423,8 @@ with sync_playwright() as p:
         assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
         page.goto("http://localhost:8765/horizon-feasibility.html",wait_until="load")
         page.wait_for_function("document.querySelectorAll('#hf-results tbody tr').length===5",timeout=45000)
+        assert page.locator("#hf-capital").get_attribute("aria-describedby")=="hf-capital-hint"
+        assert "300 / 3 = 100" in page.locator("#hf-capital-hint").inner_text()
         page.locator("#hf-years").fill("3")
         page.locator("#hf-lag").fill("2")
         assert page.locator("#hf-export").is_disabled()
@@ -438,6 +440,8 @@ with sync_playwright() as p:
         assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
         page.goto("http://localhost:8765/plan-feasibility.html",wait_until="load")
         page.wait_for_function("document.querySelectorAll('#pf-input tbody tr').length===19",timeout=45000)
+        assert page.locator("#pf-budget").get_attribute("aria-describedby")=="pf-budget-hint"
+        assert page.locator("#pf-budget-hint").is_visible()
         page.locator("#pf-budget").fill("0")
         assert "недопустим" in page.locator("#pf-status").inner_text()
         assert page.locator("#pf-checks tbody tr").count()==40
@@ -1853,13 +1857,14 @@ with sync_playwright() as p:
         if page.locator("#news-geo-region option").count()>1:
             page.locator("#news-geo-region").select_option(index=1)
             assert page.locator("#news-geo-list article a[href^='http']").count()>0
-        page.unroute("**/version.txt")
+        # Keep the same test-only publication identity for the embedded map.
         page.goto("http://localhost:8765/monitoring.html",wait_until="load")
         page.wait_for_function("document.querySelector('#news-geo-map svg')!==null",timeout=30000)
         assert page.locator("#news-geo-map svg").count()==1
         assert page.locator("#hub-tools").is_visible()
         assert page.locator("#primary-navigation a[href='monitoring.html']").count()==1
         assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
+        page.unroute("**/version.txt")
         page.goto("http://localhost:8765/method-passports.html",wait_until="load")
         methods=json.loads(Path("method-passports.json").read_text())
         assert len(methods)>=33

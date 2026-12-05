@@ -45,6 +45,11 @@ class NavTests(unittest.TestCase):
         self.assertIn('aria-current="page">Мониторинг',n.primary("news-map.html"))
         glossary=Path(__file__).with_name("glossary.html").read_text(encoding="utf-8")
         methodology=Path(__file__).with_name("methodology.html").read_text(encoding="utf-8")
+        for name,ids in (("horizon-feasibility.html",("hf-years","hf-lag","hf-spare","hf-capital","hf-depreciation","hf-total-budget")),("plan-feasibility.html",("pf-budget","pf-import","pf-labor-limit","pf-labor-productivity"))):
+            source=Path(__file__).with_name(name).read_text(encoding="utf-8")
+            for ident in ids:
+                self.assertEqual(source.count('id="'+ident+'-hint"'),1)
+                self.assertIn('aria-describedby="'+ident+'-hint"',source)
         self.assertEqual(len(n.CALC_GUIDES),22)
         self.assertEqual(glossary.count('data-category='),50)
         for page,(term,method,_,_) in n.CALC_GUIDES.items():
