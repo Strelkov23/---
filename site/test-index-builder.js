@@ -12,3 +12,15 @@ const month=[['2024-01',100],['2025-01',130]].map(([period,value])=>({period,val
 const y=B.compute(month,{...p,method:'yoy'});assert.equal(y.rows.length,13);assert.ok(Math.abs(y.rows.at(-1).value-30)<1e-9);
 assert.throws(()=>B.compute(rows,{...p,method:'yoy'}));
 console.log('Indicator builder: gaps, zero denominators, exact calendar lags, duplicates and target rejection passed');
+
+ // Restrict output only, not the reference calendar or base period.
+ for(const method of ['delta','growth','base','mean','level']){
+  const full=B.compute(rows,{...p,method}),part=B.compute(rows,{...p,method,start:'2021',end:'2023'});
+  assert.deepEqual(part.rows,full.rows.slice(1,4));
+  assert.deepEqual(part.output_interval,{start:'2021',end:'2023',reference_policy:'full_observed_calendar'});
+ }
+ assert.equal(B.compute(rows,{...p,method:'mean',start:'2021',end:'2021'}).rows[0].value,110);
+ assert.equal(B.compute(rows,{...p,method:'delta',start:'2021',end:'2021'}).rows[0].reference,100);
+ assert.ok(Math.abs(B.compute(month,{...p,method:'yoy',start:'2025-01',end:'2025-01'}).rows[0].value-30)<1e-9);
+ for(const interval of [{start:'2021'},{start:'2023',end:'2021'},{start:'2019',end:'2021'},{start:'2020',end:'2025'},{start:'2021-01',end:'2022-01'}])assert.throws(()=>B.compute(rows,{...p,...interval}));
+ console.log('Calendar output: full reference windows, base, missing periods and boundary rejection passed');

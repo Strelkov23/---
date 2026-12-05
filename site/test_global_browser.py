@@ -1767,6 +1767,26 @@ with sync_playwright() as p:
         report=json.loads(d.value.path().read_text())
         assert report["method"]=="base" and report["data_fingerprint"]==manifest["data_fingerprint"]
         assert any(x["period"]==report["parameters"]["base"] and x["value"]==100 for x in report["rows"])
+        full_rows=report["rows"]
+        assert len(full_rows)>2
+        start,end=full_rows[1]["period"],full_rows[-2]["period"]
+        page.locator("#builder-start").select_option(start)
+        page.locator("#builder-end").select_option(end)
+        assert page.locator("#builder-json").is_disabled()
+        page.locator("#builder-run").click()
+        with page.expect_download() as d:
+            page.locator("#builder-json").click()
+        sliced=json.loads(d.value.path().read_text())
+        assert sliced["rows"]==full_rows[1:-1]
+        assert sliced["output_interval"]=={"start":start,"end":end,"reference_policy":"full_observed_calendar"}
+        assert page.locator("#builder-table tbody tr").count()==len(full_rows)-2
+        page.locator("#builder-start").select_option(full_rows[-1]["period"])
+        page.locator("#builder-run").click()
+        assert "границы периода" in page.locator("#builder-status").inner_text()
+        assert page.locator("#builder-json").is_disabled()
+        page.locator("#builder-all-periods").click()
+        assert page.locator("#builder-start").input_value()==full_rows[0]["period"]
+        assert page.locator("#builder-end").input_value()==full_rows[-1]["period"]
         page.locator("#builder-method").select_option("mean")
         assert page.locator("#builder-json").is_disabled()
         assert page.locator("#composite-form").count()==0

@@ -64,6 +64,14 @@ const IndexBuilder=(()=>{
    if(value!==null&&!Number.isFinite(value)){value=null;status='Численный выход за допустимый диапазон'}
    rows.push({period:period(t,frequency),input:x??null,reference,value,status});
   }
+  // Evaluate the full observed calendar before restricting the displayed interval.
+  // Reference values outside the displayed window remain valid and explicit.
+  const interval=(p.start!==undefined||p.end!==undefined);
+  if(interval){
+   const start=timeKey(p.start),end=timeKey(p.end);
+   if(!start||!end||start.frequency!==frequency||end.frequency!==frequency||start.key>end.key||start.key<keys[0]||end.key>keys.at(-1))throw Error('Выберите допустимые границы периода');
+   return {frequency,rows:rows.slice(start.key-keys[0],end.key-keys[0]+1),method:p.method,formula:method.formula,note:method.note,output_interval:{start:p.start,end:p.end,reference_policy:'full_observed_calendar'}};
+  }
   return {frequency,rows,method:p.method,formula:method.formula,note:method.note};
  }
  return {methods,timeKey,prepare,compute};
@@ -97,10 +105,14 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   }
   function setPeriods(){
    const rows=selection.rows.filter(r=>r.territory===$('builder-territory').value),periods=rows.filter(r=>r.value>0&&IndexBuilder.timeKey(r.period)).map(r=>r.period).sort();
-   $('builder-base').replaceChildren(...periods.map(t=>new Option(t,t)));setMethod();clear();
+   $('builder-base').replaceChildren(...periods.map(t=>new Option(t,t)));
+   const calendar=IndexBuilder.compute(selection.rows,{territory:$('builder-territory').value,method:'level'}).rows.map(r=>r.period);
+   for(const id of ['builder-start','builder-end']){const field=$(id);field.replaceChildren(...calendar.map(t=>new Option(t,t)));field.disabled=false;}
+   $('builder-start').value=calendar[0];$('builder-end').value=calendar.at(-1);$('builder-all-periods').disabled=false;
+   setMethod();clear();
   }
   async function choose(){
-   const current=++token,r=byId.get(select.value);selection=null;clear();$('builder-run').disabled=true;$('builder-territory').disabled=true;$('builder-passport').replaceChildren();$('builder-confirm').checked=false;
+   const current=++token,r=byId.get(select.value);selection=null;clear();$('builder-run').disabled=true;$('builder-territory').disabled=true;for(const id of ['builder-start','builder-end','builder-all-periods'])$(id).disabled=true;$('builder-passport').replaceChildren();$('builder-confirm').checked=false;
    if(!r)return;
    $('builder-status').textContent='Проверка исходного файла…';
    try{
@@ -111,13 +123,14 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    }catch(e){if(current===token)$('builder-status').textContent='Ряд недоступен: '+e.message}
   }
   $('builder-query').addEventListener('input',()=>{find();choose()});select.addEventListener('change',choose);$('builder-territory').addEventListener('change',setPeriods);method.addEventListener('change',()=>{setMethod();clear()});
-  for(const id of ['builder-base','builder-window','builder-confirm'])$(id).addEventListener('input',clear);
+  for(const id of ['builder-base','builder-window','builder-confirm','builder-start','builder-end'])$(id).addEventListener('input',clear);
+  $('builder-all-periods').onclick=()=>{$('builder-start').selectedIndex=0;$('builder-end').selectedIndex=$('builder-end').options.length-1;clear()};
   $('builder-form').addEventListener('submit',e=>{
    e.preventDefault();clear();
    try{
     if(!selection)throw Error('Выберите исходный ряд');
     if(!$('builder-confirm').checked)throw Error('Подтвердите, что прочитали методику исходного ряда и проверили смысл преобразования');
-    const p={method:method.value,territory:$('builder-territory').value,base:$('builder-base').value,window:$('builder-window').valueAsNumber},r=selection.r,result=IndexBuilder.compute(selection.rows,p);
+    const p={method:method.value,territory:$('builder-territory').value,base:$('builder-base').value,window:$('builder-window').valueAsNumber,start:$('builder-start').value,end:$('builder-end').value},r=selection.r,result=IndexBuilder.compute(selection.rows,p);
     const unit=['growth','yoy'].includes(p.method)?'% прироста':p.method==='base'?'индекс (база = 100)':p.method==='delta'&&r.unit.startsWith('%')?'п.п. (разность процентных значений)':r.unit;
     const good=result.rows.filter(x=>x.value!==null).length;
     $('builder-status').textContent='Рассчитано '+good+' из '+result.rows.length+' календарных периодов · '+unit+'. Пропуски сохранены.';
@@ -136,7 +149,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
     }
     const report={schema:'1',method_version:'1.0',source_revision:manifest.source_revision,data_fingerprint:manifest.data_fingerprint,archive_revision:version||null,source_file:path(r),source_sha256:selection.hash,registry_sha256:registry.sha256,passport:r,parameters:p,result_unit:unit,...result};
     $('builder-json').disabled=false;$('builder-json').onclick=()=>downloadJSON(report);
-    $('builder-download').disabled=false;$('builder-download').onclick=()=>csv('indicator-calculation.csv',[['Показатель',r.title],['Территория',p.territory],['Формула',result.formula],['Ограничения',result.note],['Метод исходного ряда',r.method_formula],['Ограничения источника',r.method_caution],['Источник',r.source],['Метаданные',r.method_url],['Методика конструктора','1.0'],['База',p.base],['Окно',p.window],['Отпечаток',manifest.data_fingerprint],['SHA-256 исходного файла',selection.hash],['Ревизия кода',manifest.source_revision],['Период','Исходное значение ('+r.unit+')','Значение сравнения','Результат ('+unit+')','Статус'],...result.rows.map(x=>[x.period,x.input,x.reference,x.value,x.status])]);
+    $('builder-download').disabled=false;$('builder-download').onclick=()=>csv('indicator-calculation.csv',[['Показатель',r.title],['Территория',p.territory],['Формула',result.formula],['Ограничения',result.note],['Метод исходного ряда',r.method_formula],['Ограничения источника',r.method_caution],['Источник',r.source],['Метаданные',r.method_url],['Методика конструктора','1.0'],['База',p.base],['Окно',p.window],['Начало вывода',p.start],['Конец вывода',p.end],['Политика сравнения','Полный календарь исходных наблюдений, включая периоды до начала вывода'],['Отпечаток',manifest.data_fingerprint],['SHA-256 исходного файла',selection.hash],['Ревизия кода',manifest.source_revision],['Период','Исходное значение ('+r.unit+')','Значение сравнения','Результат ('+unit+')','Статус'],...result.rows.map(x=>[x.period,x.input,x.reference,x.value,x.status])]);
    }catch(err){$('builder-status').textContent='Расчёт остановлен: '+err.message}
   });
   find();setMethod();choose();
