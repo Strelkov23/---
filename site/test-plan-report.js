@@ -4,3 +4,17 @@ const observations=[{...row,period:'2021',value:'10'},{...row,period:'2022',valu
 const plan=R.create(s,p,meta),alternative=R.create(s,{...p,endValue:19,parent:'a'},{...meta,id:'b'});
 const input={schema:'economic-plan-report-v1',plan,alternative,year:2022,window:10,threshold:3.5,rules:{mode:'absolute',warning:1,critical:3,streak:2,asOf:2024},note:'Тест',factSha256:meta.sha256,manifest:meta.manifest,observations:P.selectObservations(data,plan)};
 const r=P.build(input);assert.equal(r.monitor.rows[1].status,'critical');assert.equal(r.comparison.summary.known,2);assert.equal(r.diagnostic.target.fact,12);assert.deepEqual(P.build(JSON.parse(JSON.stringify(input))),r);assert.throws(()=>P.build({...input,factSha256:'bad'}));assert.throws(()=>P.build({...input,year:2020}));console.log('Plan report: deterministic replay, sources, signals, alternative and invalid inputs OK');
+const stamp='2026-12-05T00:00:00Z',rows=P.csvRows(input,r,'local_replay_match',stamp);
+assert.equal(rows.length,r.monitor.rows.length+1);
+const column=name=>rows[0].indexOf(name);
+assert.equal(rows[1][column('Манифест')],input.manifest);
+assert.equal(rows[1][column('SHA-256 наблюдений')],input.factSha256);
+assert.equal(rows[1][column('Происхождение пакета')],'local_replay_match');
+assert.equal(rows[1][column('Выгружено UTC')],stamp);
+assert.ok(!rows[0].includes('Версия данных'));
+assert.equal(P.csvRows(input,r,'local_replay_mismatch',stamp)[1][column('Происхождение пакета')],'local_replay_mismatch');
+assert.throws(()=>P.csvRows(input,r,'invented',stamp));
+assert.match(P.csvText([['=SUM(A1)','a"b',null]]),/^\ufeff"'=SUM\(A1\)";"a""b";""$/);
+const guard=P.operationGuard(),first=guard.next(),second=guard.next();
+assert.equal(guard.current(first),false);assert.equal(guard.current(second),true);
+console.log('Report replay CSV preserves package provenance and suppresses superseded imports');
