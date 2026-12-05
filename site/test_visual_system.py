@@ -52,7 +52,16 @@ with sync_playwright() as p:
                 page.screenshot(path=str(out/f"{route[:-5]}-{width}-{theme}.png"),animations="disabled",timeout=30000)
                 target={"economic-map.html":"#geo-map","regional-manufacturing.html":"#rm-map","diagnostics.html":"#diag-overview","planning-centre.html":".planning-flow","analyst-cockpit.html":"#analyst-cockpit"}.get(route)
                 if target:
+                    # Capture the default compact page first, then its actual expanded detail.
+                    if route=="planning-centre.html":
+                        assert not page.locator("#fasp-methods").evaluate("e=>e.open")
+                        page.locator("#fasp-methods>summary").click()
+                        assert page.locator(target).is_visible()
+                        assert page.locator("body").evaluate("e=>e.scrollWidth<=innerWidth+2")
                     page.locator(target).screenshot(path=str(out/f"{route[:-5]}-detail-{width}-{theme}.png"),animations="disabled",timeout=30000)
+                    if route=="planning-centre.html":
+                        page.locator("#fasp-methods>summary").click()
+                        assert not page.locator("#fasp-methods").evaluate("e=>e.open")
             page.reload(wait_until="load")
             page.wait_for_function("document.documentElement.dataset.theme==='dark'")
             assert page.locator("#theme-mode").input_value()=="dark"
