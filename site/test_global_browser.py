@@ -32,9 +32,19 @@ with sync_playwright() as p:
         assert page.locator("h1").inner_text()=="Федеральное агентство стратегического планирования"
         assert "не государственный орган" in page.locator(".fasp-mast").inner_text()
         assert page.locator("#model-executor").count()==1
+        assert page.locator(".fasp-task-grid>a:visible").count()==4
+        assert not page.locator("#fasp-methods").evaluate("(e)=>e.open")
+        page.locator("#v-section-index a[href='#pc-flow']").click()
+        assert page.locator("#fasp-methods").evaluate("(e)=>e.open")
+        assert page.locator("#pc-flow").is_visible()
         page.locator(".fasp-data-links a[href='index.html']").click()
         assert page.url.endswith("/index.html")
-        assert page.locator(".public-start-grid>a").count()==3
+        assert page.locator("#home-directory .portal-card-main:visible").count()==6
+        assert page.locator("#home-directory .portal-card-links a:visible").count()==12
+        assert page.locator(".home-fold[open]").count()==0
+        assert page.locator("#home-indicators summary").first.is_visible()
+        page.locator("#home-indicators>summary").click()
+        assert page.locator(".public-start-grid>a:visible").count()==3
         assert set(page.locator(".public-start-grid>a").evaluate_all("(els)=>els.map(e=>e.getAttribute('href'))"))=={"#pulse-title","economic-map.html","scenario.html#development-planner"}
         page.locator(".public-start-grid>a[href='#pulse-title']").click()
         assert page.url.endswith("#pulse-title")
@@ -48,9 +58,20 @@ with sync_playwright() as p:
         assert page.locator(".route-grid article").count()==3
         assert page.locator(".route-steps a").count()==12
         assert page.locator(".v-first-visit summary").count()==1
+        page.locator("#home-tools>summary").click()
         page.locator(".v-first-visit summary").click()
         assert page.locator(".v-first-visit li:visible").count()==3
         page.locator(".v-first-visit summary").click()
+        # Direct URL fragments must expand their containing dashboard on fresh navigation.
+        page.goto("about:blank")
+        page.goto("http://localhost:8765/index.html#archive",wait_until="load")
+        assert page.locator("#home-archive").evaluate("(e)=>e.open")
+        assert page.locator("#filters").is_visible()
+        assert not page.locator("#home-indicators").evaluate("(e)=>e.open")
+        page.goto("about:blank")
+        page.goto("http://localhost:8765/index.html#stats",wait_until="load")
+        assert page.locator("#home-statistics").evaluate("(e)=>e.open")
+        assert page.locator("#first").is_visible()
         # Dynamic table enhancement is incremental and must remain idempotent.
         page.evaluate("""()=>{const root=document.createElement('section');root.id='layout-regression-fixture';root.innerHTML='<table id="layout-regression-table"><tbody><tr><td>Test</td></tr></tbody></table>';document.querySelector('main').append(root)}""")
         page.wait_for_function("document.querySelector('#layout-regression-table').parentElement.classList.contains('table-scroll')")
@@ -905,6 +926,21 @@ with sync_playwright() as p:
         assert resource["model"]=="resource" and resource["result"]["direct"]<=10+1e-6
         assert resource["result"]["imports"]<=100+1e-6 and resource["result"]["gap"]<=1e-5
 
+        page.locator("#mx-model").select_option("capacity")
+        page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
+        page.locator("#mx-group").select_option("0")
+        for key,value in {"amount":"10","spare":"100","budget":"5"}.items():
+            page.locator("#mx-"+key).fill(value)
+        page.locator("#mx-run").click()
+        assert "Расчёт выполнен" in page.locator("#mx-status").inner_text()
+        assert page.locator("#mx-result tbody tr").count()==19
+        with page.expect_download() as capacity_download:
+            page.locator("#mx-export").click()
+        capacity=json.loads(capacity_download.value.path().read_text(encoding="utf-8"))
+        assert capacity["model"]=="capacity"
+        if capacity["result"]["feasible"]:
+            assert capacity["result"]["realizedGross"]<=5000+1e-6
+
         page.locator("#mx-model").select_option("technology")
         page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
         for key,value in {"group":"0","supplier":"0","buyer":"0"}.items():
@@ -1401,6 +1437,7 @@ with sync_playwright() as p:
         page.goto("http://localhost:8765/index.html",wait_until="load")
         assert page.locator("#view-mode").input_value()=="analytical"
         assert page.locator("#iv-workspace-grid .section-more[open]").count()==5
+        page.locator("#home-workspaces>summary").click()
         page.locator("#iv-workspace-query").fill("воспроизводимость")
         assert page.locator("#iv-workspace-grid article:visible").count()==1
         page.locator("#view-mode").select_option("simple")
