@@ -252,6 +252,42 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
    status.textContent="Выбрана упрощённая модель из проверенной постановки. Задайте все условные параметры самостоятельно. "+ModelExecutor.definitions[d.model].limit;
    $("pc-execute")?.scrollIntoView({block:"start"});controls[0]?.[2].focus({preventScroll:true});
   });
+  const files=[$("mx-compare-a"),$("mx-compare-b")],compareRun=$("mx-compare-run"),compareCsv=$("mx-compare-csv"),compareStatus=$("mx-compare-status"),compareOut=$("mx-compare-result");
+  if(files.every(Boolean)&&compareRun&&compareCsv&&compareStatus&&compareOut){
+   let compareSeq=0,comparison=null;
+   const invalidate=()=>{compareSeq++;comparison=null;compareOut.replaceChildren();compareCsv.disabled=true;compareRun.disabled=!files.every(f=>f.files?.length===1);compareStatus.textContent="Выберите оба протокола и запустите проверку."};
+   for(const f of files){f.disabled=false;f.onchange=invalidate;}
+   invalidate();
+   compareRun.onclick=async()=>{
+    invalidate();const token=compareSeq,selected=files.map(f=>f.files?.[0]);compareRun.disabled=true;
+    compareStatus.textContent="Проверка двух протоколов…";
+    try{
+     if(selected.some(f=>!f||f.size>2*1024*1024))throw Error("Выберите два файла не более 2 МБ каждый");
+     const [a,b]=await Promise.all(selected.map(async f=>JSON.parse(await f.text())));
+     if(token!==compareSeq)return;
+     if(!a||!b||a.model!==b.model||!Object.hasOwn(ModelExecutor.definitions,a.model))throw Error("Выберите два протокола одной модели");
+     const entry=await Provenance.get(manifest,ModelExecutor.definitions[a.model].file,root);
+     if(token!==compareSeq)return;
+     comparison=ModelExecutor.compareExperiments(a,b,manifest,entry);
+     add(compareOut,"h3",ModelExecutor.definitions[comparison.model].title);
+     add(compareOut,"p","Условные сценарии, не официальная статистика. "+comparison.limit);
+     add(compareOut,"p","Отпечаток: "+comparison.fingerprint+" · SHA-256: "+comparison.source.sha256);
+     const makeTable=(title,headers,rows)=>{
+      add(compareOut,"h4",title);
+      const scroll=add(compareOut,"div","");scroll.className="table-scroll";scroll.tabIndex=0;scroll.setAttribute("role","region");scroll.setAttribute("aria-label",title);
+      const table=add(scroll,"table",""),head=table.createTHead().insertRow(),body=table.createTBody();
+      for(const h of headers){const th=add(head,"th",h);th.scope="col";}
+      for(const row of rows){const tr=body.insertRow();for(const v of row)tr.insertCell().textContent=v===null?"—":typeof v==="number"?v.toLocaleString("ru-RU",{maximumSignificantDigits:9}):String(v);}
+     };
+     makeTable("Условия сценариев",["Параметр","А","Б"],comparison.parameters);
+     makeTable("Сопоставление итогов",["Показатель","А","Б","Б − А"],comparison.summary);
+     compareStatus.textContent="Оба сценария воспроизведены. Сравнение готово.";
+     compareCsv.disabled=false;
+    }catch(e){if(token===compareSeq){comparison=null;compareOut.replaceChildren();compareStatus.textContent="Сравнение отклонено: "+e.message;}}
+    finally{if(token===compareSeq)compareRun.disabled=!files.every(f=>f.files?.length===1);}
+   };
+   compareCsv.onclick=()=>{if(comparison)csv("verified-scenario-comparison.csv",ModelExecutor.comparisonRows(comparison));};
+  }
   pick.onchange=select;await select();
  }catch(e){status.textContent="Расчётный модуль недоступен: "+e.message;}
 });
