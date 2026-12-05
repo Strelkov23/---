@@ -87,7 +87,18 @@ if(typeof module!=='undefined')module.exports=MapViewport;
   };
   main.addEventListener('click',e=>{const a=e.target.closest?.('a[href^="#"]');if(a)reveal(a.hash);},true);
   const revealLocation=()=>{const target=reveal(location.hash);if(target)requestAnimationFrame(()=>target.scrollIntoView({block:'start'}));};
-  if(main.querySelector('.home-fold')){window.addEventListener('hashchange',revealLocation);revealLocation();}
+  if(main.querySelector('.home-fold')){
+   window.addEventListener('hashchange',revealLocation);
+   // Legacy archive links often specify only filters (without a fragment).
+   // An explicit fragment takes precedence; snapshots and interface settings alone
+   // do not open the archive.
+   const query=new URLSearchParams(location.search);
+   const archiveFilters=['q','publisher','sector','start','end','mode','geo','kind'];
+   if(!location.hash&&main.querySelector('#home-archive')&&archiveFilters.some(k=>query.get(k)?.trim())){
+    const target=reveal('#archive');
+    if(target)requestAnimationFrame(()=>target.scrollIntoView({block:'start'}));
+   }else revealLocation();
+  }
 
   const tools=main.querySelector('.atlas-tools');
   if(tools){for(const section of main.querySelectorAll(':scope > section:not(.mast)')){if(!section.id)continue;const link=document.createElement('a');link.className='atlas-back';link.href='#atlas-tools';link.textContent='↑ К инструментам страницы';section.append(link)}}
