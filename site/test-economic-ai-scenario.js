@@ -1276,3 +1276,20 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
  const report={schema:1,kind:"executed_model",fingerprint,source:{name:"sectors.json",sha256:hash},...r};
  assert.equal(E.verify(report,manifest,entry).state,"reproduced");
 }
+
+// Optional teaching examples must cover the existing parameter schema, not become implicit defaults.
+{
+ const E=require("./model-executor.js"),ids=Object.keys(E.definitions);
+ for(const id of ids){
+  const example=E.exampleParameters(id),fields=E.definitions[id].fields;
+  assert.deepEqual(Object.keys(example).sort(),fields.map(f=>f[0]).sort());
+  for(const [k,label,type,lo,hi] of fields){
+   if(type==="number")assert.ok(Number.isFinite(example[k])&&example[k]>=lo&&example[k]<=hi,label);
+   if(type==="group")assert.equal(example[k],0);
+   if(type==="objective")assert.ok(["cumulative","terminal"].includes(example[k]));
+  }
+  example[fields[0][0]]=null;
+  assert.notEqual(E.exampleParameters(id)[fields[0][0]],null);
+ }
+ assert.throws(()=>E.exampleParameters("unknown"));
+}

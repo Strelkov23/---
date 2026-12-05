@@ -16,6 +16,17 @@ const ModelExecutor=(()=>{
   resource:{title:"Оптимизация конечного спроса",file:"sectors.json",fields:[["budget","Лимит спроса, млрд ₽","number",0,100000],["importLimit","Лимит импорта, млрд ₽","number",0,100000],["spare","Резерв выпуска, %","number",0,100],["maxDemand","Предел прироста спроса, %","number",0,20]],limit:"Максимум дополнительного конечного спроса при единых отраслевых лимитах; фиксированная технология 2021. Без трудового ограничения, не прогноз."},
   capital:{title:"Оптимизация капитала",file:"sectors.json",fields:[["years","Горизонт, периодов","number",1,10],["budget","Бюджет за период, млрд ₽","number",0,10000000],["ratio","Капиталоёмкость","number",.1,20],["depreciation","Амортизация, %","number",0,100],["growth","Прирост спроса за период, %","number",0,20],["objective","Критерий","objective"]],limit:"Единые коэффициенты по группам; полная модель запаса капитала без трудового и импортного лимитов. Не фактические фонды и не прогноз."}
  };
+ // Explicitly requested illustrations, not empirical assumptions or recommended targets.
+ const examples={
+  balance:{group:0,amount:10},
+  capacity:{group:0,amount:10,spare:5,budget:10},
+  technology:{group:0,amount:10,supplier:0,buyer:0,pct:-5},
+  price:{importShock:10,residualShock:0,passThrough:100},
+  substitution:{buyer:0,supplier:0,share:0,costRatio:1,growth:0,spare:5,importLimit:10000000},
+  resource:{budget:100,importLimit:50,spare:5,maxDemand:5},
+  capital:{years:3,budget:100,ratio:3,depreciation:5,growth:3,objective:"cumulative"}
+ };
+ function exampleParameters(id){if(!Object.hasOwn(examples,id))throw Error("Неизвестная модель");return {...examples[id]};}
  function run(id,m,p){
   if(!Object.hasOwn(definitions,id)||!m||!Array.isArray(m.names)||!m.names.length||m.names.length>25||!p||typeof p!=="object"||Array.isArray(p))throw Error("Недопустимый расчёт");
   const spec=definitions[id],n=m.names.length,keys=spec.fields.map(a=>a[0]);
@@ -88,12 +99,13 @@ const ModelExecutor=(()=>{
   const spec=definitions[report.model];
   return [["Статус","УСЛОВНЫЙ РАСЧЁТ; не официальная статистика"],["Модель",spec.title],["Ограничения",report.limit],["Отпечаток манифеста",report.fingerprint],["Файл исходных данных",report.source.name],["SHA-256",report.source.sha256],["Первоисточник баланса","https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx"],["Параметр","Значение"],...spec.fields.map(([k,label,type])=>[label,type==="group"?report.parameters[k]+1:report.parameters[k]]),["Итоги","Значение"],...report.summary,report.headers,...report.rows];
  }
- return {definitions,run,verify,researchRows};
+ return {definitions,run,verify,researchRows,exampleParameters};
 })();
 if(typeof module!=="undefined")module.exports=ModelExecutor;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
  const $=id=>document.getElementById(id),status=$("mx-status");if(!status)return;
  const pick=$("mx-model"),fields=$("mx-fields"),run=$("mx-run"),exp=$("mx-export"),csvExp=$("mx-export-csv"),out=$("mx-result");
+ const example=$("mx-example"),reset=$("mx-reset");
  const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e;};
  let seq=0,source=null,controls=[],report=null;
  const clear=()=>{seq++;report=null;exp.disabled=true;if(csvExp)csvExp.disabled=true;out.replaceChildren();};
@@ -101,22 +113,26 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
   const manifest=await Provenance.validateManifest(await load("data-manifest.json"));
   pick.replaceChildren(...Object.entries(ModelExecutor.definitions).map(([id,d])=>new Option(d.title,id)));
   const select=async()=>{
-   clear();const token=seq,id=pick.value,d=ModelExecutor.definitions[id];source=null;run.disabled=true;fields.replaceChildren();status.textContent="Проверка исходных данных…";
+   clear();const token=seq,id=pick.value,d=ModelExecutor.definitions[id];source=null;run.disabled=true;if(example)example.disabled=true;if(reset)reset.disabled=true;fields.replaceChildren();status.textContent="Проверка исходных данных…";
    try{
     const verified=await Provenance.get(manifest,d.file,root);if(token!==seq)return;
     source=verified;controls=d.fields.map(([k,label,type,lo,hi])=>{
      const l=add(fields,"label",label+" "),e=add(l,type==="number"?"input":"select","");e.id="mx-"+k;
-     if(type==="number"){e.type="number";e.min=lo;e.max=hi;e.step="any";e.required=true;}
+     if(type==="number"){e.type="number";e.min=lo;e.max=hi;e.step=k==="years"?"1":"any";e.required=true;e.placeholder="от "+lo+" до "+hi;}
      else if(type==="group")e.replaceChildren(new Option("Выберите группу",""),...source.data.names.map((n,i)=>new Option(n,String(i))));
      else e.replaceChildren(new Option("Выберите критерий",""),new Option("Суммарный выпуск","cumulative"),new Option("Конечный выпуск","terminal"));
      e.oninput=()=>{clear();status.textContent="Параметры изменены. "+d.limit;};e.onchange=e.oninput;return [k,type,e];
     });
-    status.textContent=d.limit;run.disabled=false;
+    status.textContent=d.limit;run.disabled=false;if(example)example.disabled=false;if(reset)reset.disabled=false;
    }catch(e){if(token===seq)status.textContent="Данные недоступны: "+e.message;}
   };
+  if(example)example.onclick=()=>{if(!source)return;clear();const p=ModelExecutor.exampleParameters(pick.value);for(const [k,t,e] of controls)e.value=String(p[k]);status.textContent="Заполнен условный учебный пример. Проверьте параметры и нажмите «Рассчитать». "+ModelExecutor.definitions[pick.value].limit;};
+  if(reset)reset.onclick=()=>{if(!source)return;clear();for(const [k,t,e] of controls)e.value="";status.textContent="Параметры очищены. "+ModelExecutor.definitions[pick.value].limit;controls[0]?.[2].focus();};
   run.onclick=()=>{
    clear();try{
-    if(!source||controls.some(([k,t,e])=>e.value===""||!e.validity.valid))throw Error("Явно задайте все параметры");
+    if(!source)throw Error("Исходные данные недоступны");
+    const missing=controls.find(([k,t,e])=>e.value===""||!e.validity.valid);
+    if(missing){missing[2].focus();const label=ModelExecutor.definitions[pick.value].fields.find(f=>f[0]===missing[0])[1];throw Error("Проверьте поле: "+label);}
     const p=Object.fromEntries(controls.map(([k,t,e])=>[k,t==="objective"?e.value:Number(e.value)]));
     const r=ModelExecutor.run(pick.value,source.data,p);
     report={schema:1,kind:"executed_model",fingerprint:manifest.data_fingerprint,source:{name:ModelExecutor.definitions[pick.value].file,sha256:source.sha256},...r};
