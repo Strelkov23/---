@@ -60,7 +60,7 @@ AUDIT=r"""() => {
   const bg=background(e),f=lum(over(fg,bg)),b=lum(bg),ratio=(Math.max(f,b)+.05)/(Math.min(f,b)+.05);
   if(ratio<4.5)contrastIssues.push({text:e.textContent.trim().slice(0,80),tag:e.tagName,id:e.id,foreground:fg,background:bg.map(Math.round),ratio:Math.round(ratio*100)/100});
  }
- return {contrastIssues,unnamedControls:unnamed,lang:root.lang,mainCount:document.querySelectorAll("main").length,viewport:root.clientWidth,documentWidth:root.scrollWidth,uncontainedTables:uncontained,outside,overflowCandidates,svgIssues:svgIssues.slice(0,40)};
+ return {contrastIssues,unnamedControls:unnamed,lang:root.lang,mainCount:document.querySelectorAll("main").length,browserWidth:window.innerWidth,viewport:root.clientWidth,documentWidth:root.scrollWidth,uncontainedTables:uncontained,outside,overflowCandidates,svgIssues:svgIssues.slice(0,40)};
 }"""
 def verify_contrast_probe(browser):
     """Check that the audit detects a pale overlay and accepts a dark solid surface."""
