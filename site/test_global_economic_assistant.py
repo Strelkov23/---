@@ -137,6 +137,47 @@ def main():
             assert page.locator("#easc-export").is_enabled()
             page.locator("#easc-apply").click()
             page.wait_for_function("document.querySelector('#repro-growth')?.value === '4' && document.querySelector('#repro-budget')?.value === '25'")
+            # Simulated archive address, exact bytes from the real built fixture.
+            # No assertion of a live remote revision is made by this offline test.
+            revision="c"*40
+            archive_base="https://raw.githubusercontent.com/Strelkov23/---/"+revision+"/history/published/"
+            manifest=json.loads(Path("data-manifest.json").read_text(encoding="utf-8"))
+            archived_requests=[]
+            def serve_archive(route):
+                name=route.request.url[len(archive_base):].split("?")[0]
+                if name=="data-manifest.json" or name in manifest["files"]:
+                    file=Path(name)
+                    if file.is_file():
+                        archived_requests.append(name)
+                        route.fulfill(status=200,body=file.read_bytes(),headers={"Content-Type":"application/json","Access-Control-Allow-Origin":"*"})
+                        return
+                route.fulfill(status=404,headers={"Access-Control-Allow-Origin":"*"})
+            page.route(archive_base+"**",serve_archive)
+            page.goto("http://localhost:8765/planning-centre.html?snapshot="+revision+"#pc-execute",wait_until="load")
+            page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
+            assert "Закреплённая версия" in page.locator("#snapshot-notice").inner_text()
+            assert "data-manifest.json" in archived_requests and "sectors.json" in archived_requests
+            assert "snapshot="+revision in page.locator(".fasp-data-links a").first.get_attribute("href")
+            page.locator("#mx-example").click()
+            page.locator("#mx-run").click()
+            with page.expect_download() as historical_download:
+                page.locator("#mx-export").click()
+            protocol=json.loads(historical_download.value.path().read_text(encoding="utf-8"))
+            assert protocol["archive_revision"]==revision
+            assert protocol["fingerprint"]==manifest["data_fingerprint"]
+            assert protocol["source"]["sha256"]==manifest["files"]["sectors.json"]["sha256"]
+            page.locator("#model-executor details>summary").click()
+            replay=page.locator("#mx-replay-file")
+            replay.set_input_files({"name":"archived.json","mimeType":"application/json","buffer":json.dumps(protocol).encode()})
+            page.wait_for_function("document.querySelector('#mx-replay-status').textContent.includes('Результат воспроизведён')")
+            assert page.locator("#mx-replay-archive").is_hidden()
+            mismatch={**protocol,"fingerprint":"0"*64,"archive_revision":"d"*40}
+            replay.set_input_files({"name":"different.json","mimeType":"application/json","buffer":json.dumps(mismatch).encode()})
+            page.wait_for_function("document.querySelector('#mx-replay-status').textContent.includes('Редакция данных отличается')")
+            assert page.locator("#mx-replay-archive").is_visible()
+            assert page.locator("#mx-replay-archive").get_attribute("href")=="planning-centre.html?snapshot="+"d"*40+"#pc-execute"
+            assert page.locator("#mx-replay-apply").is_disabled()
+            page.unroute(archive_base+"**")
             page.close()
         browser.close()
 if __name__=="__main__":main()

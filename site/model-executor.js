@@ -75,11 +75,16 @@ const ModelExecutor=(()=>{
   return {model:id,parameters:{...p},limit:spec.limit,summary,headers,rows,result};
  }
  // Recompute the saved result, never use it as an input to the solver.
+ const validRevision=v=>typeof v==="string"&&/^[a-f0-9]{40}$/i.test(v);
+ function archiveHref(revision){return validRevision(revision)?"planning-centre.html?snapshot="+encodeURIComponent(revision)+"#pc-execute":null;}
  function verify(saved,manifest,entry){
   if(!saved||saved.schema!==1||saved.kind!=="executed_model"||!Object.hasOwn(definitions,saved.model))throw Error("Неподдерживаемый протокол расчёта");
   const file=definitions[saved.model].file,hash=entry?.sha256,validHash=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
   if(!validHash(hash)||!validHash(manifest?.data_fingerprint)||saved.fingerprint!==manifest.data_fingerprint||saved.source?.name!==file||saved.source.sha256!==hash||manifest.files?.[file]?.sha256!==hash)return {state:"snapshot_mismatch",differences:[]};
+  // Optional archive revision is a locator only, not a certificate. Older protocols remain supported.
+  if(Object.hasOwn(saved,"archive_revision")&&!validRevision(saved.archive_revision))throw Error("Некорректная ссылка на архивную редакцию");
   const expected={schema:1,kind:"executed_model",fingerprint:manifest.data_fingerprint,source:{name:file,sha256:hash},...run(saved.model,entry.data,saved.parameters)};
+  if(Object.hasOwn(saved,"archive_revision"))expected.archive_revision=saved.archive_revision;
   const differences=[];
   function compare(a,b,path){
    if(differences.length>=30)return;
@@ -97,7 +102,7 @@ const ModelExecutor=(()=>{
  function researchRows(report){
   if(!report||report.kind!=="executed_model"||report.schema!==1||!Object.hasOwn(definitions,report.model))throw Error("Некорректный протокол");
   const spec=definitions[report.model];
-  return [["Статус","УСЛОВНЫЙ РАСЧЁТ; не официальная статистика"],["Модель",spec.title],["Ограничения",report.limit],["Отпечаток манифеста",report.fingerprint],["Файл исходных данных",report.source.name],["SHA-256",report.source.sha256],["Первоисточник баланса","https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx"],["Параметр","Значение"],...spec.fields.map(([k,label,type])=>[label,type==="group"?report.parameters[k]+1:report.parameters[k]]),["Итоги","Значение"],...report.summary,report.headers,...report.rows];
+  return [["Статус","УСЛОВНЫЙ РАСЧЁТ; не официальная статистика"],["Модель",spec.title],["Ограничения",report.limit],["Отпечаток манифеста",report.fingerprint],["Файл исходных данных",report.source.name],["SHA-256",report.source.sha256],["Архивная редакция (адрес для проверки)",report.archive_revision||"Не определена"],["Первоисточник баланса","https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx"],["Параметр","Значение"],...spec.fields.map(([k,label,type])=>[label,type==="group"?report.parameters[k]+1:report.parameters[k]]),["Итоги","Значение"],...report.summary,report.headers,...report.rows];
  }
  // Human-readable parameters from a verified experiment, with group identity from its checked dataset.
  function parameterRows(id,p,names){
@@ -109,7 +114,7 @@ const ModelExecutor=(()=>{
    if(!Number.isFinite(v))throw Error("Некорректное число");return [label,v];
   });
  }
- return {definitions,run,verify,researchRows,exampleParameters,parameterRows};
+ return {definitions,run,verify,researchRows,exampleParameters,parameterRows,archiveHref};
 })();
 if(typeof module!=="undefined")module.exports=ModelExecutor;
 if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",async()=>{
@@ -146,6 +151,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
     const p=Object.fromEntries(controls.map(([k,t,e])=>[k,t==="objective"?e.value:Number(e.value)]));
     const r=ModelExecutor.run(pick.value,source.data,p);
     report={schema:1,kind:"executed_model",fingerprint:manifest.data_fingerprint,source:{name:ModelExecutor.definitions[pick.value].file,sha256:source.sha256},...r};
+    if(ModelExecutor.archiveHref(version))report.archive_revision=version;
     status.textContent="Расчёт выполнен. "+r.limit;
     const fmt=v=>typeof v==="number"?v.toLocaleString("ru-RU",{maximumSignificantDigits:9}):String(v);
     const heading=add(out,"h3","Результаты расчёта");heading.id="mx-result-title";
@@ -154,6 +160,7 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
     for(const [k,v] of r.summary){const item=add(summary,"div","");add(item,"dt",k);add(item,"dd",fmt(v));}
     const provenance=add(out,"p","Исходные данные: "+report.source.name+" · целостность проверена SHA-256. ");provenance.className="mx-result-source";
     const link=add(provenance,"a","Первичный баланс Росстата");link.href="https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx";
+    if(report.archive_revision){const revision=add(out,"p","Редакция данных: "+report.archive_revision+" · ");revision.className="mx-result-source";const a=add(revision,"a","Открыть архивную редакцию");a.href=ModelExecutor.archiveHref(report.archive_revision);}
     const note=add(out,"p",r.limit);note.className="mx-result-source";
     const scroll=add(out,"div","");scroll.className="table-scroll mx-result-table";scroll.tabIndex=0;scroll.setAttribute("role","region");scroll.setAttribute("aria-label","Подробная таблица результатов");
     const table=add(scroll,"table",""),caption=table.createCaption();caption.textContent="Подробные результаты: "+ModelExecutor.definitions[pick.value].title;
@@ -163,9 +170,9 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
   };
   exp.onclick=()=>{if(!report)return;const u=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"})),a=document.createElement("a");a.href=u;a.download="executed-economic-model.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);};
   if(csvExp)csvExp.onclick=()=>{if(report)csv("executed-model-"+report.model+".csv",ModelExecutor.researchRows(report));};
-  const replay=$("mx-replay-file"),replayStatus=$("mx-replay-status"),preview=$("mx-replay-preview"),apply=$("mx-replay-apply");
+  const replay=$("mx-replay-file"),replayStatus=$("mx-replay-status"),preview=$("mx-replay-preview"),apply=$("mx-replay-apply"),archive=$("mx-replay-archive");
   let replaySeq=0,replayVerified=null;
-  const clearReplay=()=>{replayVerified=null;if(apply)apply.disabled=true;if(preview){preview.hidden=true;preview.replaceChildren();}};
+  const clearReplay=()=>{if(archive){archive.hidden=true;archive.removeAttribute("href");}replayVerified=null;if(apply)apply.disabled=true;if(preview){preview.hidden=true;preview.replaceChildren();}};
   if(replay&&replayStatus){
    replay.disabled=false;
    replay.onchange=async()=>{
@@ -180,6 +187,10 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
      if(token!==replaySeq)return;
      const r=ModelExecutor.verify(saved,manifest,entry);
      replayStatus.textContent=r.state==="reproduced"?"Результат воспроизведён на той же версии данных. Это повторение алгоритма, не независимая научная валидация.":r.state==="snapshot_mismatch"?"Редакция данных отличается. Откройте исходный архивный снимок; расчёт не подтверждён.":"Результат не воспроизведён. Расхождения: "+r.differences.join("; ");
+     if(r.state==="snapshot_mismatch"&&archive){
+      const href=ModelExecutor.archiveHref(saved.archive_revision);
+      if(href&&saved.archive_revision.toLowerCase()!==String(version||"").toLowerCase()){archive.href=href;archive.hidden=false;}
+     }
      if(r.state==="reproduced"){
       const rows=ModelExecutor.parameterRows(saved.model,saved.parameters,entry.data.names);
       if(preview){
