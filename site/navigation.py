@@ -1,5 +1,6 @@
 """One authoritative navigation catalogue; legacy pages remain independently addressable."""
 from html import escape
+from pathlib import Path
 
 GROUPS=(
  ("monitoring","Мониторинг","Новости, официальные решения и законодательство",(
@@ -162,7 +163,7 @@ GROUPS=(
 )
 # Curated starting points; every existing catalogue destination remains accessible.
 QUICK={
- "monitoring":("index.html#archive","week.html","news-map.html"),
+ "monitoring":("news-map.html","week.html","index.html#archive"),
  "data-centre":("data-registry.html","economic-map.html","historical.html"),
  "sectors":("company-atlas.html","sector-passports.html","atlas.html"),
  "analysis-centre":("analyst-cockpit.html","diagnostics.html","scenario.html"),
@@ -186,15 +187,15 @@ def current_group(page):
     return next((g for g in GROUPS if any(href==page for href,_,_ in g[3])),None)
 def primary(page):
     group=current_group(page)
-    direct=(("index.html","Главная"),("economic-map.html","Карта России"),
+    direct=(("index.html","Главная"),("monitoring.html","Мониторинг"),("economic-map.html","Карта России"),
             ("analyst-cockpit.html","Кабинет аналитика"),("economic-search.html","Поисковик"),
             ("planning-centre.html","ФАСП"))
     direct_paths={h for h,_ in direct}
-    entries=[(g[0]+".html",g[1],g==group and page not in direct_paths) for g in GROUPS]
+    entries=[(g[0]+".html",g[1],g==group and page not in direct_paths) for g in GROUPS if g[0]+".html" not in direct_paths]
     entries.append(("search.html","Поиск",page=="search.html"))
     # Native disclosure works without JavaScript; keep the active group immediately visible.
     active=next((entry for entry in entries if entry[2]),None)
-    links=''.join(a(h,label,page==h) for h,label in direct)
+    links=''.join(a(h,label,page==h or (h=="monitoring.html" and group==GROUPS[0] and page not in direct_paths)) for h,label in direct)
     if active:links+=a(*active)
     remaining=[entry for entry in entries if entry!=active]
     return links+'<details class="public-nav-more"><summary>Все разделы</summary><div>'+''.join(a(*entry) for entry in remaining)+'</div></details>'
@@ -221,6 +222,14 @@ def publish(page):
         key,label,desc,_=group
         items=ordered_items(group)
         body='<section class="mast"><p class="kicker">Экономический обзор · раздел</p><h1>'+escape(label)+'</h1><p>'+escape(desc)+'</p></section><section class="hub-filter"><label for="hub-query">Найти инструмент в разделе</label><input id="hub-query" type="search" placeholder="Название, показатель или задача" autocomplete="off"><p id="hub-status" role="status">Инструментов: '+str(len(items))+'</p></section><section class="portal-grid hub-grid" id="hub-tools">'+''.join('<article data-task-terms="'+escape(" ".join(TASK_QUERIES.get(href,())),quote=True)+'">'+('<p class="kicker">Быстрый старт</p>' if i<3 else '')+'<h2>'+a(href,title)+'</h2><p>'+escape(note)+'</p></article>' for i,(href,title,note) in enumerate(items))+'</section>'
+        if key=="monitoring":
+            # Share the exact verified map controls and scripts with its standalone route.
+            template=Path(__file__).with_name("news-map.html").read_text(encoding="utf-8")
+            _,separator,map_body=template.partition("</section>")
+            if not separator or 'id="news-geo-map"' not in map_body:raise ValueError("Missing monitoring map template")
+            mast,separator,tools=body.partition("</section>")
+            if not separator:raise ValueError("Missing monitoring heading")
+            body=mast+separator+'<section><h2>Оперативный обзор</h2><p>Карта ниже показывает региональные упоминания, а не подтверждённые места событий. <a href="week.html">Обзор за неделю</a> · <a href="index.html#archive">Все новости, в том числе без геопривязки</a> · <a href="freshness.html">Состояние источников</a> · <a href="news-map.html">Карта на отдельной странице</a>.</p></section>'+map_body+'<h2>Инструменты мониторинга</h2>'+tools
         page(key+".html",body)
 
 # V.4: curated questions and synonyms on existing catalogue destinations.
@@ -384,13 +393,70 @@ def task_guide(page):
     content=''.join('<div><dt>'+escape(title)+'</dt><dd>'+escape(value)+'</dd></div>' for title,value in items)
     return '<aside class="page-guide v-task-guide" aria-label="Как работать с инструментом"><details open><summary>Как работать с инструментом</summary><dl>'+content+'</dl><p>'+a(href,label)+'</p></details></aside>'
 
+CALC_GUIDES={
+  "horizon-feasibility.html": [
+    "feasibility",
+    "horizon-feasibility-method",
+    "Доля исполнения β — общий масштаб обязательной траектории; лаг и капиталоёмкость задают ввод мощности.",
+    "Условно: цель 100, доступная мощность 80 при отсутствии иных ограничений — максимум 80% цели. Если капиталоёмкость 3, инвестиции 300 дают 100 единиц дополнительной мощности после лага, до выбытия."
+  ],
+  "plan-feasibility.html": [
+    "resource-limit",
+    "plan-feasibility-method",
+    "Обязательный минимум сравнивается с лимитами; альтернативный масштаб не отменяет нарушение исходных целей.",
+    "Условно: потребность 100 и лимит 80 дают дефицит 20; при одном ограничении общий масштаб 80%."
+  ],
+  "scenario.html": [
+    "dual-gap",
+    "global-plan-method",
+    "Оптимум относится к выбранной целевой функции и ограничениям, а не к благосостоянию всей экономики.",
+    "Условно: найденная цель 80 и двойственная граница 80,000001 означают малый численный разрыв, но не подтверждают реальные ресурсы."
+  ],
+  "budget-diagnostics.html": [
+    "budget-gap",
+    "budget-diagnostics-method",
+    "Итоговое отклонение равно изменению назначений плюс кассовый разрыв.",
+    "Условно: закон 100, роспись 120, факт 90. +20 − 30 = −10."
+  ],
+  "report-builder.html": [
+    "coverage",
+    "report-coverage-method",
+    "Полнота = имеющиеся наблюдения / ожидаемые календарные периоды × 100.",
+    "Условно: три наблюдения за четыре года дают 75%; пропущенный год не заменяется нулём."
+  ],
+  "diagnostics.html": [
+    "mad",
+    "diagnostic-signals-method",
+    "Сигнал сравнивает текущее изменение с исторической медианой и разбросом MAD.",
+    "Условно: разности 1, 3, 5 имеют медиану 3 и MAD 2. Сигнал не доказывает кризис."
+  ],
+  "finance.html": [
+    "profit-ratio",
+    "finance-method",
+    "Ориентиры ФНС различают рентабельность товаров по затратам и рентабельность активов.",
+    "Условно: результат продаж 20 при затратах 100 даёт 20%, а не чистую маржу."
+  ],
+  "banks.html": [
+    "bank-ratio",
+    "bank-balance-ratios-method",
+    "Сравнивайте числитель и знаменатель из одной формы на одну дату.",
+    "Условно: собственные средства 10, активы 100 — доля 10%, не норматив достаточности капитала."
+  ]
+}
+def calculation_guide(page):
+    row=CALC_GUIDES.get(page)
+    if not row:return ""
+    term,method,meaning,example=row
+    return '<aside class="page-guide" aria-label="Объяснение расчёта"><details><summary>Что означает расчёт? Пример</summary><p>'+escape(meaning)+'</p><p><strong>Условный пример, не статистика:</strong> '+escape(example)+'</p><p>'+a("glossary.html#"+term,"Термин в словаре")+' · '+a("methodology.html#"+method,"Формула и ограничения")+'</p></details></aside>'
+
 def guide(page):
     task=task_guide(page)
-    if task:return task
+    explanation=calculation_guide(page)
+    if task:return task+explanation
     row=GUIDES.get(page)
-    if not row:return ""
+    if not row:return explanation
     message,term,method=row
-    return '<aside class="page-guide" aria-label="Подсказка"><strong>Как пользоваться</strong><p>'+escape(message)+'</p><p>'+a("glossary.html#"+term,"Объяснение термина")+' · '+a("methodology.html#"+method,"Методика расчёта")+'</p></aside>'
+    return '<aside class="page-guide" aria-label="Подсказка"><strong>Как пользоваться</strong><p>'+escape(message)+'</p><p>'+a("glossary.html#"+term,"Объяснение термина")+' · '+a("methodology.html#"+method,"Методика расчёта")+'</p></aside>'+explanation
 
 # Task-first navigation for long atlas pages. Each destination is a real
 # section anchor; the underlying tools, data and methods remain unchanged.

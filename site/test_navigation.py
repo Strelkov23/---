@@ -33,6 +33,22 @@ class NavTests(unittest.TestCase):
             self.assertEqual(sum(a.get("aria-current")=="page" for a in links),1)
             self.assertIn('<summary>Все разделы</summary>',source)
             self.assertIn('class="public-nav-more"',source)
+    def test_monitoring_map_and_calculation_guides(self):
+        from pathlib import Path
+        pages={}
+        n.publish(lambda name,body:pages.update({name:body}))
+        body=pages["monitoring.html"]
+        self.assertEqual(body.count('id="news-geo-map"'),1)
+        self.assertEqual(body.count('src="news-map.js"'),1)
+        self.assertLess(body.index('id="news-geo-map"'),body.index('id="hub-tools"'))
+        self.assertIn('href="monitoring.html">Мониторинг',n.primary("index.html").split('<details')[0])
+        self.assertIn('aria-current="page">Мониторинг',n.primary("news-map.html"))
+        glossary=Path(__file__).with_name("glossary.html").read_text(encoding="utf-8")
+        methodology=Path(__file__).with_name("methodology.html").read_text(encoding="utf-8")
+        for page,(term,method,_,_) in n.CALC_GUIDES.items():
+            self.assertIn('id="'+term+'"',glossary)
+            self.assertIn('id="'+method+'"',methodology)
+            self.assertIn("Условный пример",n.guide(page))
     def test_header_tool_search_contract(self):
         from pathlib import Path
         class Header(HTMLParser):

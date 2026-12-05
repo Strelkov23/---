@@ -24,3 +24,10 @@ console.log('Indicator builder: gaps, zero denominators, exact calendar lags, du
  assert.ok(Math.abs(B.compute(month,{...p,method:'yoy',start:'2025-01',end:'2025-01'}).rows[0].value-30)<1e-9);
  for(const interval of [{start:'2021'},{start:'2023',end:'2021'},{start:'2019',end:'2021'},{start:'2020',end:'2025'},{start:'2021-01',end:'2022-01'}])assert.throws(()=>B.compute(rows,{...p,...interval}));
  console.log('Calendar output: full reference windows, base, missing periods and boundary rejection passed');
+
+assert.equal(Object.keys(B.examples).length,Object.keys(B.methods).length);
+assert.deepEqual(B.explainRow(rows,p,B.compute(rows,p)),{period:'2021',expression:'120 − (100)',value:20});
+assert.deepEqual(B.explainRow(rows,{...p,method:'mean'},B.compute(rows,{...p,method:'mean',start:'2021',end:'2021'})),{period:'2021',expression:'(120 + 100) / 2',value:110});
+assert.equal(B.explainRow(rows,p,B.compute(rows,{...p,start:'2022',end:'2022'})),null);
+assert.equal(B.explainRow(month,{...p,method:'yoy'},y).period,'2025-01');
+console.log('Worked examples use verified inputs, full reference calendar and preserve missing results');

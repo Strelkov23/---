@@ -17,9 +17,9 @@ with sync_playwright() as p:
         if width==390:
             page.locator("#mobile-nav-toggle").click()
         menu=nav.locator(".public-nav-more")
-        assert menu.locator("a").count()==7
+        assert menu.locator("a").count()==6
         if width==390:
-            assert menu.locator("a:visible").count()==7
+            assert menu.locator("a:visible").count()==6
             assert menu.evaluate("e=>e.open")
             nav.locator("a").first.focus()
             page.keyboard.press("Escape")
@@ -27,13 +27,13 @@ with sync_playwright() as p:
             assert not menu.evaluate("e=>e.open")
             assert page.locator("#mobile-nav-toggle").evaluate("e=>document.activeElement===e")
             page.locator("#mobile-nav-toggle").click()
-            assert menu.locator("a:visible").count()==7
+            assert menu.locator("a:visible").count()==6
             menu.locator("summary").click()
             assert menu.locator("a:visible").count()==0
         else:
             assert menu.locator("a:visible").count()==0
         menu.locator("summary").click()
-        assert menu.locator("a:visible").count()==7
+        assert menu.locator("a:visible").count()==6
         assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
         menu.locator("a[href='data-centre.html']").click()
         assert page.url.endswith("/data-centre.html")
@@ -1848,6 +1848,12 @@ with sync_playwright() as p:
             page.locator("#news-geo-region").select_option(index=1)
             assert page.locator("#news-geo-list article a[href^='http']").count()>0
         page.unroute("**/version.txt")
+        page.goto("http://localhost:8765/monitoring.html",wait_until="load")
+        page.wait_for_function("document.querySelector('#news-geo-map svg')!==null",timeout=30000)
+        assert page.locator("#news-geo-map svg").count()==1
+        assert page.locator("#hub-tools").is_visible()
+        assert page.locator("#primary-navigation a[href='monitoring.html']").count()==1
+        assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
         page.goto("http://localhost:8765/method-passports.html",wait_until="load")
         methods=json.loads(Path("method-passports.json").read_text())
         assert len(methods)>=33
