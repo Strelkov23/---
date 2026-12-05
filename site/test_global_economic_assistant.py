@@ -1,5 +1,6 @@
 """Browser smoke tests for the shared assistant on built canonical pages."""
-import os
+import os,json,csv,io
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 def main():
     with sync_playwright() as p:
@@ -50,6 +51,47 @@ def main():
             page.locator("#hub-clear").click()
             assert page.locator("#hub-tools article:visible").count()>20
             assert page.locator("body").evaluate("e=>e.scrollWidth<=innerWidth+2")
+            # Compare actual archived observations, not synthetic figures.
+            series=json.loads(Path("compare.json").read_text(encoding="utf-8"))
+            manifest=json.loads(Path("data-manifest.json").read_text(encoding="utf-8"))
+            page.goto("http://localhost:8765/compare.html?begin=2010&finish=2020",wait_until="load")
+            page.wait_for_function("document.querySelector('#pair-provenance').textContent.includes('SHA-256')")
+            left=page.locator("#left").input_value()
+            right=page.locator("#right").input_value()
+            years=list(range(2010,2021))
+            common=[y for y in years if all(isinstance(series[c]["values"].get(str(y)),(int,float)) for c in (left,right))]
+            assert page.locator("#pair-table tbody tr").count()==len(years)
+            assert page.locator("#pair-coverage dd").last.inner_text()==str(len(common))
+            page.locator("#pair-common").check()
+            assert page.locator("#pair-table tbody tr").count()==len(common)
+            assert [int(v) for v in page.locator("#pair-table tbody tr td:first-child").all_text_contents()]==common
+            page.locator("#pair-swap").click()
+            assert page.locator("#left").input_value()==right and page.locator("#right").input_value()==left
+            page.reload(wait_until="load")
+            page.wait_for_function("!document.querySelector('#pair-swap').disabled")
+            assert page.locator("#pair-common").is_checked()
+            assert page.locator("#left").input_value()==right
+            if common:
+                with page.expect_download() as pair_download:
+                    page.locator("#pair-csv").click()
+                rows=list(csv.DictReader(io.StringIO(pair_download.value.path().read_text(encoding="utf-8-sig")),delimiter=";"))
+                assert [int(row["Год"]) for row in rows]==common
+                assert all(row["Отпечаток манифеста"]==manifest["data_fingerprint"] and row["SHA-256"]==manifest["files"]["compare.json"]["sha256"] for row in rows)
+                assert all(row["Источник 1"].endswith(right+"?locations=RU") for row in rows)
+            page.locator("#begin").fill("2020")
+            page.locator("#finish").fill("2010")
+            assert page.locator("#pair-csv").is_disabled()
+            assert page.locator("#pair-table tbody tr").count()==0
+            assert "Проверьте период" in page.locator("#pair-status").inner_text()
+            page.locator("#pair-reset").click()
+            assert page.locator("#begin").input_value()=="1991"
+            assert not page.locator("#pair-common").is_checked()
+            assert page.locator("body").evaluate("e=>e.scrollWidth<=innerWidth+2")
+            page.route("**/compare.json",lambda route:route.fulfill(status=200,content_type="application/json",body="{}"))
+            page.reload(wait_until="load")
+            page.wait_for_function("document.querySelector('#pair-status').textContent.includes('Контрольная сумма')")
+            assert page.locator("#pair-csv").is_disabled()
+            page.unroute("**/compare.json")
             page.goto("http://localhost:8765/index.html",wait_until="domcontentloaded")
             page.locator("#gea-toggle").click()
             page.locator("#gea-question").fill("сравнить предприятия: 123")
