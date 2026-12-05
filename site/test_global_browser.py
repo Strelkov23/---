@@ -1865,6 +1865,35 @@ with sync_playwright() as p:
         page.wait_for_function("document.querySelector('#registry-status').textContent.includes('Найдено: 1 из')")
         assert page.locator("#registry-list article").count()==1
         assert "Кредиторская" in page.locator("#registry-list article").inner_text()
+        # Explicit cross-section transfer: verified identifiers, not a local storage dependency.
+        page.goto("http://localhost:8765/data-registry.html?id=wdi%3ANY.GDP.MKTP.KD",wait_until="load")
+        page.wait_for_function("document.querySelector('#registry-status').textContent.includes('Найдено: 1 из')")
+        row_link=page.locator("#registry-list article").get_by_role("link",name="Подготовить доклад",exact=True)
+        assert row_link.is_visible()
+        assert manifest["data_fingerprint"] in row_link.get_attribute("href")
+        row_link.click()
+        page.wait_for_function("document.querySelector('#report-status').textContent.includes('Передано рядов из каталога: 1')")
+        assert page.locator("#report-selection button").count()==1
+        assert not page.locator("#report-confirm").is_checked()
+        assert page.locator("#report-json").is_disabled()
+        assert page.locator("#report-preview .report-series").count()==0
+        # A saved collection of two real indicators is transferred together.
+        page.goto("http://localhost:8765/data-registry.html?id=wdi%3ANY.GDP.MKTP.KD",wait_until="load")
+        page.evaluate("localStorage.setItem('economic-registry-selection-v1',JSON.stringify(['wdi:NY.GDP.MKTP.KD','wdi:NY.GDP.MKTP.KD.ZG']))")
+        page.reload(wait_until="load")
+        page.wait_for_function("document.querySelector('#registry-report-link') && !document.querySelector('#registry-report-link').hidden")
+        selected_link=page.locator("#registry-report-link")
+        assert "series=wdi%3ANY.GDP.MKTP.KD" in selected_link.get_attribute("href")
+        selected_link.click()
+        page.wait_for_function("document.querySelector('#report-status').textContent.includes('Передано рядов из каталога: 2')")
+        assert page.locator("#report-selection button").count()==2
+        assert not page.locator("#report-confirm").is_checked()
+        assert page.locator("#report-json").is_disabled()
+        page.goto("http://localhost:8765/report-builder.html?series=wdi%3ANY.GDP.MKTP.KD&fingerprint="+"0"*64,wait_until="load")
+        page.wait_for_function("document.querySelector('#report-status').textContent.includes('Редакция данных отличается')")
+        assert page.locator("#report-selection button").count()==0
+        assert page.locator("#report-run").is_disabled()
+        page.evaluate("localStorage.removeItem('economic-registry-selection-v1')")
         page.goto("http://localhost:8765/cost-structure.html",wait_until="load")
         page.wait_for_function("!document.querySelector('#cost-run').disabled")
         assert page.locator("#cost-table tbody tr").count()==16

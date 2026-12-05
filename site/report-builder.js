@@ -88,7 +88,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  }
  try{
   const manifest=await Provenance.validateManifest(await load('data-manifest.json')),registry=await Provenance.get(manifest,'data-registry.json',root);
-  const eligible=registry.data.rows.filter(r=>r.count>0&&!['forecast','cbr'].includes(r.group)&&r.measurement_kind!=='Цель, не фактическое наблюдение'),byId=new Map(eligible.map(r=>[r.id,r]));
+  const eligible=registry.data.rows.filter(DataRegistry.reportEligible),byId=new Map(eligible.map(r=>[r.id,r]));
   const select=$('report-series'),items=$('report-selection');
   function search(){const words=DataRegistry.normalize($('report-query').value).split(/\s+/).filter(Boolean),found=eligible.filter(r=>words.every(w=>DataRegistry.normalize(r.title+' '+r.code).includes(w)));select.replaceChildren(...found.slice(0,200).map(r=>new Option(r.title+' · '+r.code,r.id)));$('report-count').textContent='Найдено '+found.length+'; показаны первые '+Math.min(found.length,200)+'.';$('report-add').disabled=!found.length||selected.size>=8}
   function show(){items.replaceChildren();for(const id of selected){const r=byId.get(id),row=node('div'),title=node('span',r.title+' · '+r.unit),btn=node('button','Убрать');btn.type='button';btn.onclick=()=>{selected.delete(id);show();clear()};row.append(title,btn);items.append(row)}$('report-add').disabled=!select.options.length||selected.size>=8;$('report-run').disabled=!selected.size}
@@ -143,5 +143,9 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   $('report-html').onclick=()=>{if(report){const doc=document.implementation.createHTMLDocument(report.title);const meta=doc.createElement('meta');meta.charset='utf-8';doc.head.prepend(meta);const style=doc.createElement('style');style.textContent='body{font-family:system-ui,sans-serif;max-width:950px;margin:2rem auto;padding:0 1rem;line-height:1.5;color:#152a36}p{overflow-wrap:anywhere;white-space:pre-wrap}svg{width:100%;height:auto;max-width:750px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #cbd5df;padding:.4rem;text-align:left}section{margin:2rem 0}a{overflow-wrap:anywhere}@media print{body{max-width:none;margin:0}tr{break-inside:avoid}h2,h3{break-after:avoid}}';doc.head.append(style);doc.body.append(doc.importNode($('report-preview'),true));download('economic-report.html','<!doctype html>\n'+doc.documentElement.outerHTML,'text/html;charset=utf-8')}};
   $('report-print').onclick=()=>{if(report)window.print()};
   search();show();clear();
+  try{
+   const handoff=DataRegistry.reportTransfer(location.search,manifest.data_fingerprint,eligibleIds);
+   if(handoff){selected=new Set(handoff);$('report-confirm').checked=false;show();clear();$('report-status').textContent='Передано рядов из каталога: '+handoff.length+'. Задайте территорию и период, проверьте сопоставимость и запустите расчёт.';}
+  }catch(err){$('report-status').textContent='Подборка не перенесена: '+err.message+'. Откройте каталог той же редакции или выберите ряды вручную.';}
  }catch(e){$('report-status').textContent='Каталог не подтверждён: '+e.message}
 });

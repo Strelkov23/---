@@ -163,3 +163,20 @@ assert.equal(originalRows.length,1);assert.equal(originalRows[0].value,0);assert
  assert.throws(()=>R.historyEntry(R.signalReport([row("a"),row("a")],meta)));
  console.log("Local statistical history: bounded deduplication and same-period comparable changes passed");
 }
+
+{
+ const hash='a'.repeat(64),snapshot='b'.repeat(40),ids=['wdi:A','industry:B'];
+ const href=R.reportHref(ids,hash,snapshot),query=new URL(href,'https://example.test/').search;
+ assert.deepEqual(R.reportTransfer(query,hash,ids),ids);
+ assert.equal(new URLSearchParams(query).get('snapshot'),snapshot);
+ assert.equal(R.reportTransfer('?view=simple',hash,ids),null);
+ assert.throws(()=>R.reportTransfer(query,'c'.repeat(64),ids));
+ assert.throws(()=>R.reportTransfer(query,hash,['wdi:A']));
+ assert.throws(()=>R.reportHref(['wdi:A','wdi:A'],hash));
+ assert.throws(()=>R.reportHref(Array.from({length:9},(_,i)=>'id'+i),hash));
+ assert.throws(()=>R.reportTransfer(query+'&fingerprint='+hash,hash,ids));
+ assert.throws(()=>R.reportHref(ids,hash,'invalid'));
+ const row={count:2,group:'wdi',frequency:'годовая',measurement_kind:'Наблюдение'};
+ assert.equal(R.reportEligible(row),true);
+ for(const patch of [{count:0},{group:'forecast'},{frequency:'дневная'},{measurement_kind:'Цель, не фактическое наблюдение'}])assert.equal(R.reportEligible({...row,...patch}),false);
+}
