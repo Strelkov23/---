@@ -1042,3 +1042,13 @@ html[data-theme=dark]{
 #fresh-summary button.metric[aria-pressed=true],#fresh-attention[aria-pressed=true]{outline:2px solid var(--pub-link);outline-offset:-2px}
 #fresh-summary button.metric:focus-visible,#fresh-attention:focus-visible,#fresh-reset:focus-visible{outline:2px solid var(--pub-focus);outline-offset:2px}
 #fresh-shown{color:var(--pub-muted)}
+
+/* Compact site-wide navigation search, independent of AI and mobile menu. */
+.site-header .header-tool-search{display:block;width:100%;max-width:100%;min-width:0;margin:.55rem 0 0;padding:0;border:0;background:transparent;box-shadow:none;color:#eef6fa}
+.site-header .header-tool-search label{display:block;margin:0 0 .25rem;color:#d5e3eb;font-size:.85rem;font-weight:600;max-width:100%}
+.site-header .header-tool-controls{display:flex;align-items:stretch;gap:.45rem;min-width:0;max-width:42rem}
+.site-header .header-tool-controls input[type=search]{flex:1 1 0;width:0;min-width:0;min-height:44px;padding:.55rem .7rem;border:1px solid #6d8899;border-radius:7px;background:#fff;color:#173e52;font:inherit}
+.site-header .header-tool-controls input[type=search]::placeholder{color:#536876;opacity:1}
+.site-header .header-tool-controls button{flex:0 0 auto;min-height:44px;padding:.5rem .85rem;border:1px solid #a1cfc7;border-radius:7px;background:#d1eee8;color:#183c43;font:inherit;font-weight:650}
+.site-header .header-tool-controls button:hover{background:#e5f7f3}
+@media print{.header-tool-search{display:none!important}}

@@ -33,6 +33,39 @@ class NavTests(unittest.TestCase):
             self.assertEqual(sum(a.get("aria-current")=="page" for a in links),1)
             self.assertIn('<summary>Все разделы</summary>',source)
             self.assertIn('class="public-nav-more"',source)
+    def test_header_tool_search_contract(self):
+        from pathlib import Path
+        class Header(HTMLParser):
+            def __init__(self, source):
+                super().__init__()
+                self.active=False
+                self.form={}
+                self.fields={}
+                self.labels=[]
+                self.buttons=[]
+                self.feed(source)
+            def handle_starttag(self, tag, attrs):
+                attrs=dict(attrs)
+                if tag=="form" and attrs.get("id")=="header-tool-search":
+                    self.active=True
+                    self.form=attrs
+                elif self.active and tag=="input":self.fields[attrs.get("name")]=attrs
+                elif self.active and tag=="label":self.labels.append(attrs)
+                elif self.active and tag=="button":self.buttons.append(attrs)
+            def handle_endtag(self, tag):
+                if tag=="form":self.active=False
+        body=Path(__file__).with_name("shell.html").read_text(encoding="utf-8")
+        h=Header(body)
+        self.assertEqual(h.form.get("action"),"search.html")
+        self.assertEqual(h.form.get("method"),"get")
+        self.assertEqual(h.form.get("role"),"search")
+        self.assertEqual(h.fields["q"]["type"],"search")
+        self.assertIn("required",h.fields["q"])
+        self.assertEqual(h.labels[0]["for"],h.fields["q"]["id"])
+        self.assertEqual(h.fields["site-search-scope"]["value"],"tools")
+        self.assertIn("disabled",h.fields["snapshot"])
+        self.assertEqual(h.buttons[0]["type"],"submit")
+        self.assertGreater(body.index('id="header-tool-search"'),body.index("</nav>"))
     def test_search_entries(self):
         rows=n.search_entries()
         self.assertEqual(len(rows),len({r["href"] for r in rows}))

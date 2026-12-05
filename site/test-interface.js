@@ -32,3 +32,9 @@ assert.deepEqual(I.hubVisibility(catalogue,"финансовая диагнос�
 assert.deepEqual(I.hubVisibility(catalogue,"none",true),[false,false,false,false,false]);
 assert.deepEqual(I.hubVisibility(catalogue,"   ",false),[true,true,true,false,false]);
 console.log("Compact section catalogue preserves full search coverage");
+
+const revision="0123456789abcdef0123456789abcdef01234567";
+assert.equal(I.snapshot(revision),revision);
+assert.equal(I.snapshot(revision.toUpperCase()),revision.toUpperCase());
+for(const bad of [null,undefined,"","../main","a".repeat(39),"g".repeat(40),revision+" "])assert.equal(I.snapshot(bad),"");
+console.log("Header search preserves only valid pinned revisions");

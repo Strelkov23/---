@@ -12,7 +12,8 @@ const InterfaceMode=(()=>{
  function hubVisibility(items,q,expanded){const matches=filterTools(items,q);return matches.map((ok,i)=>ok&&(expanded||String(q??'').trim()!==''||i<3))}
  function theme(value){return ['light','dark','system'].includes(value)?value:'light'}
  function effectiveTheme(value,systemDark){const m=theme(value);return m==='system'?(systemDark?'dark':'light'):m}
- return {normalize,preference,disclosure,description,matches,filterTools,hubVisibility,theme,effectiveTheme}
+ function snapshot(value){return /^[a-f0-9]{40}$/i.test(String(value??''))?String(value):''}
+ return {normalize,preference,disclosure,description,matches,filterTools,hubVisibility,theme,effectiveTheme,snapshot}
 })();
 if(typeof module!=='undefined')module.exports=InterfaceMode;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{
@@ -51,6 +52,15 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()
   nav.addEventListener('keydown',e=>{if(e.key==='Escape'&&narrow.matches&&open){open=false;if(catalogue)catalogue.open=false;drawNav();navToggle.focus()}});
   narrow.addEventListener?.('change',()=>{if(narrow.matches&&nav.contains(document.activeElement))navToggle.focus();open=false;if(catalogue)catalogue.open=false;drawNav()});
   drawNav();
+ }
+ const headerSearch=document.getElementById('header-tool-search'),headerQuery=document.getElementById('header-tool-query'),headerSnapshot=document.getElementById('header-tool-snapshot');
+ if(headerSearch&&headerQuery&&headerSnapshot){
+  headerSearch.addEventListener('submit',e=>{
+   headerQuery.value=headerQuery.value.trim();
+   if(!headerQuery.value){e.preventDefault();headerQuery.focus();headerQuery.reportValidity();return}
+   const value=InterfaceMode.snapshot(new URLSearchParams(location.search).get('snapshot'));
+   headerSnapshot.value=value;headerSnapshot.disabled=!value;
+  });
  }
  const examples=document.getElementById('gea-quick-start'),question=document.getElementById('gea-question');
  if(examples&&question){
