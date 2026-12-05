@@ -1204,6 +1204,15 @@ with sync_playwright() as p:
         page.locator("#registry-group").select_option("capital")
         page.locator("#registry-q").fill("износ")
         assert page.locator("#registry-list article").count()==20
+        registry_card=page.locator("#registry-list article").first
+        assert registry_card.locator(".registry-card-provenance").is_visible()
+        assert "Тип значения не установлен" not in registry_card.locator(".registry-card-provenance").inner_text()
+        source_details=registry_card.locator('details[data-registry-panel="source"]')
+        assert not source_details.evaluate("(el)=>el.open")
+        source_details.locator("summary").click()
+        assert source_details.evaluate("(el)=>el.open")
+        assert "Последняя попытка" in source_details.inner_text()
+        source_details.locator("summary").click()
         page.locator('#registry-list article details[data-registry-panel="method"] summary').first.click()
         assert "Формула или способ получения" in page.locator('#registry-list article details[data-registry-panel="method"]').first.inner_text()
         page.locator("#registry-list article button").first.click()
