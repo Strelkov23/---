@@ -4,3 +4,8 @@ const observations=[{...row,period:'2021',value:'10'},{...row,period:'2022',valu
 const plan=R.create(s,p,meta),alternative=R.create(s,{...p,endValue:19,parent:'a'},{...meta,id:'b'});
 const input={schema:'economic-plan-report-v1',plan,alternative,year:2022,window:10,threshold:3.5,rules:{mode:'absolute',warning:1,critical:3,streak:2,asOf:2024},note:'Тест',factSha256:meta.sha256,manifest:meta.manifest,observations:P.selectObservations(data,plan)};
 const r=P.build(input);assert.equal(r.monitor.rows[1].status,'critical');assert.equal(r.comparison.summary.known,2);assert.equal(r.diagnostic.target.fact,12);assert.deepEqual(P.build(JSON.parse(JSON.stringify(input))),r);assert.throws(()=>P.build({...input,factSha256:'bad'}));assert.throws(()=>P.build({...input,year:2020}));console.log('Plan report: deterministic replay, sources, signals, alternative and invalid inputs OK');
+const ops=P.operation();assert.equal(ops.idle(),true);const first=ops.begin();assert.equal(ops.current(first),true);const second=ops.begin();assert.equal(ops.current(first),false);assert.equal(ops.current(second),true);assert.equal(ops.idle(),false);
+const local=P.replay({input,result:r,origin:'verified_archive'});assert.equal(local.match,true);assert.equal(local.origin,'local_replay_match');assert.deepEqual(local.result,r);
+const altered=P.replay({input,result:{...r,monitor:null},origin:'verified_archive'});assert.equal(altered.match,false);assert.equal(altered.origin,'local_replay_mismatch');assert.deepEqual(altered.result,r);
+assert.throws(()=>P.replay({input:{...input,factSha256:'bad'},result:r}));
+console.log('Replay origin cannot be supplied by an imported file; newer actions invalidate pending imports');
