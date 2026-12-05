@@ -16,13 +16,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Observe production without sending AI requests
         env:
           EXPECTED_HEAD: ${{ github.event.workflow_run.head_sha || github.sha }}
           OBSERVATION_EVENT: ${{ github.event_name }}
         run: |
           python3 - <<'PY'
-          import hashlib,json,os,re,subprocess,tempfile
+          import hashlib,json,os,re,subprocess,tempfile,sys
+          sys.path.insert(0,"site")
+          from operational_acceptance import verdict,cycle_reason
           from pathlib import Path
           from datetime import datetime
           from urllib.request import Request,urlopen
@@ -85,6 +90,7 @@ jobs:
               if status=="generated" and not confirmed:
                   raise ValueError("generated cycle lacks matching draft")
               return {"cloud_archive_integrity":"verified","cloud_last_cycle_status":status,"cloud_last_cycle_at":at,
+                      "cloud_last_cycle_reason":cycle_reason(cycle),
                       "cloud_retained_drafts":len(entries),"cloud_latest_cycle_has_archived_draft":confirmed}
           class Shell(HTMLParser):
               def __init__(self):
@@ -124,7 +130,7 @@ jobs:
               current_revision=get(BASE+"source-version.txt",256).decode().strip()
               current_manifest=json.loads(get(BASE+"data-manifest.json",8*1024*1024))
               if current_revision!=revision or current_manifest!=manifest:
-                  for key in ("calculated_scenarios","research_tasks","research_evidence_found","scenario_workspace_present","cloud_last_cycle_status","cloud_last_cycle_at","cloud_retained_drafts","cloud_latest_cycle_has_archived_draft"):
+                  for key in ("calculated_scenarios","research_tasks","research_evidence_found","scenario_workspace_present","cloud_last_cycle_status","cloud_last_cycle_at","cloud_last_cycle_reason","cloud_retained_drafts","cloud_latest_cycle_has_archived_draft"):
                       result.pop(key,None)
                   result["archive"]="unverified"
                   result["cloud_archive_integrity"]="unverified"
@@ -146,6 +152,7 @@ jobs:
               except Exception as health_exc:
                   result["cloud_health"]="unverified"
                   if isinstance(health_exc,HTTPError):result["cloud_health_http_code"]=health_exc.code
+          result["acceptance"]=verdict(result)
           result["inference_tested"]=False
           result["joint_plan_feasibility_established"]=False
           result["limit"]="Read-only live observation; no cloud inference, no deployment, no model adoption. Trigger revision is informational because the publish workflow checks out main."
@@ -154,6 +161,7 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
               f.write("## Production observation (not a release certification)\n\n")
               f.write("\n".join("- "+k+": "+str(v) for k,v in result.items())+"\n")
+              f.write("\n**Operational verdict: "+result["acceptance"]["observational_status"]+"**\n")
           PY
       - name: Save observed state
         uses: actions/upload-artifact@v4
