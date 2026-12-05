@@ -7,7 +7,12 @@ const ReportBuilder=(()=>{
   if(!a||!b||a.frequency!==b.frequency||a.key>b.key||b.key-a.key>2400)throw Error('Недопустимый календарный интервал');
   const s=B.prepare(observations,p.territory);
   if(s.frequency!==a.frequency)throw Error('Частота ряда отличается от выбранного периода');
-  const rows=[];for(let t=a.key;t<=b.key;t++)rows.push({period:period(t,s.frequency),value:s.index.get(t)??null});
+  const evidence=new Map(observations.filter(r=>r.territory===p.territory).map(r=>[B.timeKey(r.period).key,r]));
+  const field=v=>typeof v==='string'&&v.trim()?v:null;
+  const rows=[];for(let t=a.key;t<=b.key;t++){
+   const r=evidence.get(t);
+   rows.push({period:period(t,s.frequency),value:s.index.get(t)??null,source:r?field(r.source):null,seen:r?field(r.seen):null,note:r?field(r.note):null});
+  }
   // Changes are computed strictly inside the requested window.
   for(let i=0;i<rows.length;i++){
    const r=rows[i],previous=i?rows[i-1].value:null;
@@ -45,7 +50,10 @@ const ReportBuilder=(()=>{
   if(!value.ids.length||value.ids.length>8||new Set(value.ids).size!==value.ids.length||value.ids.some(id=>typeof id!=='string'||!allowed.has(id)))throw Error('Выберите от одного до восьми доступных рядов без повторений');
   return {schema:1,kind:'report_settings',data_fingerprint:fingerprint,title:value.title.trim(),start:value.start,end:value.end,territory:value.territory.trim(),ids:[...value.ids],note:value.note,bibliography:value.bibliography};
  }
- return {describe,bibliography,draft};
+ function exportRows(report){
+  return [['ID','Показатель','Территория','Единица','Период','Значение','Изменение к предыдущему периоду','Единица изменения','Прирост к предыдущему периоду, %','Источник','Методика источника','SHA-256','Отпечаток','Класс источника','Тип значения','Источник наблюдения','Дата получения наблюдения','Примечание наблюдения','Состояние наблюдения'],...report.series.flatMap(s=>s.summary.rows.map(x=>[s.passport.id,s.passport.title,s.territory,s.passport.unit,x.period,x.value,x.change,s.passport.unit.startsWith('%')?'п.п.':s.passport.unit,x.growth,s.passport.source,s.passport.method_formula,s.sha256,report.data_fingerprint,s.passport.source_class_label||'Источник не классифицирован',s.passport.value_class_label||'Тип значения не установлен',x.source,x.seen,x.note,x.value===null?'Нет наблюдения':x.source?'Источник указан':'Источник наблюдения не указан']))];
+ }
+ return {describe,bibliography,draft,exportRows};
 })();
 if(typeof module!=='undefined')module.exports=ReportBuilder;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -77,9 +85,9 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   coverage.id='report-coverage';h.append(coverage);
   for(const [i,s] of r.series.entries()){
    const d=s.summary,p=s.passport,section=node('section');section.className='report-series';
-   section.append(node('h3',(i+1)+'. '+p.title),node('p','Территория: '+s.territory+' · Единица: '+p.unit+' · Тип: '+p.measurement_kind),node('p','Определение: '+p.method_definition),node('p','Способ получения: '+p.method_formula),node('p','Ограничения источника: '+p.method_caution),node('p','Статус источника: '+p.status+' · Успешное получение: '+(p.success||'не указано')),node('p','Наблюдений: '+d.observed+' из '+d.expected+' ('+fmt(d.coverage)+'%).'),node('p','Начало: '+fmt(d.first)+'; конец: '+fmt(d.last)+'; изменение: '+fmt(d.delta)+' '+(p.unit.startsWith('%')?'п.п.':p.unit)+'; относительный прирост: '+fmt(d.growth)+(d.growth===null?' (не определён)':'%')+'. Минимум: '+fmt(d.min)+'; максимум: '+fmt(d.max)+'.'));
+   section.append(node('h3',(i+1)+'. '+p.title),node('p','Территория: '+s.territory+' · Единица: '+p.unit+' · Тип: '+p.measurement_kind),node('p','Происхождение / тип значения: '+(p.source_class_label||'Источник не классифицирован')+' · '+(p.value_class_label||'Тип значения не установлен')),node('p','Определение: '+p.method_definition),node('p','Способ получения: '+p.method_formula),node('p','Ограничения источника: '+p.method_caution),node('p','Статус источника: '+p.status+' · Успешное получение: '+(p.success||'не указано')),node('p','Наблюдений: '+d.observed+' из '+d.expected+' ('+fmt(d.coverage)+'%).'),node('p','Начало: '+fmt(d.first)+'; конец: '+fmt(d.last)+'; изменение: '+fmt(d.delta)+' '+(p.unit.startsWith('%')?'п.п.':p.unit)+'; относительный прирост: '+fmt(d.growth)+(d.growth===null?' (не определён)':'%')+'. Минимум: '+fmt(d.min)+'; максимум: '+fmt(d.max)+'.'));
    if(d.growth!==null)section.append(node('p','Прирост относится к опубликованному показателю, не обязательно к реальному выпуску; для ставок и индексов интерпретировать с осторожностью.'));
-   section.append(graph(s),table(['Период','Значение ('+p.unit+')','Изменение к предыдущему периоду ('+(p.unit.startsWith('%')?'п.п.':p.unit)+')','Прирост к предыдущему периоду, %'],d.rows.map(x=>[x.period,fmt(x.value),fmt(x.change),fmt(x.growth)])));
+   section.append(graph(s),table(['Период','Значение ('+p.unit+')','Изменение к предыдущему периоду ('+(p.unit.startsWith('%')?'п.п.':p.unit)+')','Прирост к предыдущему периоду, %','Источник наблюдения / примечание'],d.rows.map(x=>[x.period,fmt(x.value),fmt(x.change),fmt(x.growth),x.value===null?'Нет наблюдения':[x.source||'Источник наблюдения не указан',x.seen?'Получено: '+x.seen:'',x.note].filter(Boolean).join(' · ')])));
    const source=node('p','Источник: ');source.append(link(p.source,p.source),document.createTextNode(' · '),link('Метаданные',p.method_url));section.append(source,node('p','Файл: '+s.file+' · SHA-256: '+s.sha256+' · Паспорт '+p.method_version));
    h.append(section);
   }
@@ -139,7 +147,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    }catch(err){if(run===token)$('report-status').textContent='Доклад не сформирован: '+err.message}
   });
   $('report-json').onclick=()=>{if(report)download('economic-report.json',JSON.stringify(report,null,2),'application/json')};
-  $('report-csv').onclick=()=>{if(report)csv('economic-report-observations.csv',[['ID','Показатель','Территория','Единица','Период','Значение','Изменение к предыдущему периоду','Единица изменения','Прирост к предыдущему периоду, %','Источник','Методика источника','SHA-256','Отпечаток'],...report.series.flatMap(s=>s.summary.rows.map(x=>[s.passport.id,s.passport.title,s.territory,s.passport.unit,x.period,x.value,x.change,s.passport.unit.startsWith('%')?'п.п.':s.passport.unit,x.growth,s.passport.source,s.passport.method_formula,s.sha256,report.data_fingerprint]))])};
+  $('report-csv').onclick=()=>{if(report)csv('economic-report-observations.csv',ReportBuilder.exportRows(report),report.data_fingerprint)};
   $('report-html').onclick=()=>{if(report){const doc=document.implementation.createHTMLDocument(report.title);const meta=doc.createElement('meta');meta.charset='utf-8';doc.head.prepend(meta);const style=doc.createElement('style');style.textContent='body{font-family:system-ui,sans-serif;max-width:950px;margin:2rem auto;padding:0 1rem;line-height:1.5;color:#152a36}p{overflow-wrap:anywhere;white-space:pre-wrap}svg{width:100%;height:auto;max-width:750px}table{border-collapse:collapse;width:100%}td,th{border:1px solid #cbd5df;padding:.4rem;text-align:left}section{margin:2rem 0}a{overflow-wrap:anywhere}@media print{body{max-width:none;margin:0}tr{break-inside:avoid}h2,h3{break-after:avoid}}';doc.head.append(style);doc.body.append(doc.importNode($('report-preview'),true));download('economic-report.html','<!doctype html>\n'+doc.documentElement.outerHTML,'text/html;charset=utf-8')}};
   $('report-print').onclick=()=>{if(report)window.print()};
   search();show();clear();
