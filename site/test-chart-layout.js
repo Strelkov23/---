@@ -26,3 +26,7 @@ assert.deepEqual(chartCoverage([2021,2022,2023],[{name:'A',values:[0,null,3,8]},
 const {chartAlignedSeries}=require('./chart-export.js');
 assert.deepEqual(chartAlignedSeries([2020,2021],[{name:'A',values:[0,NaN,999]},{name:'B',values:[-2]}]),[{name:'A',values:[0,null]},{name:'B',values:[-2,null]}]);
 assert.deepEqual(chartAlignedSeries([],[{name:'A',values:[1]}]),[{name:'A',values:[]}]);
+
+const {chartValueRows}=require('./chart-export.js');
+assert.deepEqual(chartValueRows([2020,2021,2022],[{name:'A',values:[0,-2,NaN]},{name:'B',values:[null,1e-14]}]),[{period:2020,values:[0,null]},{period:2021,values:[-2,1e-14]},{period:2022,values:[null,null]}]);
+assert.deepEqual(chartValueRows([],[]),[]);

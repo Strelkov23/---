@@ -340,6 +340,15 @@ with sync_playwright() as p:
         assert page.locator("#pc-summary tbody tr").count()==4
         assert page.locator("#pc-chart svg").count()==1
         assert page.locator("#pc-chart .chart-context-coverage li").count()==3
+        chart_values=page.locator("#pc-chart .chart-readable-values")
+        assert chart_values.count()==1
+        chart_values.locator("summary").click()
+        chart_values.locator("tbody tr").first.wait_for()
+        assert "исследовательские цели" in chart_values.inner_text()
+        assert chart_values.locator("thead th").count()==4
+        assert chart_values.locator("tbody tr").count()<=20
+        assert chart_values.locator("tbody tr").first.locator("th[scope='row']").count()==1
+        chart_values.locator("summary").click()
         assert page.locator("#pc-chart svg path[stroke-dasharray='9 5']").count()==1
         original_a=page.locator("#pc-a").input_value()
         original_b=page.locator("#pc-b").input_value()

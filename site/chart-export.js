@@ -49,6 +49,10 @@ function chartCoverage(years,series){
 function chartAlignedSeries(years,series){
   return series.map(s=>({...s,values:years.map((_,i)=>Number.isFinite(s.values[i])?s.values[i]:null)}));
 }
+// The value table describes exactly the displayed series, not inferred observations.
+function chartValueRows(years,series){
+  return years.map((period,i)=>({period,values:series.map(s=>Number.isFinite(s.values[i])?s.values[i]:null)}));
+}
 function chartTools(host,title,unit,years,series,options={}){
   series=chartAlignedSeries(years,series);
   const toolbar=document.createElement('div'),status=document.createElement('span');
@@ -71,6 +75,30 @@ function chartTools(host,title,unit,years,series,options={}){
   const coverage=make('ul','');coverage.className='chart-context-coverage';
   for(const item of chartCoverage(years,series)){const li=make('li',item.name+': '+item.observed+' / '+item.expected+' наблюдений');coverage.append(li)}
   context.append(coverage,make('small','Пропущенные значения не считаются нулями. Покрытие относится к отображаемым позициям ряда.'));
+  const explanation=make('details','');explanation.className='chart-readable-values';
+  explanation.append(make('summary','Как читать график и посмотреть числа'));
+  explanation.append(make('p','Горизонтальная ось: '+period.toLowerCase()+'. Вертикальная ось: '+unit+'. Каждая серия имеет собственные значения в таблице. Масштаб оси может начинаться не с нуля; высота линии сама по себе не показывает процент роста.'));
+  explanation.append(make('p',options.readingNote||'Статус значений (факт, оценка или сценарий) определяется паспортом исходного ряда и соответствующей методикой. Сам график не подтверждает причинность.'));
+  explanation.append(make('small','Прочерк — нет числового значения в этой позиции; 0 — действительное нулевое значение. Таблица повторяет значения графика без добавления наблюдений.'));
+  const records=chartValueRows(years,series),pageSize=20;
+  const scroll=make('div','');scroll.className='table-scroll';scroll.tabIndex=0;scroll.setAttribute('role','region');scroll.setAttribute('aria-label','Числа графика');
+  const table=make('table',''),head=table.createTHead().insertRow(),body=table.createTBody();
+  for(const name of [period,...series.map(s=>s.name+' ('+unit+')')]){const th=make('th',name);th.scope='col';head.append(th)}
+  scroll.append(table);
+  const pager=make('div','');pager.className='actions';const previous=make('button','Назад'),next=make('button','Далее'),position=make('span','');previous.type=next.type='button';position.setAttribute('role','status');pager.append(previous,next,position);
+  let page=0;
+  function showRows(){
+    body.replaceChildren();
+    const start=page*pageSize,end=Math.min(start+pageSize,records.length);
+    for(const row of records.slice(start,end)){const tr=body.insertRow(),th=make('th',String(row.period));th.scope='row';tr.append(th);for(const v of row.values)tr.insertCell().textContent=v===null?'—':String(v).replace('.',',')}
+    previous.disabled=page===0;next.disabled=end>=records.length;position.textContent='Строки '+(start+1)+'–'+end+' из '+records.length;
+  }
+  previous.onclick=()=>{if(page>0){page--;showRows()}};
+  next.onclick=()=>{if((page+1)*pageSize<records.length){page++;showRows()}};
+  explanation.append(scroll,pager);
+  // Build the first page only when the user expands it.
+  explanation.addEventListener('toggle',()=>{if(explanation.open&&!body.rows.length)showRows()});
+  context.append(explanation);
 
   function vector(){
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
@@ -136,7 +164,7 @@ function chartTools(host,title,unit,years,series,options={}){
   if(options.display){const figure=vector().svg;figure.style.display='block';figure.style.width='100%';figure.style.height='auto';host.append(figure)}
   toolbar.append(status);host.append(context,toolbar);
 }
-if(typeof module!=='undefined')module.exports={chartTickIndices,chartWrap,chartAdjacent,chartCoverage,chartAlignedSeries};
+if(typeof module!=='undefined')module.exports={chartTickIndices,chartWrap,chartAdjacent,chartCoverage,chartAlignedSeries,chartValueRows};
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
  const payload=document.getElementById('figure-data');
  if(payload){if(!version){try{const r=await fetch('version.txt');if(r.ok)version=(await r.text()).trim()}catch{}}const d=JSON.parse(payload.textContent);chartTools(payload.parentElement,d.name,d.unit,d.years,[d])}
