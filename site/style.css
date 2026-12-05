@@ -1004,3 +1004,18 @@ html[data-theme=dark]{
 #mx-result .mx-result-table:focus-visible{outline:2px solid var(--pub-focus);outline-offset:-2px}
 #mx-result caption{text-align:left;font-weight:650;padding:.75rem .4rem;color:var(--pub-text)}
 @media(max-width:520px){#mx-result .mx-summary{grid-template-columns:1fr}#mx-result .mx-summary>div{padding:.75rem}}
+
+/* Archive search: primary query, optional advanced filters, stable result pages. */
+#filters{display:grid;grid-template-columns:minmax(0,1fr);gap:.65rem;min-width:0}
+#filters>label,#archive-extra label{display:grid;gap:.3rem;min-width:0}
+#filters :is(input,select){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+#archive-extra{border:1px solid var(--pub-border);border-radius:8px;min-width:0;max-width:100%;background:var(--pub-surface);color:var(--pub-text);padding:.6rem .8rem}
+#archive-extra>summary{cursor:pointer;min-height:44px;align-content:center;font-weight:650;overflow-wrap:anywhere}
+#archive-filter-count{font-size:.85rem;font-weight:500;color:var(--pub-muted)}
+.archive-filter-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:.75rem;padding:.65rem 0}
+#filters>.actions{margin:0}
+#archive-active,#archive-shown{font-size:.88rem;color:var(--pub-muted);overflow-wrap:anywhere}
+#archive-empty{padding:.75rem;border:1px solid var(--pub-border);border-radius:8px;color:var(--pub-text)}
+#archive-empty[hidden]{display:none}
+#archive #list article{overflow-wrap:anywhere}
+#archive #more{min-height:44px;max-width:100%}
