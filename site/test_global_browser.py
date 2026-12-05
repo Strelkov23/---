@@ -425,7 +425,12 @@ with sync_playwright() as p:
         page.wait_for_function("document.querySelectorAll('#hf-results tbody tr').length===5",timeout=45000)
         assert page.locator("#hf-capital").get_attribute("aria-describedby")=="hf-capital-hint"
         assert "300 / 3 = 100" in page.locator("#hf-capital-hint").inner_text()
+        worked=page.locator("#hf-worked-result")
+        worked.locator("..").locator("summary").click()
+        assert "реализуемого спроса" in worked.inner_text()
+        assert "не статистика" in worked.inner_text()
         page.locator("#hf-years").fill("3")
+        assert worked.inner_text()==""
         page.locator("#hf-lag").fill("2")
         assert page.locator("#hf-export").is_disabled()
         page.locator("#hf-run").click()
@@ -443,6 +448,10 @@ with sync_playwright() as p:
         assert page.locator("#pf-budget").get_attribute("aria-describedby")=="pf-budget-hint"
         assert page.locator("#pf-budget-hint").is_visible()
         page.locator("#pf-budget").fill("0")
+        worked=page.locator("#pf-worked-result")
+        worked.locator("..").locator("summary").click()
+        assert "max(0," in worked.inner_text()
+        assert "Альтернатива не выполняет исходные минимумы" in worked.inner_text()
         assert "недопустим" in page.locator("#pf-status").inner_text()
         assert page.locator("#pf-checks tbody tr").count()==40
         with page.expect_download() as feasibility:

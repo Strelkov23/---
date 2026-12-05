@@ -27,8 +27,8 @@ const PlanReport=(()=>{
   return [headers,...result.monitor.rows.map(x=>[input.plan.id,x.year,input.plan.series.series,input.plan.series.unit,x.target,x.fact,x.gap,x.adverse,labels[x.status]||x.status,x.run,input.factSha256,input.manifest,origin,stamp])];
  }
  function csvText(rows){
-  const quote=value=>{let s=String(value??'');if(typeof value==='string'&&/^[=+@\-\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
-  return '\ufeff'+rows.map(row=>row.map(v=>quote(typeof v==='number'?v.toLocaleString('ru',{useGrouping:false,maximumFractionDigits:12}):v)).join(';')).join('\r\n');
+  const quote=value=>{let s=typeof value==='number'&&Number.isFinite(value)?String(value).replace('.',','):String(value??'');if(typeof value==='string'&&/^(?:\s*[=+@\-]|[\t\r\n])/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
+  return '\ufeff'+rows.map(row=>row.map(quote).join(';')).join('\r\n');
  }
  function operationGuard(){let seq=0;return {next:()=>++seq,current:token=>seq===token}}
  return {build,selectObservations,csvRows,csvText,operationGuard};

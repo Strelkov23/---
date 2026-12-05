@@ -99,7 +99,11 @@ const HorizonFeasibility=(()=>{
   if(!Number.isInteger(years)||years<1||years>15)throw Error('Недопустимый горизонт');
   return {limits:Array.from({length:years},(_,i)=>previous?.limits[i]??String(r.limit)),prod:r.labor?(previous?.prod??'0'):'0'};
  }
- return {calculate,constraintsReport,validatePassport,resizeResource};
+ function explainResult(r){
+  const row=r.rows.find(v=>v.target>0);
+  return {beta:r.beta,upper:r.upper,gap:r.gap,example:row?{period:row.period,target:row.target,actual:row.actual}:null};
+ }
+ return {calculate,constraintsReport,validatePassport,resizeResource,explainResult};
 })();
 if(typeof module!=='undefined')module.exports=HorizonFeasibility;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -170,7 +174,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    bottleneckExport.onclick=()=>csv('horizon-constraints-2021.csv',[['Период','Тип','Ограничение','Единица','Использовано','Лимит','Резерв','Использование, %','Состояние','Дефицит полной цели при фиксированном календаре','Доля выполнения','SHA-256','Манифест'],...rows.map(r=>[r.period,names[r.kind],r.name,r.unit,r.used,r.limit,r.slack,r.utilization,r.state,r.fullTargetGap,answer.beta,entry.sha256,manifest.data_fingerprint])]);
   }
   if(bottleneckKind&&bottleneckState){bottleneckKind.onchange=drawBottlenecks;bottleneckState.onchange=drawBottlenecks;}
-  function clear(){answer=null;params=null;resetCalendar();clearNeeds();if(bottleneckTable){bottleneckTable.replaceChildren();bottleneckExport.disabled=true;bottleneckStatus.textContent='Выполните расчёт.';}exp.disabled=true;periodPick.disabled=true;$('hf-results').replaceChildren();$('hf-detail').replaceChildren();$('hf-resource-results').replaceChildren();$('hf-resource-export').disabled=true;status.textContent='Параметры изменены. Выполните расчёт.';}
+  function clear(){answer=null;params=null;$('hf-worked-result').textContent='';resetCalendar();clearNeeds();if(bottleneckTable){bottleneckTable.replaceChildren();bottleneckExport.disabled=true;bottleneckStatus.textContent='Выполните расчёт.';}exp.disabled=true;periodPick.disabled=true;$('hf-results').replaceChildren();$('hf-detail').replaceChildren();$('hf-resource-results').replaceChildren();$('hf-resource-export').disabled=true;status.textContent='Параметры изменены. Выполните расчёт.';}
   function periods(){
    clear();if(!valid(fields[0]))return;
    const n=fields[0].valueAsNumber,prior=periodFields;totalBudgetInput.max=String(n*100000);periodFields=Array.from({length:n},(_,i)=>({floor:input(prior[i]?.floor.value??100,0,100,'Обязательная доля '+(i+1)),budget:input(prior[i]?.budget.value??1000,0,100000,'Инвестиции '+(i+1)),imports:input(prior[i]?.imports.value??500,0,100000,'Импорт '+(i+1))}));
@@ -204,6 +208,8 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    try{const r=HorizonFeasibility.calculate(m,p,ResourcePlan.solve);answer=r;params=p;
     if(calButton){calButton.disabled=false;calStatus.textContent='Основной расчёт готов. Можно сравнить календари.';}
     status.textContent=(r.full?'Все обязательные цели допустимы в модели.':'Исходные обязательные цели недопустимы. Максимальная общая доля: '+f(r.beta*100)+'%.')+' Двойственная граница: '+f(r.upper*100)+'%; невязка '+r.gap.toExponential(2)+'. '+(p.resources.length?'Подключено условных ресурсных ограничений: '+p.resources.length+'.':'Труд и натуральные ресурсы не проверены: паспорт не подключён.');
+    const explained=HorizonFeasibility.explainResult(r),e=explained.example,precise=v=>v.toLocaleString('ru',{maximumSignificantDigits:9});
+    $('hf-worked-result').textContent='Условный результат модели, не статистика. '+(e?'Период '+e.period+': цель '+precise(e.target)+' млрд ₽ × '+precise(explained.beta*100)+'% / 100 = '+precise(e.actual)+' млрд ₽ реализуемого спроса (округление только для показа).':'Все обязательные приросты нулевые: доля 100% не означает дополнительный выпуск.')+' Двойственная граница — верхняя оценка оптимума; невязка — численный разрыв в долях, а не недостающий объём ресурсов.';
     table($('hf-results'),['Период','Целевой спрос','Реализуемый спрос','Импорт','Лимит импорта','Инвестиции','Лимит инвестиций','Введённая мощность'],r.rows.map(v=>[v.period,f(v.target),f(v.actual),f(v.imports),f(v.importLimit),f(v.investment),f(v.budget),f(v.commissioned)]));
     periodPick.replaceChildren(...r.rows.map((v,i)=>new Option(String(v.period),String(i))));periodPick.disabled=false;detail();exp.disabled=false;drawBottlenecks();drawNeeds();
     if(p.resources.length){table($('hf-resource-results'),['Период','Ресурс','Единица','Потребность цели','Использовано','Лимит'],r.rows.flatMap(v=>v.resources.map(a=>[v.period,a.name,a.unit,f(a.required),f(a.used),f(a.limit)])));const e=$('hf-resource-export');e.disabled=false;e.onclick=()=>csv('horizon-resources-2021.csv',[['Период','Ресурс','Единица','Источник','Целевая потребность','Использовано','Лимит','Годовая производительность, %','Группа','Прямой коэффициент','SHA-256','Манифест'],...r.rows.flatMap((v,t)=>v.resources.map((a,i)=>[v.period,a.name,a.unit,a.source,a.required,a.used,a.limit,p.resources[i].annualProductivity,'','',entry.sha256,manifest.data_fingerprint])),...p.resources.flatMap(a=>m.names.map((name,i)=>['',a.name,a.unit,a.source,'','','',a.annualProductivity,name,a.intensity[i],entry.sha256,manifest.data_fingerprint]))]);}
