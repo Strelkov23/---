@@ -21,11 +21,21 @@ def check_layout(row, key):
     actual = row.get("documentWidth")
     if type(viewport) is not int or type(actual) is not int or viewport <= 0 or actual <= 0:
         errors.append(prefix + ": no layout measurements")
-    elif actual > viewport + 3:
-        errors.append(prefix + ": horizontal overflow")
-    if row.get("uncontainedTables") != 0 or row.get("outside") != []:
+    else:
+        if actual > viewport + 3:
+            errors.append(prefix + ": horizontal overflow")
+        if not 0 <= key[1] - viewport <= 24:
+            errors.append(prefix + ": viewport does not match requested width")
+    if type(row.get("browserWidth")) is not int or row["browserWidth"] != key[1]:
+        errors.append(prefix + ": browser width does not match requested width")
+    contrast = row.get("contrastIssues")
+    if not isinstance(contrast, list):
+        errors.append(prefix + ": missing contrast evidence")
+    elif contrast:
+        errors.append(prefix + ": contrast violations")
+    if type(row.get("uncontainedTables")) is not int or row["uncontainedTables"] != 0 or row.get("outside") != []:
         errors.append(prefix + ": table or control outside its viewport")
-    if row.get("mainCount") != 1 or row.get("lang") != "ru":
+    if type(row.get("mainCount")) is not int or row["mainCount"] != 1 or row.get("lang") != "ru":
         errors.append(prefix + ": missing Russian document structure")
     return errors
 
@@ -37,7 +47,14 @@ def verify(records, pages, both_themes=False):
     seen = set()
     errors = []
     for row in records:
-        key = (row.get("page"), row.get("width"))
+        if not isinstance(row, dict):
+            errors.append("Invalid measurement row")
+            continue
+        page, width = row.get("page"), row.get("width")
+        if not isinstance(page, str) or type(width) is not int:
+            errors.append("Invalid measurement identity")
+            continue
+        key = (page, width)
         if key in seen:
             errors.append(f"Duplicate measurement: {key}")
         seen.add(key)
@@ -75,6 +92,8 @@ def repair_queue(records,pages,both_themes=False):
         findings.setdefault(key,set()).add((width,theme))
     seen=set()
     for row in records:
+        if not isinstance(row,dict):
+            add("audit","coverage",0,"unknown");continue
         page,width=row.get("page"),row.get("width")
         if not isinstance(page,str) or page not in allowed or not re.fullmatch(r"[a-z0-9-]+\.html",page) or type(width) is not int or width not in WIDTHS:
             add("audit","coverage",0,"unknown");continue
@@ -90,6 +109,10 @@ def repair_queue(records,pages,both_themes=False):
             viewport,actual=data.get("viewport"),data.get("documentWidth")
             if type(viewport) is not int or type(actual) is not int or viewport<=0 or actual<=0:add(page,"coverage",width,theme)
             elif actual>viewport+3 or data.get("uncontainedTables") or data.get("outside"):add(page,"overflow",width,theme)
+            if (type(data.get("browserWidth")) is not int or data["browserWidth"]!=width or
+                type(viewport) is int and not 0<=width-viewport<=24 or
+                not isinstance(data.get("contrastIssues"),list)):
+                add(page,"coverage",width,theme)
             if data.get("contrastIssues"):add(page,"contrast",width,theme)
             if data.get("unnamedControls"):add(page,"controls",width,theme)
             if data.get("svgIssues"):add(page,"svg",width,theme)
