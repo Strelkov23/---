@@ -8,6 +8,22 @@ def main():
             page=browser.new_page(viewport={"width":width,"height":844})
             for path in ("index.html","historical.html","papers.html","analyst-cockpit.html"):
                 page.goto("http://localhost:8765/"+path,wait_until="domcontentloaded")
+
+                if path=="analyst-cockpit.html":
+                    assert page.locator(".ac-command>a:visible").count()==4
+                    assert not page.locator("#ac-all-tools").evaluate("e=>e.open")
+                    assert set(page.locator(".ac-command>a").evaluate_all("els=>els.map(e=>e.hash)"))=={"#ac-research-queue","#analyst-scenario-console","#ac-control","#economic-ai"}
+                    for target in ("ac-research-queue","analyst-scenario-console","ac-control","economic-ai"):
+                        page.locator('.ac-command>a[href="#'+target+'"]').click()
+                        assert page.url.endswith("#"+target)
+                        assert page.locator("#"+target).is_visible()
+                    page.locator("#ac-all-tools>summary").click()
+                    assert page.locator("#ac-all-tools a:visible").count()==13
+                    assert page.locator("#ac-all-tools a[href='plan-register.html']").is_visible()
+                    assert page.locator("body").evaluate("e=>e.scrollWidth<=innerWidth+2")
+                    page.locator("#ac-all-tools>summary").click()
+                    assert not page.locator("#ac-all-tools").evaluate("e=>e.open")
+
                 page.locator("#gea-toggle").click()
                 assert page.locator("#gea-panel").is_visible()
                 assert page.locator("#gea-context").inner_text().startswith("Текущий раздел:")
