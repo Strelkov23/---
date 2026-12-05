@@ -955,6 +955,40 @@ with sync_playwright() as p:
         assert page.locator("#mx-export").is_disabled() and page.locator("#mx-export-csv").is_disabled()
         page.locator("#mx-run").click()
         assert "Расчёт выполнен" in page.locator("#mx-status").inner_text()
+        # Compare two actual executions, then reject a modified upload.
+        page.locator("#mx-amount").fill("20")
+        page.locator("#mx-run").click()
+        with page.expect_download() as second_run:
+            page.locator("#mx-export").click()
+        second=json.loads(second_run.value.path().read_text(encoding="utf-8"))
+        page.locator("#mx-comparison summary").click()
+        upload_a=page.locator("#mx-compare-a")
+        upload_b=page.locator("#mx-compare-b")
+        upload_a.set_input_files({"name":"A.json","mimeType":"application/json","buffer":json.dumps(result).encode()})
+        assert page.locator("#mx-compare-run").is_disabled()
+        upload_b.set_input_files({"name":"B.json","mimeType":"application/json","buffer":json.dumps(second).encode()})
+        page.locator("#mx-compare-run").click()
+        page.wait_for_function("document.querySelector('#mx-compare-status').textContent.includes('Оба сценария воспроизведены')")
+        assert page.locator("#mx-compare-result table").count()==2
+        assert page.locator("#mx-compare-result table").nth(1).locator("tbody tr").first.locator("td").all_text_contents()==["Изменение спроса, млрд ₽","10","20","10"]
+        with page.expect_download() as compared:
+            page.locator("#mx-compare-csv").click()
+        assert compared.value.suggested_filename=="verified-scenario-comparison.csv"
+        comparison_csv=compared.value.path().read_text(encoding="utf-8-sig")
+        assert "УСЛОВНЫЕ СЦЕНАРИИ" in comparison_csv and snapshot["data_fingerprint"] in comparison_csv
+        assert result["source"]["sha256"] in comparison_csv
+        modified=json.loads(json.dumps(second));modified["summary"][0][1]+=100
+        upload_b.set_input_files({"name":"bad.json","mimeType":"application/json","buffer":json.dumps(modified).encode()})
+        assert page.locator("#mx-compare-csv").is_disabled()
+        assert page.locator("#mx-compare-result table").count()==0
+        page.locator("#mx-compare-run").click()
+        page.wait_for_function("document.querySelector('#mx-compare-status').textContent.includes('результат не воспроизведён')")
+        assert page.locator("#mx-compare-csv").is_disabled()
+        assert page.locator("#mx-compare-result table").count()==0
+        assert page.locator("#mx-amount").input_value()=="20"
+        page.locator("#mx-amount").fill("10")
+        page.locator("#mx-run").click()
+        page.locator("#mx-comparison summary").click()
         changed=json.loads(json.dumps(result));changed["summary"][0][1]+=1
         replay.set_input_files({"name":"changed.json","mimeType":"application/json","buffer":json.dumps(changed).encode()})
         page.wait_for_function("document.querySelector('#mx-replay-status').textContent.includes('Результат не воспроизведён')",timeout=45000)
