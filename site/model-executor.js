@@ -138,8 +138,16 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
     report={schema:1,kind:"executed_model",fingerprint:manifest.data_fingerprint,source:{name:ModelExecutor.definitions[pick.value].file,sha256:source.sha256},...r};
     status.textContent="Расчёт выполнен. "+r.limit;
     const fmt=v=>typeof v==="number"?v.toLocaleString("ru-RU",{maximumSignificantDigits:9}):String(v);
-    for(const [k,v] of r.summary)add(out,"p",k+": "+fmt(v));
-    const table=add(out,"table",""),h=table.createTHead().insertRow(),b=table.createTBody();for(const k of r.headers){const th=add(h,"th",k);th.scope="col";}for(const row of r.rows){const tr=b.insertRow();row.forEach(v=>tr.insertCell().textContent=fmt(v));}
+    const heading=add(out,"h3","Результаты расчёта");heading.id="mx-result-title";
+    const tag=add(out,"p","Условный расчёт · не официальная статистика");tag.className="mx-result-tag";
+    const summary=add(out,"dl","");summary.className="mx-summary";summary.setAttribute("aria-label","Основные результаты");
+    for(const [k,v] of r.summary){const item=add(summary,"div","");add(item,"dt",k);add(item,"dd",fmt(v));}
+    const provenance=add(out,"p","Исходные данные: "+report.source.name+" · целостность проверена SHA-256. ");provenance.className="mx-result-source";
+    const link=add(provenance,"a","Первичный баланс Росстата");link.href="https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx";
+    const note=add(out,"p",r.limit);note.className="mx-result-source";
+    const scroll=add(out,"div","");scroll.className="table-scroll mx-result-table";scroll.tabIndex=0;scroll.setAttribute("role","region");scroll.setAttribute("aria-label","Подробная таблица результатов");
+    const table=add(scroll,"table",""),caption=table.createCaption();caption.textContent="Подробные результаты: "+ModelExecutor.definitions[pick.value].title;
+    const h=table.createTHead().insertRow(),b=table.createTBody();for(const k of r.headers){const th=add(h,"th",k);th.scope="col";}for(const row of r.rows){const tr=b.insertRow();row.forEach(v=>tr.insertCell().textContent=fmt(v));}
     exp.disabled=false;if(csvExp)csvExp.disabled=false;
    }catch(e){status.textContent="Расчёт отклонён: "+e.message;}
   };
