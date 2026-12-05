@@ -45,6 +45,8 @@ class NavTests(unittest.TestCase):
         self.assertIn('aria-current="page">Мониторинг',n.primary("news-map.html"))
         glossary=Path(__file__).with_name("glossary.html").read_text(encoding="utf-8")
         methodology=Path(__file__).with_name("methodology.html").read_text(encoding="utf-8")
+        self.assertEqual(len(n.CALC_GUIDES),22)
+        self.assertEqual(glossary.count('data-category='),50)
         for page,(term,method,_,_) in n.CALC_GUIDES.items():
             self.assertIn('id="'+term+'"',glossary)
             self.assertIn('id="'+method+'"',methodology)
