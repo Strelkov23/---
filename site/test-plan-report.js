@@ -18,3 +18,5 @@ assert.match(P.csvText([['=SUM(A1)','a"b',null]]),/^\ufeff"'=SUM\(A1\)";"a""b";"
 const guard=P.operationGuard(),first=guard.next(),second=guard.next();
 assert.equal(guard.current(first),false);assert.equal(guard.current(second),true);
 console.log('Report replay CSV preserves package provenance and suppresses superseded imports');
+
+assert.equal(P.csvText([[-12.5,0,1e-14,'  =SUM(A1)','-text']]),'\ufeff"-12,5";"0";"1e-14";"\'  =SUM(A1)";"\'-text"');

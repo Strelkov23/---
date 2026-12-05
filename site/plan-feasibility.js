@@ -76,7 +76,11 @@ const PlanFeasibility=(()=>{
     totalUnmet:sum(allocation.map(a=>a.unmet)),objectiveGap:partial.optimum.gap,used:partial.optimum.usage,
     positiveTargets:target.filter(v=>v>0).length};
  }
- return {calculate,recovery};
+ function explainResult(r){
+  const check=r.checks.find(c=>!c.feasible)||r.checks.find(c=>c.required>0)||r.checks[0];
+  return {feasible:r.feasible,alpha:r.alpha,example:check?{label:check.label,unit:check.unit,required:check.required,limit:check.limit,gap:check.gap}:null,zeroTargets:r.lower.every(v=>v===0)};
+ }
+ return {calculate,recovery,explainResult};
 })();
 if(typeof module!=='undefined')module.exports=PlanFeasibility;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -126,6 +130,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   }
   $('pf-add-resource').onclick=resourceCard;
   function draw(){
+   $('pf-worked-result').textContent='';
    exp.disabled=true;$('pf-resource-package').disabled=true;recoveryExport.disabled=true;recoveryExport.onclick=null;recoveryTable.replaceChildren();reliefTable.replaceChildren();recoveryStatus.textContent='';$('pf-checks').replaceChildren();$('pf-result').replaceChildren();$('pf-labor-summary').replaceChildren();
    if(all.some(x=>!x.value||!x.validity.valid||!Number.isFinite(x.valueAsNumber))){status.textContent='Проверьте числовые параметры.';return}
    const vals=a=>a.map(x=>x.valueAsNumber),p={budget:budget.valueAsNumber,importLimit:importLimit.valueAsNumber,minimum:vals(minimum),maximum:vals(maximum),capacity:vals(capacity),priority:vals(priority)};
@@ -139,6 +144,8 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    try{
     const r=PlanFeasibility.calculate(m,p,ResourcePlan.solve),x=r.optimum?.x||r.alternative,used=r.optimum?.usage||r.alternativeUse;
     status.textContent=r.feasible?'Обязательный минимум допустим. Найден максимум взвешенного дополнительного спроса; невязка цели '+r.optimum.gap.toExponential(2)+'.':'Обязательный минимум недопустим. Нарушено ограничений: '+r.checks.filter(c=>!c.feasible).length+'. Максимальный единый масштаб минимальных целей: '+fmt(r.alpha*100)+'%. Альтернатива не удовлетворяет исходному минимуму.';
+    const explained=PlanFeasibility.explainResult(r),e=explained.example,precise=v=>v.toLocaleString('ru',{maximumSignificantDigits:9});
+    $('pf-worked-result').textContent='Условный результат модели, не статистика. '+(e?'Ограничение «'+e.label+'»: max(0, '+precise(e.required)+' − '+precise(e.limit)+') = '+precise(e.gap)+' '+e.unit+' превышения (округление только для показа). ':'')+(explained.zeroTargets?'Все обязательные минимумы нулевые. ':explained.feasible?'Исходный минимум допустим; оптимум может превышать минимум. ':'Общий допустимый масштаб минимальных целей: '+precise(explained.alpha*100)+'%. Альтернатива не выполняет исходные минимумы. ');
     table($('pf-checks'),['Ограничение','Единица','Лимит','Требует минимум','Превышение','Потребность альтернативы / оптимума','Минимум допустим'],r.checks.map((c,i)=>[c.label,c.unit,fmt(c.limit),fmt(c.required),fmt(c.gap),fmt(used[i]),c.feasible?'Да':'Нет']));
     table($('pf-result'),['Группа','Обязательный спрос, млрд ₽','Результат, млрд ₽','Результат, % базового спроса','Доп. выпуск, млрд ₽'],m.names.map((v,i)=>[v,fmt(r.lower[i]),fmt(x[i]),fmt(100000*x[i]/m.demand[i]),fmt(r.coeff[i].reduce((s,c,j)=>s+c*x[j],0))]));
     try{

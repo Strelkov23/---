@@ -169,3 +169,5 @@ assert.throws(()=>H.calculate(m,{...p,totalBudget:-1},R.solve));
  assert.throws(()=>H.resizeResource(resource,null,16));
  console.log('Horizon resource passports: strict identity, explicit labor flag and preserved user assumptions');
 }
+
+const explained=H.explainResult(H.calculate(m,p,R.solve));near(explained.beta,.5);near(explained.example.target,10);near(explained.example.actual,5);assert.equal(explained.example.period,1);assert.equal(H.explainResult(H.calculate(m,{...p,years:1,floors:[0],budgets:[0],importLimits:[0]},R.solve)).example,null);

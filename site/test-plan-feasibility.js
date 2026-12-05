@@ -52,3 +52,5 @@ const recoveredReal=F.recovery(real,{budget:1000,importLimit:100,minimum:arr(1),
 assert.equal(recoveredReal.allocation.length,19);
 assert.ok(recoveredReal.allocation.every(a=>a.achieved<=a.target+1e-5&&a.achieved>=a.proportional-1e-5));
 console.log('Shortage recovery: constrained target, ties, budget, resources and actual balance passed');
+
+const explained=F.explainResult(F.calculate(m,{...p,budget:5},R.solve));assert.equal(explained.feasible,false);assert.equal(explained.alpha,.5);assert.equal(explained.example.required,10);assert.equal(explained.example.limit,5);assert.equal(explained.example.gap,5);assert.equal(F.explainResult(F.calculate(m,{...p,minimum:[0,0],budget:0},R.solve)).zeroTargets,true);
