@@ -21,6 +21,7 @@ with sync_playwright() as p:
         assert page.locator("#q").is_visible()
         page.wait_for_function("document.querySelector('#q').value==='инвестиции' && document.querySelector('#count').textContent.includes('Найдено материалов:')")
         assert not page.locator("#home-indicators").evaluate("e=>e.open")
+        page.goto("about:blank")
         page.goto("http://localhost:8765/index.html?q=инвестиции#pulse-title",wait_until="load")
         assert page.locator("#home-indicators").evaluate("e=>e.open")
         assert not page.locator("#home-archive").evaluate("e=>e.open")
