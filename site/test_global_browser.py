@@ -509,6 +509,17 @@ with sync_playwright() as p:
         page.wait_for_function("document.querySelectorAll('#hf-results tbody tr').length===5",timeout=45000)
         page.locator("#hf-resource-file").set_input_files(str(package_path))
         page.wait_for_function("document.querySelector('#hf-resource-status').textContent.includes('Подключено ограничений: 1')")
+        resource_limits=page.locator("#hf-resource-input input[aria-label^='Лимит ']")
+        original_limit=resource_limits.first.input_value()
+        resource_limits.first.fill("123")
+        page.locator("#hf-years").fill("6")
+        assert resource_limits.count()==6
+        assert resource_limits.first.input_value()=="123"
+        assert resource_limits.last.input_value()==original_limit
+        page.locator("#hf-years").fill("5")
+        assert resource_limits.count()==5
+        assert resource_limits.first.input_value()=="123"
+        resource_limits.first.fill(original_limit)
         page.locator("#hf-run").click()
         assert page.locator("#hf-resource-results tbody tr").count()==5
         assert page.locator("#hf-resource-export").is_enabled()

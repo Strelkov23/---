@@ -155,3 +155,17 @@ assert.throws(()=>H.calculate(m,{...p,totalBudget:-1},R.solve));
  assert.ok(missing.rows.every(row=>row.unusedBudget===null));
  console.log('Investment budget accounting: productive, late, excluded and unused envelopes reconcile');
 }
+
+{
+ const sha='a'.repeat(64),resource={name:'Труд',unit:'человеко-лет',source:'Условный эталон',limit:100,intensity:[2],labor:true};
+ const passport={schema:'economic-resource-assumptions-v1',year:2021,balanceSha256:sha,groups:['A'],resources:[resource]};
+ const checked=H.validatePassport(passport,['A'],sha);
+ assert.deepEqual(checked,[resource]);
+ assert.notEqual(checked[0].intensity,resource.intensity);
+ for(const bad of [{...passport,balanceSha256:'b'.repeat(64)},{...passport,groups:['B']},{...passport,resources:[null]},{...passport,resources:[{...resource,labor:'false'}]},{...passport,resources:[resource,{...resource,name:' Труд '}]}])assert.throws(()=>H.validatePassport(bad,['A'],sha));
+ assert.deepEqual(H.resizeResource(resource,{limits:['0','','50'],prod:'4'},5),{limits:['0','','50','100','100'],prod:'4'});
+ assert.deepEqual(H.resizeResource(resource,{limits:['10','20','30'],prod:'4'},2),{limits:['10','20'],prod:'4'});
+ assert.deepEqual(H.resizeResource({...resource,labor:false},{limits:['10'],prod:'4'},2),{limits:['10','100'],prod:'0'});
+ assert.throws(()=>H.resizeResource(resource,null,16));
+ console.log('Horizon resource passports: strict identity, explicit labor flag and preserved user assumptions');
+}
