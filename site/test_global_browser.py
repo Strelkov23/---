@@ -363,7 +363,9 @@ with sync_playwright() as p:
             with open(filtered_comparison.value.path(),encoding="utf-8-sig",newline="") as f:
                 filtered_rows=list(csv.reader(f,delimiter=";"))
             assert len(filtered_rows)==3-known_count
-            assert all(row[-1]=="missing" for row in filtered_rows[1:])
+            scope_col=filtered_rows[0].index("Отбор строк")
+            fact_col=filtered_rows[0].index("Факт")
+            assert all(row[scope_col]=="missing" and row[fact_col]=="" for row in filtered_rows[1:])
         else:
             assert page.locator("#pc-export-filtered").is_disabled()
         page.locator("#pc-reset").click()
