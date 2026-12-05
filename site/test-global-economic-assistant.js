@@ -3682,3 +3682,15 @@ console.log("16 agent coordination checks passed");}
   console.log("Strict knowledge authorized decision action checks passed");
  })().catch(e=>{console.error(e);process.exitCode=1;});
 }
+
+// Reading notes distinguish scenario, calculation and fact without inferring an evidence class from a number alone.
+A.ok(core.evidenceReadingNote({kind:"Наблюдение",value:0}).includes("Архивное наблюдение"));
+A.ok(core.evidenceReadingNote({kind:"Наблюдение",value:null}).includes("Тип доказательства не установлен"));
+A.ok(core.evidenceReadingNote({kind:"Условный расчёт",value:10}).includes("не является наблюдением"));
+A.ok(core.evidenceReadingNote({kind:"Расчёт WDI"}).includes("не равен новому официальному"));
+A.ok(core.evidenceReadingNote({kind:"paper"}).includes("нельзя установить результаты"));
+A.ok(core.evidenceReadingNote({kind:"Статус проверки"}).includes("не подтверждение успешного расчёта"));
+const explanationSeries={title:"Условный тест",period:"2025",unit:"млн руб.",value:120,limit:"Тест",comparison:{period:"2024",value:100,absolute:20,relativePercent:20}};
+A.ok(core.seriesEvidence(explanationSeries,"test").description.includes("делённая на предыдущее"));
+A.ok(core.seriesEvidence({...explanationSeries,comparison:{...explanationSeries.comparison,relativePercent:null}},"test").description.includes("относительное изменение не рассчитано"));
+A.ok(core.seriesEvidence({...explanationSeries,comparison:null},"test").description.includes("изменение не рассчитано"));
