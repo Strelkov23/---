@@ -91,7 +91,15 @@ const HorizonFeasibility=(()=>{
   }
   return report;
  }
- return {calculate,constraintsReport};
+ function validatePassport(d,names,sha){
+  if(!d||d.schema!=='economic-resource-assumptions-v1'||d.year!==2021||!(/^[a-f0-9]{64}$/.test(sha||''))||d.balanceSha256!==sha||JSON.stringify(d.groups)!==JSON.stringify(names)||!Array.isArray(d.resources)||!d.resources.length||d.resources.length>7||d.resources.some(r=>!r||typeof r.name!=='string'||!r.name.trim()||r.name.length>100||typeof r.unit!=='string'||!r.unit.trim()||r.unit.length>40||typeof r.source!=='string'||!r.source.trim()||r.source.length>300||!finite(r.limit)||r.limit<0||r.limit>1e12||!Array.isArray(r.intensity)||r.intensity.length!==names.length||r.intensity.some(x=>!finite(x)||x<0||x>1e9)||!r.intensity.some(x=>x>0)||(r.labor!==undefined&&typeof r.labor!=='boolean'))||new Set(d.resources.map(r=>r.name.trim())).size!==d.resources.length)throw Error('Несовместимый паспорт ресурсов или версия баланса');
+  return d.resources.map(r=>({name:r.name,unit:r.unit,source:r.source,limit:r.limit,intensity:[...r.intensity],labor:r.labor===true}));
+ }
+ function resizeResource(r,previous,years){
+  if(!Number.isInteger(years)||years<1||years>15)throw Error('Недопустимый горизонт');
+  return {limits:Array.from({length:years},(_,i)=>previous?.limits[i]??String(r.limit)),prod:r.labor?(previous?.prod??'0'):'0'};
+ }
+ return {calculate,constraintsReport,validatePassport,resizeResource};
 })();
 if(typeof module!=='undefined')module.exports=HorizonFeasibility;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -166,19 +174,21 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   function periods(){
    clear();if(!valid(fields[0]))return;
    const n=fields[0].valueAsNumber,prior=periodFields;totalBudgetInput.max=String(n*100000);periodFields=Array.from({length:n},(_,i)=>({floor:input(prior[i]?.floor.value??100,0,100,'Обязательная доля '+(i+1)),budget:input(prior[i]?.budget.value??1000,0,100000,'Инвестиции '+(i+1)),imports:input(prior[i]?.imports.value??500,0,100000,'Импорт '+(i+1))}));
-   table($('hf-calendar'),['Период','Обязательная доля траектории, %','Лимит инвестиций, млрд ₽','Лимит импорта, млрд ₽'],periodFields.map((r,i)=>[i+1,r.floor,r.budget,r.imports]));periodFields.flatMap(r=>Object.values(r)).forEach(x=>x.oninput=clear);resourceInputs();
+   table($('hf-calendar'),['Период','Обязательная доля траектории, %','Лимит инвестиций, млрд ₽','Лимит импорта, млрд ₽'],periodFields.map((r,i)=>[i+1,r.floor,r.budget,r.imports]));periodFields.flatMap(r=>Object.values(r)).forEach(x=>x.oninput=clear);resourceInputs(true);
   }
   let resourceFields=[];
-  function resourceInputs(){
-   resourceFields=imported.map(r=>({r,limits:periodFields.map((_,i)=>input(r.limit,0,1e12,'Лимит '+r.name+' / '+(i+1))),prod:input(0,-10,20,'Годовое изменение производительности: '+r.name)}));
+  function resourceInputs(preserve=false){
+   const previous=preserve?new Map(resourceFields.map(v=>[v.r.name,{limits:v.limits.map(x=>x.value),prod:v.prod.value}])):new Map();
+   resourceFields=imported.map(r=>{const values=HorizonFeasibility.resizeResource(r,previous.get(r.name),periodFields.length);return {r,limits:values.limits.map((value,i)=>input(value,0,1e12,'Лимит '+r.name+' / '+(i+1))),prod:input(values.prod,-10,20,'Годовое изменение производительности: '+r.name)}});
+
    const host=$('hf-resource-input');host.replaceChildren();
    for(const v of resourceFields){const article=node('article','');article.append(node('h3',v.r.name+' · '+v.r.unit),node('p',v.r.source));const box=node('div','');box.className='table-scroll';table(box,['Период','Дополнительный лимит'],v.limits.map((x,i)=>[i+1,x]));article.append(box);if(v.r.labor){const label=node('label','Годовое изменение производительности после импортированного исходного коэффициента, %');label.append(v.prod);article.append(label);}host.append(article);[...v.limits,v.prod].forEach(x=>x.oninput=clear);}
   }
   const file=$('hf-resource-file'),fileStatus=$('hf-resource-status');
   file.onchange=async()=>{const serial=++readSerial;imported=[];resourceInputs();clear();const selected=file.files?.[0];if(!selected){fileStatus.textContent='Ресурсы не подключены.';return}
+   fileStatus.textContent='Проверяем паспорт ресурсов…';
    try{if(selected.size>200000)throw Error('Файл слишком большой');const d=JSON.parse(await selected.text());if(serial!==readSerial)return;
-    if(d.schema!=='economic-resource-assumptions-v1'||d.year!==2021||d.balanceSha256!==entry.sha256||JSON.stringify(d.groups)!==JSON.stringify(m.names)||!Array.isArray(d.resources)||!d.resources.length||d.resources.length>7||new Set(d.resources.map(r=>r.name)).size!==d.resources.length||d.resources.some(r=>typeof r.name!=='string'||!r.name.trim()||r.name.length>100||typeof r.unit!=='string'||!r.unit.trim()||r.unit.length>40||typeof r.source!=='string'||!r.source.trim()||r.source.length>300||!Number.isFinite(r.limit)||r.limit<0||r.limit>1e12||!Array.isArray(r.intensity)||r.intensity.length!==m.names.length||r.intensity.some(x=>!Number.isFinite(x)||x<0||x>1e9)||!r.intensity.some(x=>x>0)))throw Error('Несовместимый паспорт ресурсов или версия баланса');
-    imported=d.resources;fileStatus.textContent='Подключено ограничений: '+imported.length+'. Коэффициенты — пользовательские допущения.';resourceInputs();clear();
+    imported=HorizonFeasibility.validatePassport(d,m.names,entry.sha256);fileStatus.textContent='Подключено ограничений: '+imported.length+'. Коэффициенты — пользовательские допущения.';resourceInputs();clear();
    }catch(e){if(serial===readSerial){fileStatus.textContent='Файл отклонён: '+String(e.message||e);clear()}}
   };
   $('hf-resource-remove').onclick=()=>{++readSerial;file.value='';imported=[];fileStatus.textContent='Ресурсы не подключены.';resourceInputs();clear()};
@@ -193,7 +203,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    p.resources=resourceFields.map(v=>({...v.r,limits:v.limits.map(x=>x.valueAsNumber),annualProductivity:v.r.labor?v.prod.valueAsNumber:0}));
    try{const r=HorizonFeasibility.calculate(m,p,ResourcePlan.solve);answer=r;params=p;
     if(calButton){calButton.disabled=false;calStatus.textContent='Основной расчёт готов. Можно сравнить календари.';}
-    status.textContent=(r.full?'Все обязательные цели допустимы в модели.':'Исходные обязательные цели недопустимы. Максимальная общая доля: '+f(r.beta*100)+'%.')+' Двойственная граница: '+f(r.upper*100)+'%; невязка '+r.gap.toExponential(2)+'.';
+    status.textContent=(r.full?'Все обязательные цели допустимы в модели.':'Исходные обязательные цели недопустимы. Максимальная общая доля: '+f(r.beta*100)+'%.')+' Двойственная граница: '+f(r.upper*100)+'%; невязка '+r.gap.toExponential(2)+'. '+(p.resources.length?'Подключено условных ресурсных ограничений: '+p.resources.length+'.':'Труд и натуральные ресурсы не проверены: паспорт не подключён.');
     table($('hf-results'),['Период','Целевой спрос','Реализуемый спрос','Импорт','Лимит импорта','Инвестиции','Лимит инвестиций','Введённая мощность'],r.rows.map(v=>[v.period,f(v.target),f(v.actual),f(v.imports),f(v.importLimit),f(v.investment),f(v.budget),f(v.commissioned)]));
     periodPick.replaceChildren(...r.rows.map((v,i)=>new Option(String(v.period),String(i))));periodPick.disabled=false;detail();exp.disabled=false;drawBottlenecks();drawNeeds();
     if(p.resources.length){table($('hf-resource-results'),['Период','Ресурс','Единица','Потребность цели','Использовано','Лимит'],r.rows.flatMap(v=>v.resources.map(a=>[v.period,a.name,a.unit,f(a.required),f(a.used),f(a.limit)])));const e=$('hf-resource-export');e.disabled=false;e.onclick=()=>csv('horizon-resources-2021.csv',[['Период','Ресурс','Единица','Источник','Целевая потребность','Использовано','Лимит','Годовая производительность, %','Группа','Прямой коэффициент','SHA-256','Манифест'],...r.rows.flatMap((v,t)=>v.resources.map((a,i)=>[v.period,a.name,a.unit,a.source,a.required,a.used,a.limit,p.resources[i].annualProductivity,'','',entry.sha256,manifest.data_fingerprint])),...p.resources.flatMap(a=>m.names.map((name,i)=>['',a.name,a.unit,a.source,'','','',a.annualProductivity,name,a.intensity[i],entry.sha256,manifest.data_fingerprint]))]);}
