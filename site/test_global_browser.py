@@ -926,12 +926,31 @@ with sync_playwright() as p:
         replay=page.locator("#mx-replay-file")
         replay.set_input_files({"name":"executed.json","mimeType":"application/json","buffer":json.dumps(result).encode()})
         page.wait_for_function("document.querySelector('#mx-replay-status').textContent.includes('Результат воспроизведён')",timeout=45000)
+        assert page.locator("#mx-replay-apply").is_enabled()
+        assert page.locator("#mx-replay-preview").is_visible()
+        assert "Условные параметры" in page.locator("#mx-replay-preview").inner_text()
+        assert "10" in page.locator("#mx-replay-preview dd").all_text_contents()
+        page.locator("#mx-model").select_option("price")
+        page.wait_for_function("!document.querySelector('#mx-run').disabled",timeout=45000)
+        page.locator("#mx-replay-apply").click()
+        page.wait_for_function("document.querySelector('#mx-status').textContent.includes('Проверенные условные параметры перенесены')")
+        assert page.locator("#mx-model").input_value()=="balance"
+        assert page.locator("#mx-amount").input_value()=="10"
+        assert page.locator("#mx-group").input_value()==str(result["parameters"]["group"])
+        assert page.locator("#mx-result tbody tr").count()==0
+        assert page.locator("#mx-export").is_disabled() and page.locator("#mx-export-csv").is_disabled()
+        page.locator("#mx-run").click()
+        assert "Расчёт выполнен" in page.locator("#mx-status").inner_text()
         changed=json.loads(json.dumps(result));changed["summary"][0][1]+=1
         replay.set_input_files({"name":"changed.json","mimeType":"application/json","buffer":json.dumps(changed).encode()})
         page.wait_for_function("document.querySelector('#mx-replay-status').textContent.includes('Результат не воспроизведён')",timeout=45000)
+        assert page.locator("#mx-replay-apply").is_disabled()
+        assert not page.locator("#mx-replay-preview").is_visible()
         changed["fingerprint"]="0"*64
         replay.set_input_files({"name":"other-snapshot.json","mimeType":"application/json","buffer":json.dumps(changed).encode()})
         page.wait_for_function("document.querySelector('#mx-replay-status').textContent.includes('Редакция данных отличается')",timeout=45000)
+        assert page.locator("#mx-replay-apply").is_disabled()
+        assert not page.locator("#mx-replay-preview").is_visible()
         assert page.locator("#mx-amount").input_value()=="10"
 
         page.locator("#mx-model").select_option("price")
