@@ -63,10 +63,12 @@ with sync_playwright() as p:
         assert page.locator(".v-first-visit li:visible").count()==3
         page.locator(".v-first-visit summary").click()
         # Direct URL fragments must expand their containing dashboard on fresh navigation.
+        page.goto("about:blank")
         page.goto("http://localhost:8765/index.html#archive",wait_until="load")
         assert page.locator("#home-archive").evaluate("(e)=>e.open")
         assert page.locator("#filters").is_visible()
         assert not page.locator("#home-indicators").evaluate("(e)=>e.open")
+        page.goto("about:blank")
         page.goto("http://localhost:8765/index.html#stats",wait_until="load")
         assert page.locator("#home-statistics").evaluate("(e)=>e.open")
         assert page.locator("#first").is_visible()
