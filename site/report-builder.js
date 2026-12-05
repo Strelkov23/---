@@ -145,7 +145,12 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   search();show();clear();
   try{
    const handoff=DataRegistry.reportTransfer(location.search,manifest.data_fingerprint,eligibleIds);
-   if(handoff){selected=new Set(handoff);$('report-confirm').checked=false;show();clear();$('report-status').textContent='Передано рядов из каталога: '+handoff.length+'. Задайте территорию и период, проверьте сопоставимость и запустите расчёт.';}
+   const scope=DataRegistry.reportComparisonScope(location.search,handoff);
+   if(handoff){
+    if(scope){$('report-start').value=scope.start;$('report-end').value=scope.end;$('report-territory').value=scope.territory;}
+    selected=new Set(handoff);$('report-confirm').checked=false;show();clear();
+    $('report-status').textContent=scope?'Передано два ряда из сравнения и период '+scope.start+'–'+scope.end+'. Доклад охватывает все календарные годы каждого ряда, а не только совместные наблюдения. Проверьте сопоставимость и запустите расчёт.':'Передано рядов из каталога: '+handoff.length+'. Задайте территорию и период, проверьте сопоставимость и запустите расчёт.';
+   }
   }catch(err){$('report-status').textContent='Подборка не перенесена: '+err.message+'. Откройте каталог той же редакции или выберите ряды вручную.';}
  }catch(e){$('report-status').textContent='Каталог не подтверждён: '+e.message}
 });
