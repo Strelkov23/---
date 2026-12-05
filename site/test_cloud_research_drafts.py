@@ -14,6 +14,7 @@ class CloudResearchTests(unittest.TestCase):
         cards=[{"id":str(i),"title":"Я"*2000,"url":"https://example.org"} for i in range(12)]
         payload=C.cloud_payload(cards)
         self.assertLessEqual(payload["max_tokens"],768)
+        self.assertIn('не копируй даты, номера',payload['messages'][0]['content'])
         self.assertLessEqual(sum(len(m["content"].encode()) for m in payload["messages"]),16000)
         sent=json.loads(payload["messages"][-1]["content"])
         self.assertGreater(len(sent),0)
