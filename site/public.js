@@ -153,11 +153,12 @@ async function model(){
 }
 async function start(){
  if(!el('filters'))return;
- if(!version){const response=await fetch('version.txt');if(!response.ok)throw Error();version=(await response.text()).trim()}
+ // Offline builds can have valid local data without a published commit identifier.
+ await ensureVersion();
  const status=await load('status.json'), sources=Object.entries(status.news).sort((a,b)=>b[1]-a[1]);
  const total=sources.reduce((sum,r)=>sum+r[1],0);
  el('health').textContent='Сборка '+new Date(status.built).toLocaleString('ru',{timeZone:'Europe/Moscow'})+' МСК · ежедневно в 06:17 МСК. '+(status.failures.length?'Частичное обновление: '+status.failures.length+' источников; подробности в методологии.':'Зарегистрированных ошибок нет.')+(total?' Доля «'+sources[0][0]+'» в новостях: '+fmt(100*sources[0][1]/total)+'%.':'');
- const cite=node('button','Закрепить версию данных в ссылке');cite.onclick=()=>{const url=new URL(location.href);url.searchParams.set('snapshot',version);history.replaceState(null,'',url);cite.textContent='Скопируйте адрес страницы — версия закреплена'};el('health').after(cite);
+ if(/^[a-f0-9]{40}$/i.test(version)){const cite=node('button','Закрепить версию данных в ссылке');cite.onclick=()=>{const url=new URL(location.href);url.searchParams.set('snapshot',version);history.replaceState(null,'',url);cite.textContent='Скопируйте адрес страницы — версия закреплена'};el('health').after(cite);}else{el('health').after(node('p','Архивная версия не определена. Данные доступны, но закрепление ссылки на редакцию недоступно.'));}
  if(el('monthly')){
    load('industry.json').then(rows=>{
      const data=rows.filter(r=>r&&typeof r.period==='string'&&Number.isFinite(r.value)).sort((a,b)=>b.period.localeCompare(a.period)),body=el('monthly'),more=el('monthly-more'),summary=el('monthly-summary');
