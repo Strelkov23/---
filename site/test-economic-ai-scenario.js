@@ -1319,3 +1319,14 @@ assert.ok(result.delta.gdp>0);assert.equal(result.left.year,result.right.year);a
   assert.throws(()=>E.verify({...saved,archive_revision:"invalid"},manifest,entry));
   assert.ok(E.researchRows(saved).some(row=>row[0].startsWith("Архивная редакция")&&row[1]===revision));
  }
+
+ // Agent research specifications identify an allowed reduced model, never inferred parameters.
+ {
+  const H=require("./modeling-agent.js"),fingerprint="a".repeat(64),hash="b".repeat(64);
+  const manifest={data_fingerprint:fingerprint,files:{"sectors.json":{sha256:hash},"price-data.json":{sha256:hash}}};
+  const spec={schema:1,kind:"model_research_specification",status:"draft_not_executed",model:"balance",fingerprint,source_inputs:[{name:"sectors.json",sha256:hash}],user_assumptions:"10; do not infer"};
+  assert.deepEqual(H.executorHandoff(spec,manifest),{model:"balance",fingerprint,source:{name:"sectors.json",sha256:hash}});
+  assert.equal(H.executorHandoff({...spec,model:"capital"},manifest).model,"capital");
+  assert.equal(H.executorHandoff({...spec,model:"price",source_inputs:[{name:"price-data.json",sha256:hash}]},manifest).model,"price");
+  for(const patch of [{model:"feasibility"},{model:"labor"},{model:"forecast"},{model:"price"},{fingerprint:"c".repeat(64)},{source_inputs:[]},{source_inputs:[...spec.source_inputs,...spec.source_inputs]},{status:"executed"},{source_inputs:[{name:"sectors.json",sha256:"c".repeat(64)}]}])assert.equal(H.executorHandoff({...spec,...patch},manifest),null);
+ }
