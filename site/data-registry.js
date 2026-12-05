@@ -179,7 +179,24 @@ const DataRegistry=(()=>{
    return {id,title:b?.title||a?.title,state,before:a||null,after:b||null,score_delta:["state_changed","value_changed","unchanged"].includes(state)?b.score-a.score:null};
   });
  }
- return {normalize,filter,observations,periodCoverage,changeSignal,signalBoard,signalClusters,sectorSignals,signalReport,signalKnowledge,historyEntry,appendHistory,compareHistory};
+ // Report handoffs contain only public series identifiers and the exact verified data fingerprint.
+ const reportEligible=r=>r.count>0&&!['forecast','cbr'].includes(r.group)&&r.measurement_kind!=='Цель, не фактическое наблюдение'&&['годовая','месячная'].includes(r.frequency);
+ function reportTransfer(query,fingerprint,eligible){
+  const q=new URLSearchParams(query),ids=q.getAll('series');
+  if(!ids.length&&!q.has('fingerprint'))return null;
+  if(!/^[a-f0-9]{64}$/.test(fingerprint||'')||q.getAll('fingerprint').length!==1||q.get('fingerprint')!==fingerprint)throw Error('Редакция данных отличается');
+  const allowed=new Set(eligible);
+  if(!ids.length||ids.length>8||new Set(ids).size!==ids.length||ids.some(id=>!allowed.has(id)))throw Error('Передайте от одного до восьми доступных рядов без повторений');
+  return ids;
+ }
+ function reportHref(ids,fingerprint,snapshot=''){
+  if(!Array.isArray(ids)||ids.some(id=>typeof id!=='string'||!id||id.length>200))throw Error('Некорректные идентификаторы');
+  const q=new URLSearchParams();ids.forEach(id=>q.append('series',id));q.set('fingerprint',fingerprint);
+  reportTransfer(q,fingerprint,ids);
+  if(snapshot){if(!/^[a-f0-9]{40}$/i.test(snapshot))throw Error('Некорректная архивная редакция');q.set('snapshot',snapshot);}
+  return 'report-builder.html?'+q.toString();
+ }
+ return {normalize,filter,observations,periodCoverage,changeSignal,signalBoard,signalClusters,sectorSignals,signalReport,signalKnowledge,historyEntry,appendHistory,compareHistory,reportEligible,reportTransfer,reportHref};
 })();
 if(typeof module!=='undefined')module.exports=DataRegistry;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -198,7 +215,16 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   const list=$('registry-list'),size=20;let index=0,filtered=[],exporting=false;
   const link=(label,url)=>{const a=document.createElement('a');a.textContent=label;a.href=url;return a};
   const line=(label,value)=>{const p=document.createElement('p');const b=document.createElement('strong');b.textContent=label+': ';p.append(b,fmt(value));return p};
-  function selectedStatus(){$('registry-save-status').textContent='Сохранено рядов: '+saved.size+(storage?' · локально в браузере':' · только в текущей вкладке');$('registry-export-selected').disabled=!saved.size;$('registry-clear').disabled=!saved.size;$('registry-values').disabled=exporting||!saved.size||saved.size>20}
+  const reportAction=document.createElement('p'),reportLink=link('Подготовить доклад из сохранённых рядов','#'),reportHint=document.createElement('span');
+  reportLink.id='registry-report-link';reportHint.id='registry-report-hint';reportAction.append(reportLink,reportHint);$('registry-save-status').after(reportAction);
+  function refreshReportLink(){
+   const chosen=rows.filter(r=>saved.has(r.id)),supported=chosen.filter(DataRegistry.reportEligible);
+   const usable=chosen.length>0&&chosen.length<=8&&supported.length===chosen.length;
+   reportLink.hidden=!usable;
+   if(usable){reportLink.href=DataRegistry.reportHref(chosen.map(r=>r.id),manifest.data_fingerprint,pinned);reportHint.textContent=' · '+chosen.length+' рядов. Период и территория задаются в конструкторе.';}
+   else{reportLink.removeAttribute('href');reportHint.textContent=chosen.length?'Для переноса всей подборки оставьте до 8 доступных годовых или месячных рядов без прогнозов и целей.':'Сохраните ряды для перехода в конструктор докладов.';}
+  }
+  function selectedStatus(){refreshReportLink();$('registry-save-status').textContent='Сохранено рядов: '+saved.size+(storage?' · локально в браузере':' · только в текущей вкладке');$('registry-export-selected').disabled=!saved.size;$('registry-clear').disabled=!saved.size;$('registry-values').disabled=exporting||!saved.size||saved.size>20}
   function download(name,items){const fields=['id','group','code','title','unit','frequency','territory','count','first','last','source','checked','success','status','mode','page','file','note','classification','source_class','source_class_label','value_class','value_class_label','official_reference','source_policy_version','method_version','method_level','measurement_kind','method_definition','method_formula','method_caution','method_url','method_anchor','provider_definition','provider_organization','provider_metadata_seen'];csv(name,[['Сборка каталога',data.built],['Отпечаток данных',manifest.data_fingerprint],['SHA-256 каталога',verifiedRegistry.sha256],fields,...items.map(r=>fields.map(k=>r[k]))])}
   function draw(){
    filtered=DataRegistry.filter(rows,p(),saved);const pages=Math.max(1,Math.ceil(filtered.length/size));index=Math.min(index,pages-1);
@@ -243,6 +269,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
     const actions=document.createElement('div');actions.className='registry-actions';const destination=new URL(r.page,location.href),supported=dynamicPages.has(destination.pathname.split('/').at(-1));if(pinned&&supported)destination.searchParams.set('snapshot',pinned);actions.append(link(pinned&&!supported?'Открыть текущий раздел':'Открыть раздел',destination.href),link('Файл данных',pinned?root+(['capital','capacity'].includes(r.group)?'capital-data.json':r.file):r.file),link('Первоисточник',r.source));
     const button=document.createElement('button');button.type='button';button.textContent=saved.has(r.id)?'Убрать из сохранённых':'Сохранить ряд';button.setAttribute('aria-pressed',String(saved.has(r.id)));button.onclick=()=>{if(saved.has(r.id))saved.delete(r.id);else saved.add(r.id);persist();if(p().onlySelected)draw();else{button.textContent=saved.has(r.id)?'Убрать из сохранённых':'Сохранить ряд';button.setAttribute('aria-pressed',String(saved.has(r.id)));selectedStatus()}};
     if(r.count>0&&r.group!=='forecast'&&r.group!=='cbr'&&r.measurement_kind!=='Цель, не фактическое наблюдение')actions.append(link('Рассчитать показатель','index-builder.html?id='+encodeURIComponent(r.id)+(pinned?'&snapshot='+pinned:'')));
+    if(DataRegistry.reportEligible(r))actions.append(link('Подготовить доклад',DataRegistry.reportHref([r.id],manifest.data_fingerprint,pinned)));
     actions.append(button);article.append(actions);list.append(article);
    }
    $('registry-status').textContent='Найдено: '+filtered.length+' из '+rows.length+' · сборка '+data.built;
