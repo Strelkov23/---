@@ -18,7 +18,20 @@ with sync_playwright() as p:
             page.locator("#mobile-nav-toggle").click()
         menu=nav.locator(".public-nav-more")
         assert menu.locator("a").count()==7
-        assert menu.locator("a:visible").count()==0
+        if width==390:
+            assert menu.locator("a:visible").count()==7
+            assert menu.evaluate("e=>e.open")
+            nav.locator("a").first.focus()
+            page.keyboard.press("Escape")
+            assert not nav.is_visible()
+            assert not menu.evaluate("e=>e.open")
+            assert page.locator("#mobile-nav-toggle").evaluate("e=>document.activeElement===e")
+            page.locator("#mobile-nav-toggle").click()
+            assert menu.locator("a:visible").count()==7
+            menu.locator("summary").click()
+            assert menu.locator("a:visible").count()==0
+        else:
+            assert menu.locator("a:visible").count()==0
         menu.locator("summary").click()
         assert menu.locator("a:visible").count()==7
         assert page.locator("body").evaluate("(el)=>el.scrollWidth <= window.innerWidth+2")
