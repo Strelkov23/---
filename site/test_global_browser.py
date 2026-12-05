@@ -1793,6 +1793,34 @@ with sync_playwright() as p:
             page.locator("#report-html").click()
         html=d.value.path().read_text()
         assert "<svg" in html and "<script" not in html and "SHA-256" in html
+        page.locator("#report-drafts>summary").click()
+        with page.expect_download() as settings_download:
+            page.locator("#report-draft-save").click()
+        settings=json.loads(settings_download.value.path().read_text(encoding="utf-8"))
+        assert settings["kind"]=="report_settings" and settings["ids"]==["wdi:NY.GDP.MKTP.KD"]
+        assert settings["data_fingerprint"]==manifest["data_fingerprint"]
+        assert "series" not in settings and "confirmed" not in settings
+        page.locator("#report-end").fill("2023")
+        assert page.locator("#report-json").is_disabled()
+        page.locator("#report-title").fill("Изменённый заголовок")
+        bad_settings={**settings,"data_fingerprint":"0"*64}
+        draft_file=page.locator("#report-draft-file")
+        draft_file.set_input_files({"name":"other-snapshot.json","mimeType":"application/json","buffer":json.dumps(bad_settings).encode()})
+        page.wait_for_function("document.querySelector('#report-draft-status').textContent.includes('Редакция данных отличается')")
+        assert page.locator("#report-end").input_value()=="2023"
+        assert page.locator("#report-title").input_value()=="Изменённый заголовок"
+        draft_file.set_input_files({"name":"settings.json","mimeType":"application/json","buffer":json.dumps(settings).encode()})
+        page.wait_for_function("document.querySelector('#report-draft-status').textContent.includes('Настройки восстановлены')")
+        assert page.locator("#report-end").input_value()==settings["end"]
+        assert page.locator("#report-title").input_value()==settings["title"]
+        assert not page.locator("#report-confirm").is_checked()
+        assert page.locator("#report-preview .report-series").count()==0
+        assert page.locator("#report-json").is_disabled()
+        page.locator("#report-confirm").check()
+        page.locator("#report-run").click()
+        page.wait_for_function("document.querySelector('#report-status').textContent.includes('Доклад сформирован')")
+        assert page.locator("#report-preview .report-series tbody tr").count()==5
+        assert page.locator("#report-json").is_enabled()
         page.locator("#report-end").fill("2023")
         assert page.locator("#report-json").is_disabled()
         page.goto("http://localhost:8765/finance.html",wait_until="load")
