@@ -902,6 +902,13 @@ with sync_playwright() as p:
         page.locator("#mx-run").click()
         assert "Расчёт выполнен" in page.locator("#mx-status").inner_text()
         assert page.locator("#mx-result tbody tr").count()==19
+        assert page.locator("#mx-result .mx-summary>div:visible").count()==4
+        assert "Условный расчёт" in page.locator("#mx-result .mx-result-tag").inner_text()
+        assert "sectors.json" in page.locator("#mx-result .mx-result-source").first.inner_text()
+        assert page.locator("#mx-result .mx-result-table").get_attribute("tabindex")=="0"
+        assert page.locator("#mx-result table caption").is_visible()
+        assert page.locator("#mx-result .mx-summary").evaluate("e=>e.scrollWidth<=e.clientWidth+2")
+        assert page.locator("body").evaluate("e=>e.scrollWidth<=innerWidth+2")
         assert page.locator("#mx-export-csv").is_enabled()
         with page.expect_download() as model_table:
             page.locator("#mx-export-csv").click()
