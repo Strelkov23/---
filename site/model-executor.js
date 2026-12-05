@@ -125,14 +125,27 @@ const ModelExecutor=(()=>{
   const first=run(a.model,entry.data,a.parameters),second=run(b.model,entry.data,b.parameters);
   const pa=parameterRows(a.model,a.parameters,entry.data.names),pb=parameterRows(b.model,b.parameters,entry.data.names);
   const left=new Map(first.summary),right=new Map(second.summary);
+  const horizonMismatch=a.model==="capital"&&a.parameters.years!==b.parameters.years;
+  const objectiveMismatch=a.model==="capital"&&a.parameters.objective!==b.parameters.objective;
+  const note=horizonMismatch?"Разные горизонты: разности итогов не вычисляются. Строки сопоставляются только для общих периодов.":objectiveMismatch?"Разные критерии оптимизации: разности цели, верхней оценки и невязки цели не вычисляются.":"Разности описывают условные альтернативы; не причинный эффект.";
+  const difference=(x,y)=>Number.isFinite(x)&&Number.isFinite(y)&&Number.isFinite(y-x)?y-x:null;
   const summary=[...new Set([...left.keys(),...right.keys()])].map(label=>{
-   const x=left.get(label)??null,y=right.get(label)??null,diff=Number.isFinite(x)&&Number.isFinite(y)?y-x:null;
+   const x=left.get(label)??null,y=right.get(label)??null,diff=horizonMismatch||objectiveMismatch&&["Цель, млрд ₽","Верхняя оценка, млрд ₽","Невязка цели, млрд ₽"].includes(label)?null:difference(x,y);
    return [label,x,y,Number.isFinite(diff)?diff:null];
   });
-  return {model:a.model,fingerprint:manifest.data_fingerprint,source:{name:definitions[a.model].file,sha256:entry.sha256},limit:definitions[a.model].limit,parameters:pa.map(([label,value],i)=>[label,value,pb[i][1]]),summary};
+  if(JSON.stringify(first.headers)!==JSON.stringify(second.headers))throw Error("Несовместимые столбцы");
+  const index=rows=>{const map=new Map();for(const row of rows){if(row.length!==first.headers.length||map.has(row[0]))throw Error("Неоднозначная строка результата");map.set(row[0],row);}return map;};
+  const ra=index(first.rows),rb=index(second.rows),details=[];
+  for(const key of new Set([...ra.keys(),...rb.keys()])){
+   for(let i=1;i<first.headers.length;i++){
+    const x=ra.get(key)?.[i]??null,y=rb.get(key)?.[i]??null;
+    details.push([key,first.headers[i],x,y,difference(x,y)]);
+   }
+  }
+  return {model:a.model,fingerprint:manifest.data_fingerprint,source:{name:definitions[a.model].file,sha256:entry.sha256},limit:definitions[a.model].limit,note,parameters:pa.map(([label,value],i)=>[label,value,pb[i][1]]),summary,detailKey:first.headers[0],details};
  }
  function comparisonRows(c){
-  return [["Статус","УСЛОВНЫЕ СЦЕНАРИИ; не официальная статистика"],["Модель",definitions[c.model].title],["Ограничения",c.limit],["Отпечаток манифеста",c.fingerprint],["Файл исходных данных",c.source.name],["SHA-256",c.source.sha256],["Первоисточник баланса","https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx"],["Параметр","А","Б"],...c.parameters,["Результат","А","Б","Разность Б − А (в единице строки)"],...c.summary];
+  return [["Статус","УСЛОВНЫЕ СЦЕНАРИИ; не официальная статистика"],["Модель",definitions[c.model].title],["Ограничения",c.limit],["Сопоставимость",c.note],["Отпечаток манифеста",c.fingerprint],["Файл исходных данных",c.source.name],["SHA-256",c.source.sha256],["Первоисточник баланса","https://rosstat.gov.ru/storage/mediabank/baz_tzv-2021.xlsx"],["Параметр","А","Б"],...c.parameters,["Результат","А","Б","Разность Б − А (в единице строки)"],...c.summary,[c.detailKey,"Показатель","А","Б","Разность Б − А (в единице строки)"],...c.details];
  }
  return {definitions,run,verify,researchRows,exampleParameters,parameterRows,archiveHref,compareExperiments,comparisonRows};
 })();
@@ -280,7 +293,14 @@ if(typeof document!=="undefined")document.addEventListener("DOMContentLoaded",as
       for(const row of rows){const tr=body.insertRow();for(const v of row)tr.insertCell().textContent=v===null?"—":typeof v==="number"?v.toLocaleString("ru-RU",{maximumSignificantDigits:9}):String(v);}
      };
      makeTable("Условия сценариев",["Параметр","А","Б"],comparison.parameters);
+     add(compareOut,"p",comparison.note);
      makeTable("Сопоставление итогов",["Показатель","А","Б","Б − А"],comparison.summary);
+     const detailHost=add(compareOut,"details","");detailHost.id="mx-compare-detail";
+     add(detailHost,"summary","Подробное сравнение по строкам ("+comparison.details.length+")");
+     const region=add(detailHost,"div","");region.className="table-scroll";region.tabIndex=0;region.setAttribute("role","region");region.setAttribute("aria-label","Подробное сравнение");
+     const table=add(region,"table",""),head=table.createTHead().insertRow(),body=table.createTBody();
+     for(const label of [comparison.detailKey,"Показатель","А","Б","Б − А"]){const th=add(head,"th",label);th.scope="col";}
+     for(const row of comparison.details){const tr=body.insertRow();for(const v of row)tr.insertCell().textContent=v===null?"—":typeof v==="number"?v.toLocaleString("ru-RU",{maximumSignificantDigits:9}):String(v);}
      compareStatus.textContent="Оба сценария воспроизведены. Сравнение готово.";
      compareCsv.disabled=false;
     }catch(e){if(token===compareSeq){comparison=null;compareOut.replaceChildren();compareStatus.textContent="Сравнение отклонено: "+e.message;}}
