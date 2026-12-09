@@ -171,13 +171,29 @@ async function model(){
  }
  el('industry').onchange=el('shock').oninput=()=>{save(['industry','shock']);draw()};draw();
 }
+// Render the published snapshot, not a claim that a live model is running.
+function homeBuildDetails(status,now=Date.now()){
+ const summary=el('home-build-summary'),errors=el('home-build-errors');
+ if(!summary||!errors)return;
+ const valid=status&&Array.isArray(status.failures)&&Array.isArray(status.checks)&&Number.isFinite(Date.parse(status.built));
+ errors.replaceChildren();
+ if(!valid){summary.textContent='Отчёт о сборке неполон; состояние не подтверждено.';return;}
+ const age=now-Date.parse(status.built);
+ const freshness=pinned?'Закреплённый исторический снимок. ':age>48*3600000?'Снимок старше 48 часов. ':age<0?'Дата снимка позже времени устройства. ':'Снимок не старше 48 часов. ';
+ summary.textContent=freshness+'Записей проверки: '+status.checks.length+'. Замечаний в отчёте: '+status.failures.length+'. '+(status.failures.length?'Полнота обновления не подтверждена.':'В этом отчёте замечания не зарегистрированы; это не гарантия полноты данных.');
+ for(const failure of status.failures.slice(0,5))errors.append(node('li',String(failure)));
+ if(status.failures.length>5)errors.append(node('li','Ещё замечаний: '+(status.failures.length-5)+'. Полный журнал — в контроле источников.'));
+}
+const homeAI=el('home-open-ai'),globalAI=el('gea-toggle');
+if(homeAI&&globalAI){homeAI.hidden=false;homeAI.addEventListener('click',()=>{if(globalAI.getAttribute('aria-expanded')!=='true')globalAI.click();const q=el('gea-question');if(q&&!q.disabled)q.focus();});}
 async function start(){
  if(!el('filters'))return;
  // Offline builds can have valid local data without a published commit identifier.
  await ensureVersion();
  const status=await load('status.json'), sources=Object.entries(status.news).sort((a,b)=>b[1]-a[1]);
  const total=sources.reduce((sum,r)=>sum+r[1],0);
- el('health').textContent='Сборка '+new Date(status.built).toLocaleString('ru',{timeZone:'Europe/Moscow'})+' МСК · ежедневно в 06:17 МСК. '+(status.failures.length?'Частичное обновление: '+status.failures.length+' источников; подробности в методологии.':'Зарегистрированных ошибок нет.')+(total?' Доля «'+sources[0][0]+'» в новостях: '+fmt(100*sources[0][1]/total)+'%.':'');
+ homeBuildDetails(status);
+ el('health').textContent='Сборка '+new Date(status.built).toLocaleString('ru',{timeZone:'Europe/Moscow'})+' МСК · опубликованный снимок. '+(status.failures.length?'Частичное обновление: '+status.failures.length+' замечаний; подробности в контроле источников.':'Зарегистрированных ошибок нет.')+(total?' Доля «'+sources[0][0]+'» в новостях: '+fmt(100*sources[0][1]/total)+'%.':'');
  if(/^[a-f0-9]{40}$/i.test(version)){const cite=node('button','Закрепить версию данных в ссылке');cite.onclick=()=>{const url=new URL(location.href);url.searchParams.set('snapshot',version);history.replaceState(null,'',url);cite.textContent='Скопируйте адрес страницы — версия закреплена'};el('health').after(cite);}else{el('health').after(node('p','Архивная версия не определена. Данные доступны, но закрепление ссылки на редакцию недоступно.'));}
  if(el('monthly')){
    load('industry.json').then(rows=>{
@@ -200,7 +216,7 @@ async function start(){
  }
  for(const [fn,id] of [[archive,'count'],[model,'effect'],[stats,'chart']])fn().catch(()=>el(id).textContent='Не удалось загрузить данные. Обновите страницу.')
 }
-start().catch(()=>{if(el('health'))el('health').textContent='Снимок недоступен. Проверьте адрес или откройте главную страницу.'})
+start().catch(()=>{if(el('health'))el('health').textContent='Снимок недоступен. Проверьте адрес или откройте главную страницу.';homeBuildDetails(null);})
 
 document.addEventListener('DOMContentLoaded',()=>{
  const n=el('snapshot-notice');if(!n)return;
