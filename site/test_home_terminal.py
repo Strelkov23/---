@@ -27,4 +27,13 @@ class HomeTerminalTests(unittest.TestCase):
         self.assertEqual(body.count('src="iv-pulse.js"'),1)
         self.assertEqual(body.count("<!--DIRECTORY-->"),1)
 
+    def test_home_task_shortcuts_and_status(self):
+        body=Path(__file__).with_name("home.html").read_text(encoding="utf-8")
+        p=HomeMarkup();p.feed(body)
+        for key in ("home-live-title","home-open-ai","home-build-details","home-build-summary","home-build-errors"):
+            self.assertEqual(p.ids.count(key),1,key)
+        self.assertLess(body.index('id="home-live-title"'),body.index("<!--DIRECTORY-->"))
+        for href in ("monitoring.html","economic-map.html","analyst-cockpit.html","quality-centre.html","cloud-research-drafts.html"):
+            self.assertIn(href,p.hrefs)
+
 if __name__=="__main__":unittest.main()
