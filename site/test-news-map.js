@@ -38,3 +38,10 @@ assert.deepEqual(codes('Промышленность в Томске и Омск
 assert.deepEqual(codes('Производство в Пензе и Ульяновске').sort(),['RU-PNZ','RU-ULY']);
 assert.deepEqual(codes('Томский завод открыл филиал'),[]);
 assert.equal(N.mentions('В Томске',d,false).length,0);
+
+const tagged={matches:[{code:'RU-TOM'}]}, untagged={matches:[]};
+const articles=[tagged,untagged], groups=new Map([['RU-TOM',[tagged]]]);
+assert.deepEqual(N.selectRows(articles,groups,''),[tagged]);
+assert.deepEqual(N.selectRows(articles,groups,'unmapped'),[untagged]);
+assert.deepEqual(N.selectRows(articles,groups,'RU-TOM'),[tagged]);
+assert.deepEqual(N.selectRows(articles,groups,'RU-OMS'),[]);
