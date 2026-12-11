@@ -50,3 +50,7 @@ const cached=N.cachedMentions(d), headline='В Томске и Татарста�
 for(const cities of [true,false,true]){
  assert.deepEqual(cached(headline,cities),N.mentions(headline,d,cities));
 }
+
+const sourced=rows.map((row,index)=>({...row,source:index===1?'Росстат':'Минфин'}));
+assert.deepEqual(N.windowRows(sourced,'2026-11-24',7,'Инвестиции','татар','Росстат'),[sourced[1]]);
+assert.deepEqual(N.windowRows(sourced,'2026-11-24',7,'Инвестиции','','Минфин'),[]);

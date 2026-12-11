@@ -64,11 +64,11 @@ const NewsGeo=(()=>{
  }
  function addedUrls(oldRows,newRows){const old=new Set(oldRows.map(r=>r.url));return new Set(newRows.map(r=>r.url).filter(url=>typeof url==='string'&&!old.has(url)))}
 
- function windowRows(rows,end,days,topic,q){
+ function windowRows(rows,end,days,topic,q,source){
   const t=Date.parse(end+'T00:00:00Z');if(!Number.isFinite(t)||![1,3,7,30,90].includes(days))return [];
   const from=new Date(t-(days-1)*86400000).toISOString().slice(0,10),search=norm(q),seen=new Set();
   return rows.filter(r=>{const date=String(r.published||'').slice(0,10);
-   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<from||date>end||!/^https?:\/\//i.test(r.url||'')||seen.has(r.url)||topic&&!String(r.topics||'').split(' · ').includes(topic)||search&&!norm(r.title).includes(search))return false;
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<from||date>end||!/^https?:\/\//i.test(r.url||'')||seen.has(r.url)||source&&r.source!==source||topic&&!String(r.topics||'').split(' · ').includes(topic)||search&&!norm(r.title).includes(search))return false;
    seen.add(r.url);return true
   }).sort((a,b)=>String(b.published).localeCompare(String(a.published)))
  }
@@ -98,7 +98,8 @@ if(typeof module!=='undefined')module.exports=NewsGeo;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
  const $=id=>document.getElementById(id),form=$('news-geo-form');if(!form)return;
  const status=$('news-geo-status'),host=$('news-geo-map'),list=$('news-geo-list'),region=$('news-geo-region'),days=$('news-geo-days'),topic=$('news-geo-topic'),query=$('news-geo-query'),more=$('news-geo-more'),exp=$('news-geo-export');
- const fields=['news-geo-days','news-geo-topic','news-geo-region','news-geo-query','news-geo-rule'];
+ const source=$('news-geo-source');
+ const fields=['news-geo-source','news-geo-days','news-geo-topic','news-geo-region','news-geo-query','news-geo-rule'];
  const rule=$('news-geo-rule');let newUrls=new Set();
  let limit=25,selected='',rows=[],groups=new Map(),manifest,names,findMentions,polygons,archive,end,checking=false;
  const updateButton=$('news-geo-update'),freshness=$('news-geo-freshness');
@@ -149,7 +150,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   const wrap=node('div','');wrap.className='regional-figure-scroll geo-figure';wrap.append(svg);host.append(wrap)
  }
  function refresh(){
-  rows=NewsGeo.windowRows(archive,end,Number(days.value),topic.value,query.value).map(r=>({...r,matches:findMentions(r.title,rule.value!=='region')}));
+  rows=NewsGeo.windowRows(archive,end,Number(days.value),topic.value,query.value,source.value).map(r=>({...r,matches:findMentions(r.title,rule.value!=='region')}));
   groups=new Map();for(const r of rows)for(const m of r.matches){if(!groups.has(m.code))groups.set(m.code,[]);groups.get(m.code).push(r)}
   region.replaceChildren(new Option('Все регионы с упоминаниями',''),new Option('Без региональной привязки ('+rows.filter(r=>!r.matches.length).length+')','unmapped'),...[...groups.keys()].sort((a,b)=>label(a).localeCompare(label(b),'ru')).map(k=>new Option(label(k)+' ('+groups.get(k).length+')',k)));
   if(selected!=='unmapped'&&selected&&!Object.hasOwn(names,selected))selected='';if(selected!=='unmapped'&&selected&&!groups.has(selected))region.add(new Option(label(selected)+' (0)',selected));region.value=selected;limit=25;
@@ -186,12 +187,15 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    const nextPolygons=geo.features.map(f=>({code:f.properties?.iso_3166_2,name:f.properties?.name,rings:RegionalMap.rings(f.geometry).map(r=>r.map(p=>RegionalMap.project(p[0],p[1])).filter(Boolean)).filter(r=>r.length>=4)}));
    // Do not mix files from overlapping deployments.
    if(!pinned){const [after,confirm]=await Promise.all([liveVersion(),fetchManifest()]);if(before!==after||candidate.data_fingerprint!==confirm.data_fingerprint||candidate.built!==confirm.built)throw Error('Публикация ещё обновляется; повторим проверку')}
-   const oldTopic=topic.value;
+   const oldTopic=topic.value,oldSource=source.value;
+   const sources=[...new Set(nextArchive.map(row=>row.source).filter(value=>typeof value==='string'&&value.trim()))].sort((a,b)=>a.localeCompare(b,'ru'));
    const topics=[...new Set(nextArchive.flatMap(r=>String(r.topics||'').split(' · ')).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
    newUrls=hadData?NewsGeo.addedUrls(archive,nextArchive):new Set();
    manifest=candidate;archive=nextArchive;names=nextNames;findMentions=NewsGeo.cachedMentions(nextDict);polygons=nextPolygons;end=String(candidate.built).slice(0,10);version=before;
    topic.replaceChildren(new Option('Все темы',''),...topics.map(t=>new Option(t,t)));
-   if(!hadData){restore(['news-geo-days','news-geo-topic','news-geo-query','news-geo-rule']);selected=new URLSearchParams(location.search).get('news-geo-region')||''}
+   source.replaceChildren(new Option('Все источники',''),...sources.map(name=>new Option(name,name)));
+   if(sources.includes(oldSource))source.value=oldSource;
+   if(!hadData){restore(['news-geo-source','news-geo-days','news-geo-topic','news-geo-query','news-geo-rule']);selected=new URLSearchParams(location.search).get('news-geo-region')||''}
    else if(topics.includes(oldTopic))topic.value=oldTopic;
    refresh();
    freshness.textContent=freshnessText()+(pinned?' · закреплённый архив, автообновление выключено':hadData?' · получена новая сборка':' · автоматическая проверка каждые 5 минут');
@@ -200,7 +204,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    else{status.textContent='Карта недоступна для этой версии: '+e.message;freshness.textContent='Архив не загружен';exp.disabled=true}
   }finally{checking=false;updateButton.disabled=Boolean(pinned)}
  }
- days.onchange=topic.onchange=rule.onchange=()=>{if(manifest)refresh()};query.oninput=()=>{if(manifest)refresh()};region.onchange=()=>{if(manifest)select(region.value)};more.onclick=()=>{limit+=25;renderList()};form.onsubmit=e=>e.preventDefault();
+ source.onchange=days.onchange=topic.onchange=rule.onchange=()=>{if(manifest)refresh()};query.oninput=()=>{if(manifest)refresh()};region.onchange=()=>{if(manifest)select(region.value)};more.onclick=()=>{limit+=25;renderList()};form.onsubmit=e=>e.preventDefault();
  $('news-geo-reset').onclick=()=>{
   form.reset();
   selected='';
