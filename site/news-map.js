@@ -72,6 +72,14 @@ const NewsGeo=(()=>{
    seen.add(r.url);return true
   }).sort((a,b)=>String(b.published).localeCompare(String(a.published)))
  }
+ function cachedMentions(dict){
+  const cache=new Map();
+  return (title,includeCities)=>{
+   if(!cache.has(title))cache.set(title,mentions(title,dict));
+   const matches=cache.get(title);
+   return includeCities?matches:matches.filter(match=>match.rule==='region');
+  };
+ }
  function selectRows(rows,groups,region){
   if(region==='unmapped')return rows.filter(row=>!row.matches.length);
   if(region)return groups.get(region)||[];
@@ -84,7 +92,7 @@ const NewsGeo=(()=>{
   if(Date.parse(next.built)<=Date.parse(previous.built))throw Error('Получена более старая или противоречивая версия');
   return 'new';
  }
- return {norm,dictionary,mentions,windowRows,selectRows,updateState,addedUrls}
+ return {norm,dictionary,mentions,windowRows,cachedMentions,selectRows,updateState,addedUrls}
 })();
 if(typeof module!=='undefined')module.exports=NewsGeo;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -92,7 +100,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  const status=$('news-geo-status'),host=$('news-geo-map'),list=$('news-geo-list'),region=$('news-geo-region'),days=$('news-geo-days'),topic=$('news-geo-topic'),query=$('news-geo-query'),more=$('news-geo-more'),exp=$('news-geo-export');
  const fields=['news-geo-days','news-geo-topic','news-geo-region','news-geo-query','news-geo-rule'];
  const rule=$('news-geo-rule');let newUrls=new Set();
- let limit=25,selected='',rows=[],groups=new Map(),manifest,names,dict,polygons,archive,end,checking=false;
+ let limit=25,selected='',rows=[],groups=new Map(),manifest,names,findMentions,polygons,archive,end,checking=false;
  const updateButton=$('news-geo-update'),freshness=$('news-geo-freshness');
  const label=code=>{const s=names[code]||code||'—';return s[0].toUpperCase()+s.slice(1)};
  const ns='http://www.w3.org/2000/svg';
@@ -141,7 +149,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   const wrap=node('div','');wrap.className='regional-figure-scroll geo-figure';wrap.append(svg);host.append(wrap)
  }
  function refresh(){
-  rows=NewsGeo.windowRows(archive,end,Number(days.value),topic.value,query.value).map(r=>({...r,matches:NewsGeo.mentions(r.title,dict,rule.value!=='region')}));
+  rows=NewsGeo.windowRows(archive,end,Number(days.value),topic.value,query.value).map(r=>({...r,matches:findMentions(r.title,rule.value!=='region')}));
   groups=new Map();for(const r of rows)for(const m of r.matches){if(!groups.has(m.code))groups.set(m.code,[]);groups.get(m.code).push(r)}
   region.replaceChildren(new Option('Все регионы с упоминаниями',''),new Option('Без региональной привязки ('+rows.filter(r=>!r.matches.length).length+')','unmapped'),...[...groups.keys()].sort((a,b)=>label(a).localeCompare(label(b),'ru')).map(k=>new Option(label(k)+' ('+groups.get(k).length+')',k)));
   if(selected!=='unmapped'&&selected&&!Object.hasOwn(names,selected))selected='';if(selected!=='unmapped'&&selected&&!groups.has(selected))region.add(new Option(label(selected)+' (0)',selected));region.value=selected;limit=25;
@@ -181,7 +189,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    const oldTopic=topic.value;
    const topics=[...new Set(nextArchive.flatMap(r=>String(r.topics||'').split(' · ')).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
    newUrls=hadData?NewsGeo.addedUrls(archive,nextArchive):new Set();
-   manifest=candidate;archive=nextArchive;names=nextNames;dict=nextDict;polygons=nextPolygons;end=String(candidate.built).slice(0,10);version=before;
+   manifest=candidate;archive=nextArchive;names=nextNames;findMentions=NewsGeo.cachedMentions(nextDict);polygons=nextPolygons;end=String(candidate.built).slice(0,10);version=before;
    topic.replaceChildren(new Option('Все темы',''),...topics.map(t=>new Option(t,t)));
    if(!hadData){restore(['news-geo-days','news-geo-topic','news-geo-query','news-geo-rule']);selected=new URLSearchParams(location.search).get('news-geo-region')||''}
    else if(topics.includes(oldTopic))topic.value=oldTopic;
