@@ -33,3 +33,20 @@ assert.equal(N.windowRows(rows,'2026-11-24',1,'','').length,1);
 assert.equal(N.windowRows(rows,'2026-11-24',3,'','').length,1);
 assert.deepEqual([...N.addedUrls(rows.slice(0,2),rows)],['https://a.test/3','https://a.test/4']);
 assert.deepEqual(codes('Московская компания'),[]);
+
+assert.deepEqual(codes('Промышленность в Томске и Омске').sort(),['RU-OMS','RU-TOM']);
+assert.deepEqual(codes('Производство в Пензе и Ульяновске').sort(),['RU-PNZ','RU-ULY']);
+assert.deepEqual(codes('Томский завод открыл филиал'),[]);
+assert.equal(N.mentions('В Томске',d,false).length,0);
+
+const tagged={matches:[{code:'RU-TOM'}]}, untagged={matches:[]};
+const articles=[tagged,untagged], groups=new Map([['RU-TOM',[tagged]]]);
+assert.deepEqual(N.selectRows(articles,groups,''),[tagged]);
+assert.deepEqual(N.selectRows(articles,groups,'unmapped'),[untagged]);
+assert.deepEqual(N.selectRows(articles,groups,'RU-TOM'),[tagged]);
+assert.deepEqual(N.selectRows(articles,groups,'RU-OMS'),[]);
+
+const cached=N.cachedMentions(d), headline='В Томске и Татарстане обсудили инвестиции';
+for(const cities of [true,false,true]){
+ assert.deepEqual(cached(headline,cities),N.mentions(headline,d,cities));
+}
