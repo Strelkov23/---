@@ -30,6 +30,10 @@ const NewsGeo=(()=>{
  }
  // Deliberately narrow dictionary: named cities with a stable region association.
  const cities={
+  'RU-TOM':'томск(?:а|е|у|ом)?',
+  'RU-OMS':'омск(?:а|е|у|ом)?',
+  'RU-PNZ':'пенз(?:а|ы|е|у|ой)',
+  'RU-ULY':'ульяновск(?:а|е|у|ом)?',
   'RU-TA':'казан(?:ь|и|ью)|набережн(?:ые|ых|ым|ыми) челн(?:ы|ах|ам|ами|ов)',
   'RU-SVE':'екатеринбург(?:а|е|у|ом)?|нижн(?:ий|его|ем|ему|им) тагил(?:а|е|у|ом)?',
   'RU-PRI':'владивосток(?:а|е|у|ом)?',
@@ -50,11 +54,12 @@ const NewsGeo=(()=>{
   'RU-TYU':'тюмен(?:ь|и|ью)',
   'RU-ARK':'архангельск(?:а|е|у|ом)?'
  };
+ const cityPatterns=new Map(Object.entries(cities).map(([code,pattern])=>[code,wrap(pattern)]));
  function mentions(title,dict,includeCities=true){
   const t=norm(title),out=[];
   for(const [code,re] of dict){const m=re.exec(t);
    if(m){out.push({code,match:m[1],rule:'region'});continue}
-   if(includeCities&&Object.prototype.hasOwnProperty.call(cities,code)){const city=wrap(cities[code]).exec(t);if(city)out.push({code,match:city[1],rule:'city'})}
+   if(includeCities){const city=cityPatterns.get(code)?.exec(t);if(city)out.push({code,match:city[1],rule:'city'})}
   }return out
  }
  function addedUrls(oldRows,newRows){const old=new Set(oldRows.map(r=>r.url));return new Set(newRows.map(r=>r.url).filter(url=>typeof url==='string'&&!old.has(url)))}
@@ -183,6 +188,11 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   }finally{checking=false;updateButton.disabled=Boolean(pinned)}
  }
  days.onchange=topic.onchange=rule.onchange=()=>{if(manifest)refresh()};query.oninput=()=>{if(manifest)refresh()};region.onchange=()=>{if(manifest)select(region.value)};more.onclick=()=>{limit+=25;renderList()};form.onsubmit=e=>e.preventDefault();
+ $('news-geo-reset').onclick=()=>{
+  form.reset();
+  selected='';
+  if(manifest)refresh();
+ };
  updateButton.onclick=checkUpdate;
  await checkUpdate();
  if(!pinned){
