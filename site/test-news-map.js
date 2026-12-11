@@ -45,3 +45,8 @@ assert.deepEqual(N.selectRows(articles,groups,''),[tagged]);
 assert.deepEqual(N.selectRows(articles,groups,'unmapped'),[untagged]);
 assert.deepEqual(N.selectRows(articles,groups,'RU-TOM'),[tagged]);
 assert.deepEqual(N.selectRows(articles,groups,'RU-OMS'),[]);
+
+const cached=N.cachedMentions(d), headline='В Томске и Татарстане обсудили инвестиции';
+for(const cities of [true,false,true]){
+ assert.deepEqual(cached(headline,cities),N.mentions(headline,d,cities));
+}
