@@ -72,6 +72,11 @@ const NewsGeo=(()=>{
    seen.add(r.url);return true
   }).sort((a,b)=>String(b.published).localeCompare(String(a.published)))
  }
+ function selectRows(rows,groups,region){
+  if(region==='unmapped')return rows.filter(row=>!row.matches.length);
+  if(region)return groups.get(region)||[];
+  return rows.filter(row=>row.matches.length);
+ }
  function updateState(previous,next){
   if(!next||!Number.isFinite(Date.parse(next.built)))throw Error('Некорректная дата сборки');
   if(!previous)return 'initial';
@@ -79,7 +84,7 @@ const NewsGeo=(()=>{
   if(Date.parse(next.built)<=Date.parse(previous.built))throw Error('Получена более старая или противоречивая версия');
   return 'new';
  }
- return {norm,dictionary,mentions,windowRows,updateState,addedUrls}
+ return {norm,dictionary,mentions,windowRows,selectRows,updateState,addedUrls}
 })();
 if(typeof module!=='undefined')module.exports=NewsGeo;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -92,11 +97,11 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  const label=code=>{const s=names[code]||code||'—';return s[0].toUpperCase()+s.slice(1)};
  const ns='http://www.w3.org/2000/svg';
  function renderList(){
-  const selection=selected?groups.get(selected)||[]:rows.filter(r=>r.matches.length);
-  list.replaceChildren();if(selected){const a=node('a','Экономическая статистика региона'),u=new URL('economic-map.html',location.href);u.searchParams.set('geo-region',selected);if(pinned)u.searchParams.set('snapshot',pinned);a.href=u.href;list.append(a)}$('news-geo-selection').textContent=(selected?label(selected):'Все регионы с упоминаниями')+' · публикаций: '+selection.length;
+  const selection=NewsGeo.selectRows(rows,groups,selected);
+  list.replaceChildren();if(selected&&selected!=='unmapped'){const a=node('a','Экономическая статистика региона'),u=new URL('economic-map.html',location.href);u.searchParams.set('geo-region',selected);if(pinned)u.searchParams.set('snapshot',pinned);a.href=u.href;list.append(a)}$('news-geo-selection').textContent=(selected==='unmapped'?'Без региональной привязки':selected?label(selected):'Все регионы с упоминаниями')+' · публикаций: '+selection.length;
   for(const r of selection.slice(0,limit)){
    const art=node('article',''),h=node('h3',''),a=node('a',r.title);a.href=r.url;a.target='_blank';a.rel='noopener noreferrer';h.append(a);
-   art.append(node('small',[String(r.published).slice(0,10),r.source,r.topics].filter(Boolean).join(' · ')),h,node('p','Упоминание: '+r.matches.map(m=>label(m.code)+' («'+m.match+'», '+(m.rule==='city'?'город':'регион')+')').join('; ')));if(newUrls.has(r.url))art.prepend(node('small','Добавлено в последней полученной сборке'));list.append(art)
+   art.append(node('small',[String(r.published).slice(0,10),r.source,r.topics].filter(Boolean).join(' · ')),h,node('p',!r.matches.length?'В заголовке нет совпадений по выбранному правилу.':'Упоминание: '+r.matches.map(m=>label(m.code)+' («'+m.match+'», '+(m.rule==='city'?'город':'регион')+')').join('; ')));if(newUrls.has(r.url))art.prepend(node('small','Добавлено в последней полученной сборке'));list.append(art)
   }
   if(!selection.length)list.append(node('p','Нет публикаций в выбранной выборке. Измените период или тему.'));
   more.hidden=selection.length<=limit;exp.disabled=!selection.length;
@@ -138,8 +143,8 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  function refresh(){
   rows=NewsGeo.windowRows(archive,end,Number(days.value),topic.value,query.value).map(r=>({...r,matches:NewsGeo.mentions(r.title,dict,rule.value!=='region')}));
   groups=new Map();for(const r of rows)for(const m of r.matches){if(!groups.has(m.code))groups.set(m.code,[]);groups.get(m.code).push(r)}
-  region.replaceChildren(new Option('Все регионы с упоминаниями',''),...[...groups.keys()].sort((a,b)=>label(a).localeCompare(label(b),'ru')).map(k=>new Option(label(k)+' ('+groups.get(k).length+')',k)));
-  if(selected&&!names[selected])selected='';if(selected&&!groups.has(selected))region.add(new Option(label(selected)+' (0)',selected));region.value=selected;limit=25;
+  region.replaceChildren(new Option('Все регионы с упоминаниями',''),new Option('Без региональной привязки ('+rows.filter(r=>!r.matches.length).length+')','unmapped'),...[...groups.keys()].sort((a,b)=>label(a).localeCompare(label(b),'ru')).map(k=>new Option(label(k)+' ('+groups.get(k).length+')',k)));
+  if(selected!=='unmapped'&&selected&&!Object.hasOwn(names,selected))selected='';if(selected!=='unmapped'&&selected&&!groups.has(selected))region.add(new Option(label(selected)+' (0)',selected));region.value=selected;limit=25;
   const n=rows.filter(r=>r.matches.length).length;
   status.textContent='Период до '+end+' · публикаций: '+rows.length+' · с региональными упоминаниями: '+n+' · без привязки: '+(rows.length-n)+' · регионов: '+groups.size+' · с упоминанием только города: '+rows.filter(r=>r.matches.length&&r.matches.every(m=>m.rule==='city')).length+' · новых записей в выборке: '+rows.filter(r=>r.matches.length&&newUrls.has(r.url)).length;
   drawMap();select(selected)
