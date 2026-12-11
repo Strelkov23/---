@@ -54,3 +54,7 @@ for(const cities of [true,false,true]){
 const sourced=rows.map((row,index)=>({...row,source:index===1?'Росстат':'Минфин'}));
 assert.deepEqual(N.windowRows(sourced,'2026-11-24',7,'Инвестиции','татар','Росстат'),[sourced[1]]);
 assert.deepEqual(N.windowRows(sourced,'2026-11-24',7,'Инвестиции','','Минфин'),[]);
+
+const legalPortal={...sourced[0],source:'Официальное опубликование правовых актов'};
+assert.deepEqual(N.windowRows([legalPortal,...sourced],'2026-11-24',7,'','','except-legal-portal'),[sourced[0],sourced[1]]);
+assert.deepEqual(N.selectRows(articles,groups,'all'),articles);
