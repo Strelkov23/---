@@ -64,6 +64,26 @@ const NewsGeo=(()=>{
  }
  function addedUrls(oldRows,newRows){const old=new Set(oldRows.map(r=>r.url));return new Set(newRows.map(r=>r.url).filter(url=>typeof url==='string'&&!old.has(url)))}
 
+ const kinds=[
+  {id:'industry',icon:'⚙',label:'Производство и технологии',topics:['Промышленность и АПК','Промышленность','АПК','Технологии','Автопром','ИТ-бизнес','Энергетика','Телекоммуникации']},
+  {id:'finance',icon:'₽',label:'Финансы и рынки',topics:['Финансы','Банки и финансы','Банки','Фондовый рынок','Страхование','Компании и рынки','Торговля','Торговля и таможня']},
+  {id:'policy',icon:'§',label:'Регулирование и бюджет',topics:['Другие правовые акты','Тарифы','Бюджет и господдержка','Решения правительства','Налоги','Макроэкономика и бюджет','Госинвестиции']},
+  {id:'people',icon:'⌂',label:'Труд и недвижимость',topics:['Труд и занятость','Недвижимость','Жилищный рынок','Коммерческая недвижимость']},
+  {id:'logistics',icon:'⇄',label:'Транспорт и инфраструктура',topics:['Транспорт','Инфраструктура']},
+  {id:'other',icon:'•',label:'Другие темы',topics:[]}
+ ];
+ const byTopic=new Map(kinds.flatMap(kind=>kind.topics.map(topic=>[topic,kind])));
+ function kindOf(row){
+  for(const topic of String(row.topics||'').split(' · ')){
+   if(byTopic.has(topic))return byTopic.get(topic);
+  }
+  return kinds[kinds.length-1];
+ }
+ function rankedKinds(rows){
+  const counts=new Map();
+  for(const row of rows){const kind=kindOf(row);counts.set(kind,(counts.get(kind)||0)+1)}
+  return [...counts].sort((a,b)=>b[1]-a[1]||a[0].label.localeCompare(b[0].label,'ru'));
+ }
  function matchesSource(name,source){
   if(source==='except-legal-portal')return name!=='Официальное опубликование правовых актов';
   return !source||name===source;
@@ -97,25 +117,43 @@ const NewsGeo=(()=>{
   if(Date.parse(next.built)<=Date.parse(previous.built))throw Error('Получена более старая или противоречивая версия');
   return 'new';
  }
- return {norm,dictionary,mentions,windowRows,cachedMentions,selectRows,updateState,addedUrls}
+ return {kinds,kindOf,rankedKinds,norm,dictionary,mentions,windowRows,cachedMentions,selectRows,updateState,addedUrls}
 })();
 if(typeof module!=='undefined')module.exports=NewsGeo;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
  const $=id=>document.getElementById(id),form=$('news-geo-form');if(!form)return;
  const status=$('news-geo-status'),host=$('news-geo-map'),list=$('news-geo-list'),region=$('news-geo-region'),days=$('news-geo-days'),topic=$('news-geo-topic'),query=$('news-geo-query'),more=$('news-geo-more'),exp=$('news-geo-export');
  const source=$('news-geo-source');
- const fields=['news-geo-source','news-geo-days','news-geo-topic','news-geo-region','news-geo-query','news-geo-rule'];
+ const kindFilter=$('news-geo-kind');
+ kindFilter.replaceChildren(new Option('Все виды',''),...NewsGeo.kinds.map(k=>new Option(k.icon+' '+k.label,k.id)));
+ const fields=['news-geo-kind','news-geo-source','news-geo-days','news-geo-topic','news-geo-region','news-geo-query','news-geo-rule'];
  const rule=$('news-geo-rule');let newUrls=new Set();
  let limit=25,selected='',rows=[],groups=new Map(),manifest,names,findMentions,polygons,archive,end,checking=false;
  const updateButton=$('news-geo-update'),freshness=$('news-geo-freshness');
  const label=code=>{const s=names[code]||code||'—';return s[0].toUpperCase()+s.slice(1)};
  const ns='http://www.w3.org/2000/svg';
+ const relatedSections={
+  industry:['industrial.html','Посмотреть статистику производства'],
+  finance:['banks.html','Открыть банковскую статистику'],
+  policy:['federal-budget.html','Посмотреть исполнение бюджета'],
+  people:['economic-map.html','Сравнить региональные показатели'],
+  logistics:['sector-passports.html','Посмотреть отраслевые показатели']
+ };
  function renderList(){
   const selection=NewsGeo.selectRows(rows,groups,selected);
+  const ranking=NewsGeo.rankedKinds(selection);
+  $('news-geo-ranking').replaceChildren(...ranking.map(([k,n])=>node('li',k.icon+' '+k.label+' — '+n)));
   list.replaceChildren();if(Object.hasOwn(names,selected)){const a=node('a','Экономическая статистика региона'),u=new URL('economic-map.html',location.href);u.searchParams.set('geo-region',selected);if(pinned)u.searchParams.set('snapshot',pinned);a.href=u.href;list.append(a)}$('news-geo-selection').textContent=(selected==='all'?'Все публикации':selected==='unmapped'?'Без региональной привязки':selected?label(selected):'Все регионы с упоминаниями')+' · публикаций: '+selection.length;
   for(const r of selection.slice(0,limit)){
    const art=node('article',''),h=node('h3',''),a=node('a',r.title);a.href=r.url;a.target='_blank';a.rel='noopener noreferrer';h.append(a);
-   art.append(node('small',[String(r.published).slice(0,10),r.source,r.topics].filter(Boolean).join(' · ')),h,node('p',!r.matches.length?'В заголовке нет совпадений по выбранному правилу.':'Упоминание: '+r.matches.map(m=>label(m.code)+' («'+m.match+'», '+(m.rule==='city'?'город':'регион')+')').join('; ')));if(newUrls.has(r.url))art.prepend(node('small','Добавлено в последней полученной сборке'));list.append(art)
+   art.append(node('small',[String(r.published).slice(0,10),NewsGeo.kindOf(r).icon+' '+NewsGeo.kindOf(r).label,r.source,r.topics].filter(Boolean).join(' · ')),h,node('p',!r.matches.length?'В заголовке нет совпадений по выбранному правилу.':'Упоминание: '+r.matches.map(m=>label(m.code)+' («'+m.match+'», '+(m.rule==='city'?'город':'регион')+')').join('; ')));if(newUrls.has(r.url))art.prepend(node('small','Добавлено в последней полученной сборке'));const section=relatedSections[NewsGeo.kindOf(r).id];
+   if(section){
+    const link=node('a',section[1]),url=new URL(section[0],location.href);
+    if(pinned)url.searchParams.set('snapshot',pinned);
+    link.href=url.href;
+    art.append(link);
+   }
+   list.append(art)
   }
   if(!selection.length)list.append(node('p','Нет публикаций в выбранной выборке. Измените период или тему.'));
   more.hidden=selection.length<=limit;exp.disabled=!selection.length;
@@ -143,11 +181,12 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    const ring=f.rings.slice().sort((a,b)=>b.length-a.length)[0];if(!ring?.length)continue;
    const mean=ring.reduce((s,p)=>[s[0]+p[0]/ring.length,s[1]+p[1]/ring.length],[0,0]),p=ring.reduce((a,p)=>Math.hypot(p[0]-mean[0],p[1]-mean[1])<Math.hypot(a[0]-mean[0],a[1]-mean[1])?p:a,ring[0]);
    const xx=x(p[0]),yy=y(p[1]);if(placed.some(([a,b])=>Math.hypot(a-xx,b-yy)<30))continue;placed.push([xx,yy]);
-   const n=count(f.code),g=shape('g',{'class':'news-pin'});
-   const recent=(groups.get(f.code)||[]).some(r=>newUrls.has(r.url));
+   const n=count(f.code),g=shape('g',{'class':'news-pin','data-region':f.code});
+   const ranked=NewsGeo.rankedKinds(groups.get(f.code)),dominant=ranked[0][0];
+   const recent=groups.get(f.code).some(r=>newUrls.has(r.url));
    shape('circle',{cx:xx,cy:yy,r:13,fill:'#173e52',stroke:recent?'#e3a14d':'#fff','stroke-width':recent?3:1.6},undefined,g);
-   shape('text',{x:xx,y:yy+4,'font-size':10,'font-family':'Arial, sans-serif','font-weight':'bold','text-anchor':'middle',fill:'#fff'},n>99?'99+':String(n),g);
-   shape('title',{},label(f.code)+' · '+n+' публикаций'+(recent?' · есть новые записи':''),g);activate(g,f.code,label(f.code),n)
+   shape('text',{x:xx,y:yy+4,'font-size':10,'font-family':'Arial, sans-serif','font-weight':'bold','text-anchor':'middle',fill:'#fff'},dominant.icon,g);
+   shape('title',{},label(f.code)+' · '+ranked.map(([k,total])=>k.label+' '+total).join(', ')+' · '+n+' публикаций'+(recent?' · есть новые записи':''),g);activate(g,f.code,label(f.code)+' · '+dominant.label,n)
   }
   [[0,'Нет упоминаний'],[1,'1–2'],[3,'3–5'],[6,'6–10'],[11,'Более 10']].forEach(([n,t],i)=>{shape('rect',{x:25+i*220,y:565,width:20,height:16,fill:fill(n),stroke:'#52696e','stroke-width':.5});txt(52+i*220,578,t,13)});
   txt(25,600,'Близкие значки скрыты для читаемости; все регионы с новостями доступны в списке.',13);
@@ -155,7 +194,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   const wrap=node('div','');wrap.className='regional-figure-scroll geo-figure';wrap.append(svg);host.append(wrap)
  }
  function refresh(){
-  rows=NewsGeo.windowRows(archive,end,Number(days.value),topic.value,query.value,source.value).map(r=>({...r,matches:findMentions(r.title,rule.value!=='region')}));
+  rows=NewsGeo.windowRows(archive,end,Number(days.value),topic.value,query.value,source.value).filter(r=>!kindFilter.value||NewsGeo.kindOf(r).id===kindFilter.value).map(r=>({...r,matches:findMentions(r.title,rule.value!=='region')}));
   groups=new Map();for(const r of rows)for(const m of r.matches){if(!groups.has(m.code))groups.set(m.code,[]);groups.get(m.code).push(r)}
   region.replaceChildren(new Option('Все регионы с упоминаниями',''),new Option('Все публикации ('+rows.length+')','all'),new Option('Без региональной привязки ('+rows.filter(r=>!r.matches.length).length+')','unmapped'),...[...groups.keys()].sort((a,b)=>label(a).localeCompare(label(b),'ru')).map(k=>new Option(label(k)+' ('+groups.get(k).length+')',k)));
   if(selected!=='all'&&selected!=='unmapped'&&!Object.hasOwn(names,selected))selected='';if(Object.hasOwn(names,selected)&&!groups.has(selected))region.add(new Option(label(selected)+' (0)',selected));region.value=selected;limit=25;
@@ -200,7 +239,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    topic.replaceChildren(new Option('Все темы',''),...topics.map(t=>new Option(t,t)));
    source.replaceChildren(new Option('Все источники',''),new Option('Все, кроме портала правовых актов','except-legal-portal'),...sources.map(name=>new Option(name,name)));
    if(oldSource==='except-legal-portal'||sources.includes(oldSource))source.value=oldSource;
-   if(!hadData){restore(['news-geo-source','news-geo-days','news-geo-topic','news-geo-query','news-geo-rule']);selected=new URLSearchParams(location.search).get('news-geo-region')||''}
+   if(!hadData){restore(['news-geo-kind','news-geo-source','news-geo-days','news-geo-topic','news-geo-query','news-geo-rule']);selected=new URLSearchParams(location.search).get('news-geo-region')||''}
    else if(topics.includes(oldTopic))topic.value=oldTopic;
    refresh();
    $('news-geo-digest').disabled=false;
@@ -210,7 +249,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    else{status.textContent='Карта недоступна для этой версии: '+e.message;freshness.textContent='Архив не загружен';exp.disabled=true}
   }finally{checking=false;updateButton.disabled=Boolean(pinned)}
  }
- source.onchange=days.onchange=topic.onchange=rule.onchange=()=>{if(manifest)refresh()};query.oninput=()=>{if(manifest)refresh()};region.onchange=()=>{if(manifest)select(region.value)};more.onclick=()=>{limit+=25;renderList()};form.onsubmit=e=>e.preventDefault();
+ kindFilter.onchange=source.onchange=days.onchange=topic.onchange=rule.onchange=()=>{if(manifest)refresh()};query.oninput=()=>{if(manifest)refresh()};region.onchange=()=>{if(manifest)select(region.value)};more.onclick=()=>{limit+=25;renderList()};form.onsubmit=e=>e.preventDefault();
  $('news-geo-digest').onclick=()=>{
   form.reset();
   selected='all';

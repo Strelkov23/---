@@ -58,3 +58,7 @@ assert.deepEqual(N.windowRows(sourced,'2026-11-24',7,'Инвестиции','','
 const legalPortal={...sourced[0],source:'Официальное опубликование правовых актов'};
 assert.deepEqual(N.windowRows([legalPortal,...sourced],'2026-11-24',7,'','','except-legal-portal'),[sourced[0],sourced[1]]);
 assert.deepEqual(N.selectRows(articles,groups,'all'),articles);
+
+const typed=[{topics:'Транспорт · Банки'},{topics:'АПК'},{topics:'Промышленность и АПК'},{topics:'Новая тема'}];
+assert.deepEqual(N.rankedKinds(typed).map(([k,n])=>[k.id,n]),[['industry',2],['other',1],['logistics',1]]);
+assert.deepEqual(N.rankedKinds([]),[]);
