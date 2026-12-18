@@ -6,6 +6,7 @@ const assert=require('node:assert/strict');const core=require('./economic-ai-pag
 })(core,assert.ok);const newsControls={
  'news-geo-region':['RU-TOM','Томская область (2)'],
  'news-geo-days':['7','7 дней'],
+ 'news-geo-kind':['industry','Производство и технологии'],
  'news-geo-topic':['','Все темы'],
  'news-geo-source':['except-legal-portal','Все, кроме портала правовых актов'],
  'news-geo-rule':['region','Только явные названия регионов']

@@ -162,3 +162,69 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  };
  reload.onclick=read;read();
 });
+
+// Store each news check separately so concurrent saves in different tabs coexist.
+if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',()=>{
+ const host=document.getElementById('ac-news-items');
+ if(!host)return;
+ if(location.hash==='#ac-news-checks')document.getElementById('ac-news-checks').open=true;
+ const prefix='economic-news-check-v1:';
+ function render(){
+  host.replaceChildren();
+  const records=[];
+  try{
+   for(let i=0;i<localStorage.length;i++){
+    const key=localStorage.key(i);
+    if(!key?.startsWith(prefix))continue;
+    try{
+     const item=JSON.parse(localStorage.getItem(key));
+     if(typeof item?.title==='string'&&/^https?:\/\//i.test(item.url))records.push({key,item});
+    }catch{continue}
+   }
+  }catch{host.textContent='Локальное хранилище недоступно.';return}
+  if(!records.length){
+   const map=node('a','Открыть карту новостей');
+   map.href='news-map.html';
+   host.append('В карточке новости выберите «Проверить по данным» и сохраните материал. ',map);
+   return;
+  }
+  records.sort((a,b)=>String(b.item.date).localeCompare(String(a.item.date)));
+  for(const {key,item} of records){
+   const article=node('article',''),news=node('a',item.title);
+   news.href=item.url;
+   news.target='_blank';
+   news.rel='noopener noreferrer';
+   article.append(node('small',item.publisher+' · '+item.date),node('h3',''));
+   article.lastChild.append(news);
+   article.append(node('p',item.limit));
+   if(item.summary)article.append(node('p',item.summary));
+   if(item.credit)article.append(node('p',item.credit));
+   if(/^https?:\/\//i.test(item.source)){
+    const source=node('a','Исходная таблица');
+    source.href=item.source;
+    article.append(source);
+   }
+   if(item.route&&/^[a-f0-9]{40}$/i.test(item.version)){
+    try{
+     const url=new URL(item.route);
+     if(url.origin===location.origin&&url.pathname===new URL('economic-map.html',location.href).pathname){
+      const chart=node('a','Ряд на дату сохранённой сборки');
+      url.searchParams.set('snapshot',item.version);
+      chart.href=url.href;
+      article.append(' · ',chart);
+     }
+    }catch{}
+   }
+   const remove=node('button','Удалить из подборки');
+   remove.type='button';
+   remove.onclick=()=>{
+    try{localStorage.removeItem(key);render()}
+    catch{remove.textContent='Не удалось удалить запись'}
+   };
+   article.append(node('p','Версия данных · '+String(item.fingerprint).slice(0,16)),remove);
+   host.append(article);
+  }
+ }
+ window.addEventListener('storage',event=>{if(!event.key||event.key.startsWith(prefix))render()});
+ render();
+});

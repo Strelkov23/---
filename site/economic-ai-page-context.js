@@ -5,7 +5,7 @@ const EconomicAIPageContext=(function pageContext(){
   "historical.html":[["hist-series","Показатель"],["hist-region","Регион"],["hist-peer","Регион сравнения"],["hist-from","Начальный год"],["hist-to","Конечный год"],["hist-mode","Режим"],["rc-a","Первый региональный показатель"],["rc-b","Второй региональный показатель"],["rc-region","Территория сравнения"],["rc-from","Сравнение с года"],["rc-to","Сравнение по год"],["rc-base","База сравнения"]],
   "news-map.html":[
    ["news-geo-region","География публикаций"],["news-geo-days","Период до даты сборки"],
-   ["news-geo-topic","Тема новостей"],["news-geo-source","Источник публикаций"],
+   ["news-geo-kind","Вид новости"],["news-geo-topic","Тема новостей"],["news-geo-source","Источник публикаций"],
    ["news-geo-rule","Правило географической привязки"]
   ],
   "economic-map.html":[["geo-theme","Тема"],["geo-series","Показатель"],["geo-year","Год"],["geo-region","Регион"],["geo-scale","Шкала"],["geo-diff-base","Базовый год"],["geo-diff-mode","Метод сравнения"]],

@@ -62,3 +62,12 @@ assert.deepEqual(N.selectRows(articles,groups,'all'),articles);
 const typed=[{topics:'Транспорт · Банки'},{topics:'АПК'},{topics:'Промышленность и АПК'},{topics:'Новая тема'}];
 assert.deepEqual(N.rankedKinds(typed).map(([k,n])=>[k.id,n]),[['industry',2],['other',1],['logistics',1]]);
 assert.deepEqual(N.rankedKinds([]),[]);
+
+assert.deepEqual(codes('Компенсация затрат Дагестана и Чечни').sort(),['RU-CE','RU-DA']);
+assert.equal(N.checkFor('Промышленное производство выросло').id,'industry');
+assert.equal(N.checkFor('В Карелии запустили производство').id,'facility');
+assert.equal(N.checkFor('Новые инвестиции в технологическое развитие').id,'investment');
+assert.equal(N.checkFor('Правительство выделило дополнительное финансирование').id,'budget');
+assert.equal(N.checkFor('Средняя зарплата в Москве').id,'wage');
+assert.equal(N.checkFor('Рост реальных зарплат').series,undefined);
+assert.equal(N.checkFor('Региональный форум откроется в мае'),undefined);
