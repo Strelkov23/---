@@ -71,3 +71,14 @@ assert.equal(N.checkFor('Правительство выделило допол�
 assert.equal(N.checkFor('Средняя зарплата в Москве').id,'wage');
 assert.equal(N.checkFor('Рост реальных зарплат').series,undefined);
 assert.equal(N.checkFor('Региональный форум откроется в мае'),undefined);
+assert.equal(N.checkFor('Корректировка тарифов ООО «Восточная Инвестиционная Газовая Компания»'),undefined);
+assert.equal(N.checkFor('Инвестиционный форум пройдёт в Москве'),undefined);
+assert.equal(N.checkFor('Соглашение о реализации инвестиционного проекта').id,'investment');
+assert.equal(N.checkFor('Выделенные трамвайные маршруты сохранят'),undefined);
+assert.equal(N.checkFor('Компания выделила ИИ в отдельное направление'),undefined);
+assert.equal(N.checkFor('На ремонт дорог выделено 300 млн рублей').id,'budget');
+assert.equal(N.checkFor('Тарифы открытого акционерного общества «Сахарный завод»'),undefined);
+assert.equal(N.checkFor('Открытое горение ликвидировали на производстве'),undefined);
+assert.equal(N.checkFor('В городе открыли новый завод').id,'facility');
+assert.equal(N.checkFor('Завод открыли в мае').id,'facility');
+assert.equal(N.checkFor('Открыта мемориальная доска в честь юбилея завода'),undefined);
