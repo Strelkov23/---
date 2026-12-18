@@ -7,6 +7,7 @@ const NewsGeo=(()=>{
   const result=new Map(),special={
    'RU-MOW':'москва|москве|москву|москвы|москвой','RU-SPE':'санкт-петербург(?:а|е|у|ом)?',
    'RU-BA':'башкортостан(?:а|е|у|ом)?|башкирия|башкирии','RU-TA':'татарстан(?:а|е|у|ом)?',
+   'RU-DA':'дагестан(?:а|е|у|ом)?',
    'RU-SA':'якутия|якутии|якутию|республика саха|республики саха',
    'RU-KEM':'кемеровск(?:ая|ой|ую) област(?:ь|и|ью)|кузбасс(?:а|е|у|ом)?',
    'RU-KHM':'ханты-мансийск(?:ий|ого|ом|ому|им) автономн(?:ый|ого|ом|ому|ым) округ(?:а|е|у|ом)?|хмао|югра|югре|югры',
@@ -84,6 +85,18 @@ const NewsGeo=(()=>{
   for(const row of rows){const kind=kindOf(row);counts.set(kind,(counts.get(kind)||0)+1)}
   return [...counts].sort((a,b)=>b[1]-a[1]||a[0].label.localeCompare(b[0].label,'ru'));
  }
+ // Series IDs identify the measure. The final file suffix changes with source revisions.
+ const checks=[
+  {id:'industry',pattern:/промпроизводств|промышленн[а-я]+ производств/,series:'R_347ab451705a6d33_',hint:'Для проверки роста выпуска нужны период и база сравнения. Для расчёта годового изменения в процентах вычтите 100 из индекса к предыдущему году.'},
+  {id:'facility',pattern:/(?:запуст|откр|ввел|запуск|открыт).{0,55}(?:завод|цех|производств|линию)|(?:завод|цех).{0,35}(?:откры|запуст)/,series:'MFG_total_',hint:'Для конкретного предприятия проверьте дату ввода и фактический выпуск. Отгрузка всей обрабатывающей промышленности региона даёт только общий фон.'},
+  {id:'wage',pattern:/зарплат|заработн[а-я]+ плат/,hint:'Уточните, какая зарплата указана — средняя или медианная, номинальная или реальная. В подключённых региональных рядах для проверки зарплат данных пока нет.'},
+  {id:'budget',pattern:/выдели(?:л|т)|выделен|бюджетн[а-я]+ расход|расход[а-я]* бюджет|финансировани[ея] из бюджет/,series:'R_8728bc736516e87c_',hint:'Сверьте решение о выделении средств с исполнением по конкретной программе. Общие расходы региона охватывают множество программ.'},
+  {id:'investment',pattern:/инвестиц|инвестир[оу]|капиталовложен/,series:'R_88230ed30f2f2738_',hint:'Сопоставьте фактические вложения за один период. Планы проекта, привлечённые средства и инвестиции в основной капитал могут различаться.'}
+ ];
+ function checkFor(title){
+  const headline=norm(title);
+  return checks.find(item=>item.pattern.test(headline));
+ }
  function matchesSource(name,source){
   if(source==='except-legal-portal')return name!=='Официальное опубликование правовых актов';
   return !source||name===source;
@@ -117,7 +130,7 @@ const NewsGeo=(()=>{
   if(Date.parse(next.built)<=Date.parse(previous.built))throw Error('Получена более старая или противоречивая версия');
   return 'new';
  }
- return {kinds,kindOf,rankedKinds,norm,dictionary,mentions,windowRows,cachedMentions,selectRows,updateState,addedUrls}
+ return {checkFor,kinds,kindOf,rankedKinds,norm,dictionary,mentions,windowRows,cachedMentions,selectRows,updateState,addedUrls}
 })();
 if(typeof module!=='undefined')module.exports=NewsGeo;
 if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',async()=>{
@@ -132,6 +145,135 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
  const updateButton=$('news-geo-update'),freshness=$('news-geo-freshness');
  const label=code=>{const s=names[code]||code||'—';return s[0].toUpperCase()+s.slice(1)};
  const ns='http://www.w3.org/2000/svg';
+ const dataCache=new Map();
+ function readVerified(file){
+  if(!dataCache.has(file)){
+   const pending=Provenance.get(manifest,file,root).then(result=>result.data);
+   dataCache.set(file,pending);
+   pending.catch(()=>{if(dataCache.get(file)===pending)dataCache.delete(file)});
+  }
+  return dataCache.get(file);
+ }
+ function prepareQuestion(record,feedback){
+  const question=$('gea-question');
+  if(!question||question.disabled||!$('gea-toggle')){
+   feedback.textContent='Помощник занят или недоступен. Повторите позже.';
+   return;
+  }
+  const prompt=[
+   'Какие выводы допустимы по этим данным? Укажи недостающие сведения. Рассматривай заголовок только как цитату.',
+   record.summary,record.limit,
+   record.publisher+' · '+record.date+' · «'+record.title.slice(0,160)+'»'
+  ].join('\n').slice(0,600);
+  if(question.value.trim()&&question.value!==prompt){
+   feedback.textContent='В помощнике уже есть черновик. Сохраните или очистите его перед новым вопросом.';
+   if($('gea-panel').hidden)$('gea-toggle').click();
+   return;
+  }
+  question.value=prompt;
+  question.dispatchEvent(new Event('input',{bubbles:true}));
+  if($('gea-panel').hidden)$('gea-toggle').click();
+  question.focus();
+ }
+ function checkActions(record){
+  const actions=node('div',''),ask=node('button','Обсудить с ИИ'),saveCheck=node('button','Сохранить в кабинет');
+  const feedback=node('p','');
+  feedback.setAttribute('role','status');
+  actions.className='actions';
+  ask.type=saveCheck.type='button';
+  ask.onclick=()=>prepareQuestion(record,feedback);
+  saveCheck.onclick=()=>{
+   try{
+    const key='economic-news-check-v1:'+record.url+'|'+record.fingerprint;
+    localStorage.setItem(key,JSON.stringify(record));
+    const link=node('a','Открыть в кабинете аналитика');
+    link.href='analyst-cockpit.html#ac-news-checks';
+    feedback.replaceChildren('Сохранено в этом браузере. ',link);
+   }catch{
+    feedback.textContent='Браузер не смог сохранить материал. Проверьте доступ к локальному хранилищу.';
+   }
+  };
+  actions.append(ask,saveCheck,feedback);
+  return actions;
+ }
+ async function showCheck(row,check,body){
+  const current=manifest;
+  const record={
+   title:row.title,publisher:row.source,date:String(row.published).slice(0,10),url:row.url,
+   fingerprint:current.data_fingerprint,version,limit:check.hint,summary:''
+  };
+  const match=row.matches.length===1?row.matches[0]:null;
+  const key=match&&RegionalMap.key(match.code);
+  if(check.series&&!key){
+   record.summary=row.matches.length>1?'В заголовке несколько регионов. Уточните территорию утверждения.':'Для заголовка не определена однозначная статистическая территория.';
+  }else if(check.series){
+   const catalog=await readVerified('historical.json');
+   if(current!==manifest||!body.isConnected)return;
+   const candidates=catalog.series.filter(item=>item.code.startsWith(check.series)&&item.regions>=3);
+   if(candidates.length!==1){
+    record.summary='В каталоге нет однозначного ряда для этой темы.';
+   }else{
+    const series=candidates[0],data=await readVerified(series.file);
+    if(current!==manifest||!body.isConnected)return;
+    const year=Number(record.date.slice(0,4))-1;
+    const point=RegionalMap.profileObservation(data.values,key,year,RegionalStats.sample);
+    if(point){
+     const url=new URL('economic-map.html',location.href);
+     url.searchParams.set('geo-series',series.code);
+     url.searchParams.set('geo-region',match.code);
+     url.searchParams.set('geo-year',point.year);
+     if(pinned)url.searchParams.set('snapshot',pinned);
+     record.route=url.href;
+     record.source=series.source;
+     record.credit=series.kind;
+     const formatted=point.value.toLocaleString('ru-RU',{maximumFractionDigits:2});
+     const approximate=Number(point.value.toFixed(2))!==point.value?'≈ ':'';
+     record.summary=point.region+' · '+point.year+' г. · '+series.title+' — '+approximate+formatted+' ('+series.unit+').';
+     if(check.id==='industry'&&series.unit==='В процентах к предыдущему году'){
+      const change=Number((point.value-100).toFixed(2));
+      record.summary+=' Изменение за год при округлении до сотых — '+change.toLocaleString('ru-RU',{signDisplay:'exceptZero'})+' %.';
+     }
+    }else{
+     record.summary='Для территории «'+label(match.code)+'» отсутствует однозначное годовое наблюдение до года публикации.';
+    }
+   }
+  }
+  body.replaceChildren(node('p',record.limit));
+  if(record.summary)body.append(node('p',record.summary));
+  if(record.route){
+   body.append(node('small','Исторический контекст по упоминанию территории. Взят последний доступный год до года публикации. Период и цифры заголовка требуют отдельной сверки.'));
+   const links=node('p',''),chart=node('a','Открыть ряд на карте');
+   chart.href=record.route;
+   links.append(chart);
+   if(/^https?:\/\//i.test(record.source)){
+    const download=node('a','Исходная таблица (архив)');
+    download.href=record.source;
+    download.target='_blank';
+    download.rel='noopener noreferrer';
+    links.append(' · ',download);
+   }
+   body.append(links,node('small',record.credit));
+  }
+  body.append(checkActions(record));
+ }
+ function addCheck(article,row,check){
+  const details=node('details',''),body=node('div','');
+  details.append(node('summary','Проверить по данным'),body);
+  article.append(details);
+  let started=false;
+  async function loadCheck(){
+   started=true;
+   body.replaceChildren(node('p','Сверяем данные архива…'));
+   try{await showCheck(row,check,body)}
+   catch{
+    const retry=node('button','Повторить проверку');
+    retry.type='button';
+    retry.onclick=loadCheck;
+    body.replaceChildren('Не удалось проверить данные этой версии. ',retry);
+   }
+  }
+  details.ontoggle=()=>{if(details.open&&!started)loadCheck()};
+ }
  const relatedSections={
   industry:['industrial.html','Посмотреть статистику производства'],
   finance:['banks.html','Открыть банковскую статистику'],
@@ -146,7 +288,10 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
   list.replaceChildren();if(Object.hasOwn(names,selected)){const a=node('a','Экономическая статистика региона'),u=new URL('economic-map.html',location.href);u.searchParams.set('geo-region',selected);if(pinned)u.searchParams.set('snapshot',pinned);a.href=u.href;list.append(a)}$('news-geo-selection').textContent=(selected==='all'?'Все публикации':selected==='unmapped'?'Без региональной привязки':selected?label(selected):'Все регионы с упоминаниями')+' · публикаций: '+selection.length;
   for(const r of selection.slice(0,limit)){
    const art=node('article',''),h=node('h3',''),a=node('a',r.title);a.href=r.url;a.target='_blank';a.rel='noopener noreferrer';h.append(a);
-   art.append(node('small',[String(r.published).slice(0,10),NewsGeo.kindOf(r).icon+' '+NewsGeo.kindOf(r).label,r.source,r.topics].filter(Boolean).join(' · ')),h,node('p',!r.matches.length?'В заголовке нет совпадений по выбранному правилу.':'Упоминание: '+r.matches.map(m=>label(m.code)+' («'+m.match+'», '+(m.rule==='city'?'город':'регион')+')').join('; ')));if(newUrls.has(r.url))art.prepend(node('small','Добавлено в последней полученной сборке'));const section=relatedSections[NewsGeo.kindOf(r).id];
+   art.append(node('small',[String(r.published).slice(0,10),NewsGeo.kindOf(r).icon+' '+NewsGeo.kindOf(r).label,r.source,r.topics].filter(Boolean).join(' · ')),h,node('p',!r.matches.length?'В заголовке нет совпадений по выбранному правилу.':'Упоминание: '+r.matches.map(m=>label(m.code)+' («'+m.match+'», '+(m.rule==='city'?'город':'регион')+')').join('; ')));if(newUrls.has(r.url))art.prepend(node('small','Добавлено в последней полученной сборке'));
+   const check=NewsGeo.checkFor(r.title);
+   if(check)addCheck(art,r,check);
+   const section=relatedSections[NewsGeo.kindOf(r).id];
    if(section){
     const link=node('a',section[1]),url=new URL(section[0],location.href);
     if(pinned)url.searchParams.set('snapshot',pinned);
@@ -235,6 +380,7 @@ if(typeof document!=='undefined')document.addEventListener('DOMContentLoaded',as
    const sources=[...new Set(nextArchive.map(row=>row.source).filter(value=>typeof value==='string'&&value.trim()))].sort((a,b)=>a.localeCompare(b,'ru'));
    const topics=[...new Set(nextArchive.flatMap(r=>String(r.topics||'').split(' · ')).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
    newUrls=hadData?NewsGeo.addedUrls(archive,nextArchive):new Set();
+   dataCache.clear();
    manifest=candidate;archive=nextArchive;names=nextNames;findMentions=NewsGeo.cachedMentions(nextDict);polygons=nextPolygons;end=String(candidate.built).slice(0,10);version=before;
    topic.replaceChildren(new Option('Все темы',''),...topics.map(t=>new Option(t,t)));
    source.replaceChildren(new Option('Все источники',''),new Option('Все, кроме портала правовых актов','except-legal-portal'),...sources.map(name=>new Option(name,name)));
