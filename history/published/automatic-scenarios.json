@@ -1,12 +1,12 @@
 {
   "schema": 1,
-  "built": "2026-12-20T09:24:51+00:00",
+  "built": "2026-12-21T10:37:35+00:00",
   "mode": "deterministic_sensitivity",
   "balanceYear": 2021,
   "hashes": {
     "sectors.json": "e7844b2c8c1a9db43c83ffa85b26469e8b20dd06582aa30d4015526b54966ca2",
-    "economic-ai-planning.json": "49902bb5684e1220b2223775aa41c623a2f921ba9dee2f6e5a52648b12f89096",
-    "agent-coordination.json": "3ac274e0db62aca9654cf240d380ce0fca3a9afc0ac7d83439c24a5aa15e5c07"
+    "economic-ai-planning.json": "bc8184c7cdb670b601736e337b6392a8c29a2e9aa7538022e572c17d7c5d8ff1",
+    "agent-coordination.json": "58c6245698f926f30dc7580cc8d18c7bcb128fc4bfe02632b6770982b9ced1bb"
   },
   "note": "Условный эксперимент на межотраслевом балансе 2021 года, а не прогноз ВВП, рекомендация политики или подтверждение общего плана. Численные допущения фиксированы для сравнения и не выводятся из новостей или статистического сигнала. Базовое производство предполагается обеспеченным. Трудовые, финансовые и физические ограничения не проверены.",
   "tasks": [
